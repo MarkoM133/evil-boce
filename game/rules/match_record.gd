@@ -22,6 +22,9 @@ var seed: int = 0
 ## cards.json records of every card the match uses, so a replay rebuilds its own catalog and
 ## still plays correctly after the cards change.
 var cards: Dictionary = {}
+## Whether an Evolution's "wt" in `cards` is a weight the card names. Records from before evolutions had weights
+## (0.8.1 and older) wrote "wt": 2 on every Evolution; read as a weight it would make an evolved WT 3 hero weigh 2.
+var evolution_weights: bool = false
 ## The list of described tags (data/traits.json). The first tag rule read it until 2026-11-16; now a tag
 ## counts when a hero or evolution of the record carries it, so the list no longer changes a replay.
 var traits: Array = []
@@ -58,7 +61,11 @@ func frame_of_turn(turn: int) -> int:
 func catalog() -> CardCatalog:
 	var list: Array = []
 	for k: Variant in cards:
-		list.append(cards[k])
+		var rec: Dictionary = JsonUtil.as_dict(cards[k])
+		if not evolution_weights and str(rec.get("type", "")) == "Evolution" and rec.has("wt"):
+			rec = rec.duplicate()
+			rec.erase("wt")
+		list.append(rec)
 	return CardCatalog.from_doc({"version": cards_version, "cards": list, "traits": traits})
 
 
@@ -209,6 +216,7 @@ func to_dict() -> Dictionary:
 		"decks": decks.duplicate(true),
 		"seed": seed,
 		"cards": cards.duplicate(true),
+		"evolution_weights": evolution_weights,
 		"traits": traits.duplicate(),
 		"frames": frames.duplicate(true),
 		"finished": finished,
@@ -257,6 +265,7 @@ static func from_dict(d: Dictionary) -> MatchRecord:
 	r.decks = JsonUtil.as_array(d.get("decks", []))
 	r.seed = JsonUtil.as_int(d.get("seed", 0))
 	r.cards = JsonUtil.as_dict(d.get("cards", {}))
+	r.evolution_weights = JsonUtil.as_bool(d.get("evolution_weights", false))
 	r.traits = JsonUtil.as_array(d.get("traits", []))
 	for f: Variant in JsonUtil.as_array(d.get("frames", [])):
 		r.frames.append(JsonUtil.as_dict(f))

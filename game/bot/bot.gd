@@ -593,11 +593,10 @@ func _nearest_enemy(s: GameState, h: HeroState) -> HeroState:
 func _aim(engine: RulesEngine, s: GameState, h: HeroState, positions: Dictionary[String, Vector2],
 		tuning: PhysicsTuning) -> Move:
 	var from: Vector2 = positions.get(h.id, s.map().to_world(h.hex))
-	var card: CardDef = engine.catalog.get_card(h.card_id)
-	var full: float = tuning.full_power_hexes(card.wt if card != null else 2) * tuning.hex_spacing()
+	var wt: int = engine.weight(h)
+	var full: float = tuning.full_power_hexes(wt) * tuning.hex_spacing()
 	var targets: Array[Vector2] = _targets(s, h)
 	var tries: int = 50 if hard() else 20
-	var wt: int = card.wt if card != null else 2
 	# The ground in force (Ice, Mud, hills, wind): throws are previewed over it.
 	var tm: TerrainMap = engine.terrain(s)
 	# A hero that ignores terrain rolls as on plain ground, hills aside.

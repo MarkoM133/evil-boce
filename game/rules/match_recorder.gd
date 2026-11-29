@@ -19,6 +19,7 @@ static func start(engine_: RulesEngine, settings: MatchSettings, decks: Array, s
 	rec.state = engine_.start_match(settings, decks, seed)
 	var r := MatchRecord.new()
 	r.game_version = game_version
+	r.evolution_weights = true
 	r.cards_version = engine_.catalog.version
 	r.created = Time.get_datetime_string_from_system(true) + "Z"
 	r.settings = settings.to_dict()

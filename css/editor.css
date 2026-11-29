@@ -1038,3 +1038,8 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 
 /* The series already named, as pills under a set's SERIES field (the tag field's pills). */
 .ce-series-pills { padding-top: 0; }
+
+/* An Evolution's weight in In the game: the hero's while it names none (dim), with the way back beside the stepper. */
+.ce-step-value.muted { color: var(--muted); }
+.ce-step .small-btn { margin-left: 10px; }
+.ce-step .small-btn.active { color: var(--bone); box-shadow: inset 0 -2px 0 var(--straw); }

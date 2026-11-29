@@ -16,3 +16,12 @@ export function ballColors(card) {
     accent: card.ballColor2 ?? null,
   };
 }
+
+// The card a piece on the table is drawn from. A hero's own; for an Evolution its hero's ball, at the Evolution's
+// weight when it names one (GDD 5: an Evolution may weigh more or less than its hero), else at the hero's. With no
+// hero known the Evolution's own card stands in.
+export function pieceCard(card, hero) {
+  if (card?.type !== 'Evolution') return card;
+  const base = hero ?? card;
+  return card.wt != null ? { ...base, wt: card.wt } : base;
+}

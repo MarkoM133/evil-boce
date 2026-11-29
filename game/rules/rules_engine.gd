@@ -64,7 +64,7 @@ func start_match(settings: MatchSettings, decks: Array, seed: int) -> GameState:
 			h.id = "p%d:%s" % [i, hid]
 			h.owner = i
 			h.card_id = hid
-			h.big = card.wt >= 4
+			h.big = card.wt >= BIG_WT
 			h.hp = card.hp
 			s.heroes.append(h)
 		var cards: Dictionary = JsonUtil.as_dict(d.get("cards", {}))
@@ -1704,6 +1704,8 @@ func knock_out(s: GameState, h: HeroState) -> void:
 	h.evolutions = PackedStringArray()
 	h.temp_evo = ""
 	h.temp_until = 0
+	# Out of its evolutions it is its own size again.
+	_resize(s, h)
 	_drop_cores(s, h)
 	h.statuses.clear()
 	h.stun_by = ""
@@ -1901,6 +1903,7 @@ func _drop_temp_evolution(s: GameState, h: HeroState, why: String) -> void:
 	s.player(h.owner).graveyard.append(cid)
 	h.hp = clampi(max_hp(s, h) - damage, 1, max_hp(s, h))
 	s.event("evolution_removed", {"card": cid, "hero": h.id, "temporary": true, "why": why})
+	_resize(s, h)
 	_drop_unfit_equipment(s, h)
 
 
@@ -2267,6 +2270,45 @@ func _end_match(s: GameState, winner_slot: int, reason: String) -> void:
 # Queries
 # =====================================================================================
 
+## From this weight on a hero fills seven hexes (GDD 5).
+const BIG_WT: int = 4
+
+
+## A hero's weight now (GDD 5: "WT is a field on the evolution card too"): that of the top card over it that names
+## one, a temporary evolution first, then the evolutions from the top down; else its own card's. The ball's size,
+## its mass and how far a throw carries follow it (the match scene, the bot).
+func weight(h: HeroState) -> int:
+	var over := PackedStringArray()
+	if not h.temp_evo.is_empty():
+		over.append(h.temp_evo)
+	for i: int in range(h.evolutions.size() - 1, -1, -1):
+		over.append(h.evolutions[i])
+	for id: String in over:
+		var c: CardDef = catalog.get_card(id)
+		if c != null and c.wt_set:
+			return c.wt
+	var own: CardDef = catalog.get_card(h.card_id)
+	return own.wt if own != null else 2
+
+
+## After a hero's evolutions changed: it fills seven hexes from BIG_WT on, one under it. One that grows where the
+## ring round it is not free goes to the nearest hex where it fits, the first of them (as a hero coming out of a
+## companion does when its hex is taken; an assumption, docs/pitanja.md). Shrinking never moves it.
+func _resize(s: GameState, h: HeroState) -> void:
+	var big: bool = weight(h) >= BIG_WT
+	if big == h.big:
+		return
+	h.big = big
+	if not big or not h.is_on_map() or s.is_free(h.hex, true, h):
+		return
+	var spots: Array[Vector2i] = _nearest_free(s, h.hex, h)
+	if spots.is_empty():
+		return
+	h.hex = spots[0]
+	s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex), "by": "size"})
+	arrive(s, h)
+
+
 ## The card whose stats the hero uses: its own, or the top evolution's; a temporary evolution is over both.
 func stat_card(h: HeroState) -> CardDef:
 	if not h.temp_evo.is_empty():
@@ -2545,6 +2587,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 				target.evolutions.append(cid)
 				target.hp = maxi(max_hp(s, target) - damage, 0)
 				s.event("evolved", {"card": cid, "hero": target.id, "level": card.evo})
+			_resize(s, target)
 			_drop_unfit_equipment(s, target)
 			if evo_cost > 0:
 				hero_damage(s, target, evo_cost, false, "", cid)
@@ -3080,6 +3123,7 @@ func remove_evolution(s: GameState, h: HeroState, rolled: bool = false) -> void:
 	s.player(h.owner).graveyard.append(cid)
 	clamp_hp(s, h)
 	s.event("evolution_removed", {"card": cid, "hero": h.id})
+	_resize(s, h)
 	_drop_unfit_equipment(s, h)
 	if fatal:
 		ko_hero(s, h, "", cid)

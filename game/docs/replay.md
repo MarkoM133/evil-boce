@@ -15,6 +15,7 @@ the record, the physics never runs again), a **save** (resume from the last phas
   "decks": [ the engine deck dicts the match started with ],
   "seed": 123,
   "cards": { "OP1-001": { cards.json record }, ... },
+  "evolution_weights": true,
   "frames": [
     {"index": 0, "turn": 0, "phase": "mulligan", "state": { GameState dict }, "moves": [ Move dicts ], "rolls": [ RollOutcome dicts ]},
     ...
@@ -71,3 +72,7 @@ player's machine; only the summary goes into the shared folder (GDD 2).
 - Main menu "Continue" from `ReplayStore.load_current()`.
 - Replay view: draw `frames[i].state` like the match scene does, and animate `rolls` paths.
 - Host-shared viewing: the host streams frames; same data, no new format.
+
+`evolution_weights` (2026-11-29): an Evolution's `wt` in `cards` is a weight the card names (docs/rules.md,
+"Weight of an evolved hero"). Records without it wrote "wt": 2 on every Evolution, which named nothing, so
+`MatchRecord.catalog()` drops an Evolution's `wt` when the flag is missing or false.

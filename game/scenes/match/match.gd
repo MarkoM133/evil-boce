@@ -440,7 +440,7 @@ func _build_balls() -> void:
 		var def: HeroDef = _hero_def(h.card_id)
 		var b := BallBody.new()
 		b.name = h.id.replace(":", "_")
-		b.setup(h.id, card.wt if card != null else 2, world)
+		b.setup(h.id, engine.weight(h), world)
 		var v := BallView.new()
 		var color: Color = def.ball_color if def != null else Palette.hero(card.color if card != null else "")
 		var accent: Color = def.ball_accent if def != null else Palette.DEFAULT_ACCENT
@@ -1485,6 +1485,16 @@ func _sync_hero(h: HeroState) -> void:
 	_hp[h.id] = h.hp
 	# The standee follows the top evolution, back to the hero's own when it goes (playtest
 	# 2026-10-30); an evolution without a sprite keeps the hero's.
+	# The ball weighs what its hero weighs now: an evolution may name another weight (GDD 5), so the ball and the
+	# figure on it grow or shrink with it, and its mass and reach follow.
+	var weight: int = engine.weight(h)
+	if b.wt != weight:
+		var from: float = b.radius()
+		b.set_wt(weight)
+		if first or _quiet:
+			v.set_radius(b.radius())
+		else:
+			v.create_tween().tween_method(v.set_radius, from, b.radius(), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var top: CardDef = engine.stat_card(h)
 	var figure: Texture2D = db.sprite_of(top.id) if top != null else null
 	v.set_figure(figure if figure != null else db.sprite_of(h.card_id))

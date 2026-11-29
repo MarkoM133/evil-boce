@@ -335,8 +335,7 @@ func _roll(s: GameState, engine: RulesEngine) -> RollOutcome:
 		var aim: Dictionary = s.aims.get(h.owner, {})
 		var dir_a: Array = JsonUtil.as_array(aim.get("dir", [0, -1]))
 		var dir := Vector2(JsonUtil.as_float(dir_a[0]), JsonUtil.as_float(dir_a[1])).normalized()
-		var card: CardDef = engine.catalog.get_card(h.card_id)
-		var full: float = _tuning.full_power_hexes(card.wt if card != null else 2) * _tuning.hex_spacing()
+		var full: float = _tuning.full_power_hexes(engine.weight(h)) * _tuning.hex_spacing()
 		var from: Vector2 = pos[id]
 		var end: Vector2 = from + dir * JsonUtil.as_float(aim.get("power", 1.0)) * full
 		var r := RollResult.new()

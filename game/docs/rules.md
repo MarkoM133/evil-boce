@@ -295,6 +295,22 @@ Paths use the JSON form of the state: `players.p0.hand`, `heroes.<id>.hp`, `core
   `min_hero` 0) and may discard one card instead; with none it lands at once. The hit's
   `damage` / `hand_damage` events carry `by: "ring_out"`.
 
+## Weight of an evolved hero (2026-11-29)
+
+An Evolution card may name a weight (`wt` in cards.json; `CardDef.wt_set` says whether it does; a hero always
+has one, 2 when it says nothing). `RulesEngine.weight(h)` is the hero's weight now: that of the top card over it
+that names one, a temporary evolution first, then the evolutions from the top down, else its own card's. The
+match scene sets the ball's size and mass from it at every sync, the bot aims with it, and `big` (seven hexes,
+from `BIG_WT` = 4) follows it whenever the evolutions change (`_resize`: an evolution goes on or off, a
+temporary one ends, a KO).
+
+Assumption: a hero that grows to seven hexes where the ring round it is not free goes to the nearest hex where
+it fits, the first of them, with a `moved` event `by: "size"` and `arrive`; nobody else is moved, and
+shrinking never moves it. No card does this yet (docs/pitanja.md).
+
+A record says with `evolution_weights` that its Evolutions' `wt` are weights named: older records wrote
+"wt": 2 on every Evolution, and `MatchRecord.catalog()` drops those.
+
 ## Assumptions
 
 Things the GDD does not spell out; each is one line to confirm or veto.

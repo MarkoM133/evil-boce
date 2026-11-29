@@ -18,7 +18,7 @@ import { deckPool, heroEvolutions, setTraits } from './deck.js';
 import { decorate, comboProblems, touchedIngredients, INGREDIENT_TYPES } from './combo.js';
 import { planMove, targetCode, renameKeys, moveDrafts } from './card-move.js';
 import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves } from './art-files.js';
-import { BALL_COLORS, DEFAULT_ACCENT, heroDefaultColor, ballColors } from './look.js';
+import { BALL_COLORS, DEFAULT_ACCENT, heroDefaultColor, ballColors, pieceCard } from './look.js';
 import * as fs from './fsdir.js';
 
 export const DRAFTS_PATH = 'data/editor/drafts.json';
@@ -1685,7 +1685,7 @@ export function createEditor(env) {
     const R = 34;
     const x = W / 2;
     const y = H - 40;
-    const heroCard = card.type === 'Evolution' ? (heroOfEvo(card) ?? card) : card;
+    const heroCard = pieceCard(card, heroOfEvo(card));
     const path = spritePathOf(card);
     const url = path ? await store().dataUrl(path).catch(() => null) : null;
     const sprite = url ? await loadImage(url).catch(() => null) : null;
@@ -1751,10 +1751,33 @@ export function createEditor(env) {
     };
     const wtValue = h('b', { class: 'ce-step-value' }, String(w.wt ?? 2));
     const step = d => { const n = Math.max(1, Math.min(6, (w.wt ?? 2) + d)); pick('wt', n === 2 ? null : n); wtValue.textContent = String(w.wt ?? 2); };
+    // An Evolution's own weight (GDD 5; asked for 2026-11-29): none named is its hero's, and the ball grows or shrinks
+    // in the game when it names another. The stepper starts from the hero's weight; "Hero's weight" takes it off.
+    const heroWt = () => heroOfEvo(w)?.wt ?? 2;
+    const evoWtValue = h('b', { class: 'ce-step-value' });
+    const evoWtNote = h('small', { class: 'muted' });
+    const evoWtSame = h('button', { type: 'button', class: 'ghost small-btn', disabled: !canWrite(), title: 'The Evolution names no weight: the ball stays as its hero\'s', onclick: () => pick('wt', null) }, 'Hero\'s weight');
+    const evoStep = d => pick('wt', Math.max(1, Math.min(6, (w.wt ?? heroWt()) + d)));
+    if (evo) rows.push(() => {
+      const who = w.hero || 'the hero';
+      evoWtValue.textContent = String(w.wt ?? heroWt());
+      evoWtValue.classList.toggle('muted', w.wt == null);
+      evoWtSame.classList.toggle('active', w.wt == null);
+      evoWtNote.textContent = w.wt == null ? `As ${who}: WT ${heroWt()}.`
+        : w.wt === heroWt() ? `The same as ${who}.`
+        : `${who} is WT ${heroWt()}: the ball ${w.wt > heroWt() ? 'grows' : 'shrinks'} with this Evolution.`;
+    });
     const spriteIn = h('input', { type: 'file', accept: 'image/png,image/webp', hidden: true, onchange: e => env.guard(() => uploadSprite(e.target.files[0])) });
     const hasSprite = !!(w.sprite ?? ed.base?.sprite);
     const controls = h('div', { class: 'ce-ingame-controls' },
-      evo ? h('p', { class: 'small muted' }, `The ball is ${w.hero || 'the hero'}'s; an Evolution only brings its own sprite.`) : [
+      evo ? [
+        h('p', { class: 'small muted' }, `The ball is ${w.hero || 'the hero'}'s; an Evolution brings its own sprite, and its own weight when it names one.`),
+        h('div', { class: 'ce-ingame-row' },
+          h('div', { class: 'ce-field' }, h('span', {}, 'Weight (WT)'),
+            h('div', { class: 'ce-step' }, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), 'aria-label': 'Lighter', onclick: () => evoStep(-1) }, '−'),
+              evoWtValue, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), 'aria-label': 'Heavier', onclick: () => evoStep(1) }, '+'), evoWtSame),
+            evoWtNote)),
+      ] : [
         colorRow('Body', 'ballColor', 'Hero color'),
         colorRow('Accent', 'ballColor2', 'Default'),
         h('div', { class: 'ce-ingame-row' },
@@ -1770,7 +1793,7 @@ export function createEditor(env) {
     const summary = () => {
       const { body, accent } = ballColors(evo ? (heroOfEvo(w) ?? w) : w);
       const name = hex => Object.entries(BALL_COLORS).find(([, v]) => v === hex)?.[0]?.toLowerCase() ?? hex;
-      return [evo ? 'hero\'s ball' : `WT ${w.wt ?? 2}`, (w.sprite ?? ed.base?.sprite) ? 'sprite in' : 'no sprite'].join(' · ');
+      return [evo ? (w.wt != null ? `WT ${w.wt}` : 'hero\'s ball') : `WT ${w.wt ?? 2}`, (w.sprite ?? ed.base?.sprite) ? 'sprite in' : 'no sprite'].join(' · ');
     };
     const section = h('section', { class: 'ce-panel ce-ingame' }, h('h3', {}, 'In the game'),
       h('div', { class: 'ce-ingame-body' }, h('div', { class: 'ce-ingame-left' }, mini, ballView, h('small', { class: 'muted mouse-only' }, 'Scroll on the board to zoom'), h('small', { class: 'muted touch-only' }, 'Pinch the board to zoom')), controls));
@@ -1800,7 +1823,7 @@ export function createEditor(env) {
     const W = canvas.width;
     const H = canvas.height;
     g.clearRect(0, 0, W, H);
-    const heroCard = card.type === 'Evolution' ? (heroOfEvo(card) ?? card) : card;
+    const heroCard = pieceCard(card, heroOfEvo(card));
     const br = 8 * (heroCard.wt >= 4 ? 1.3 : 1);
     const x = W / 2;
     const by = H - br - 3;
@@ -1825,7 +1848,7 @@ export function createEditor(env) {
     const g = c.getContext('2d');
     const R = 46;
     // The piece to the game's scale (drawPiece): an Evolution keeps its hero's ball.
-    const heroCard = card.type === 'Evolution' ? (heroOfEvo(card) ?? card) : card;
+    const heroCard = pieceCard(card, heroOfEvo(card));
     const path = spritePathOf(card);
     const url = path ? await store().dataUrl(path).catch(() => null) : null;
     const sprite = url ? await loadImage(url).catch(() => null) : null;

@@ -1,0 +1,164 @@
+extends GutTest
+## An Evolution may name a weight of its own (GDD 5: "WT is a field on the evolution card too"; built 2026-11-29).
+## The hero weighs what the top card over it names, a temporary evolution first, and its own weight when none does.
+## From WT 4 on it fills seven hexes.
+
+var catalog: CardCatalog
+var engine: RulesEngine
+
+const ALPHA: String = "p0:TA-001"   # WT 2
+const BRAVO: String = "p0:TA-002"
+const PLAIN: String = "TA-012"      # Alpha's first evolution in the fixtures: names no weight
+
+## Test cards on top of the fixtures.
+const CARDS: Array = [
+	{"id": "TW-012", "name": "Alpha, Heavy", "type": "Evolution", "color": "Red", "cost": 0, "evo": 1, "hero": "Alpha", "wt": 3,
+		"stats": {"hp": 12, "dmg": 3, "pwr": 3000, "rng": 3, "kb": 2}, "text": ""},
+	{"id": "TW-013", "name": "Alpha, Higher", "type": "Evolution", "color": "Red", "cost": 0, "evo": 2, "hero": "Alpha",
+		"stats": {"hp": 13, "dmg": 3, "pwr": 4000, "rng": 3, "kb": 2}, "text": ""},
+	{"id": "TW-014", "name": "Alpha, Giant", "type": "Evolution", "color": "Red", "cost": 0, "evo": 1, "hero": "Alpha", "tempTurns": 1, "wt": 4,
+		"stats": {"hp": 12, "dmg": 3, "pwr": 5000, "rng": 3, "kb": 2}, "text": ""},
+	{"id": "TW-015", "name": "Alpha, Same", "type": "Evolution", "color": "Red", "cost": 0, "evo": 1, "hero": "Alpha", "wt": 2,
+		"stats": {"hp": 12, "dmg": 3, "pwr": 3000, "rng": 3, "kb": 2}, "text": ""},
+	{"id": "TW-001", "name": "Featherless", "type": "Hero", "color": "Red",
+		"stats": {"hp": 10, "dmg": 3, "pwr": 2000, "rng": 3, "kb": 2}, "text": ""},
+]
+
+
+func before_all() -> void:
+	var doc: Dictionary = JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/cards.json")))
+	var list: Array = JsonUtil.as_array(doc.get("cards", []))
+	list.append_array(CARDS)
+	doc["cards"] = list
+	catalog = CardCatalog.from_doc(doc)
+	engine = RulesEngine.new(catalog)
+
+
+## Alpha activated in the middle of the map, player 1 to act in Postroll with energy.
+func _state() -> GameState:
+	var settings := MatchSettings.new()
+	settings.manual_setup = false
+	var decks: Array = [
+		{"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},
+		{"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},
+	]
+	var s: GameState = engine.start_match(settings, decks, 3)
+	s.active = {0: ALPHA, 1: "p1:TB-001"}
+	var a: HeroState = s.hero(ALPHA)
+	a.zone = HeroState.ZONE_MAP
+	a.hex = Hex.offset_to_axial(8, 10)
+	var e: HeroState = s.hero("p1:TB-001")
+	e.zone = HeroState.ZONE_MAP
+	e.hex = Hex.offset_to_axial(8, 2)
+	s.phase = GameState.PHASE_POSTROLL
+	s.to_act = 0
+	s.player(0).energy = 10
+	return s
+
+
+func _play(s: GameState, card: String) -> String:
+	s.player(0).hand.append(card)
+	s.to_act = 0
+	return engine.apply(s, Move.make(Move.PLAY_CARD, 0, {"card": card, "hero": ALPHA}))
+
+
+func test_a_card_says_whether_it_names_a_weight() -> void:
+	assert_true(catalog.get_card("TW-012").wt_set)
+	assert_eq(catalog.get_card("TW-012").wt, 3)
+	assert_false(catalog.get_card("TW-013").wt_set, "an Evolution that says nothing names none")
+	assert_true(catalog.get_card("TW-015").wt_set, "2 written out is a weight named")
+	# A hero that says nothing weighs 2.
+	assert_eq(catalog.get_card("TW-001").wt, 2)
+	# A record carries an Evolution's weight only when it names one.
+	assert_eq(JsonUtil.as_int(catalog.get_card("TW-012").to_record().get("wt", 0)), 3)
+	assert_false(catalog.get_card("TW-013").to_record().has("wt"))
+	assert_false(catalog.get_card(PLAIN).to_record().has("wt"))
+	assert_eq(JsonUtil.as_int(catalog.get_card("TA-001").to_record().get("wt", 0)), 2, "a hero's always")
+
+
+func test_the_hero_weighs_what_the_top_card_over_it_names() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	assert_eq(engine.weight(h), 2)
+	assert_eq(_play(s, "TW-012"), "")
+	assert_eq(engine.weight(h), 3, "the evolution names 3")
+	# The level over it names none: the one under it still counts.
+	assert_eq(_play(s, "TW-013"), "")
+	assert_eq(engine.weight(h), 3)
+	engine.remove_evolution(s, h)
+	assert_eq(engine.weight(h), 3)
+	engine.remove_evolution(s, h)
+	assert_eq(engine.weight(h), 2, "back to its own")
+	assert_false(h.big)
+
+
+func test_an_evolution_that_names_no_weight_leaves_the_heros() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	assert_eq(_play(s, PLAIN), "")
+	assert_eq(engine.weight(h), 2)
+	# One that names the hero's own weight changes nothing either.
+	var t: GameState = _state()
+	assert_eq(_play(t, "TW-015"), "")
+	assert_eq(engine.weight(t.hero(ALPHA)), 2)
+
+
+func test_a_temporary_evolution_is_over_the_others_and_gives_the_weight_back() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	var at: Vector2i = h.hex
+	assert_eq(_play(s, "TW-012"), "")
+	assert_eq(_play(s, "TW-014"), "")
+	assert_eq(engine.weight(h), 4, "the temporary form is on top")
+	assert_true(h.big, "from WT 4 on a hero fills seven hexes")
+	assert_eq(h.hex, at, "the ring round it was free: it grows where it stands")
+	s.turn = h.temp_until
+	engine._expire_temp_evolutions(s)
+	assert_eq(h.temp_evo, "")
+	assert_eq(engine.weight(h), 3, "the evolution under it")
+	assert_false(h.big)
+	assert_eq(h.hex, at, "shrinking never moves it")
+
+
+func test_a_hero_that_grows_with_no_room_goes_to_the_nearest_hex_where_it_fits() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	var at: Vector2i = h.hex
+	var friend: HeroState = s.hero(BRAVO)
+	friend.zone = HeroState.ZONE_MAP
+	friend.hex = at + Hex.DIRECTIONS[0]
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	assert_ne(h.hex, at, "its friend stood in the ring")
+	assert_true(s.is_free(h.hex, true, h), "it fits where it went")
+	assert_eq(friend.hex, at + Hex.DIRECTIONS[0], "nobody else is moved")
+	var moved: Array = s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "moved" and str(e.get("by", "")) == "size")
+	assert_eq(moved.size(), 1)
+	assert_eq(str(moved[0]["hero"]), ALPHA)
+
+
+func test_a_knocked_out_hero_is_its_own_size_again() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	engine.knock_out(s, h)
+	assert_eq(engine.weight(h), 2)
+	assert_false(h.big)
+
+
+func test_an_old_record_names_no_weight_on_its_evolutions() -> void:
+	# Records from before evolutions had weights wrote "wt": 2 on every Evolution.
+	var old := MatchRecord.new()
+	old.cards = {"TA-001": catalog.get_card("TA-001").to_record(), "TW-012": {"id": "TW-012", "name": "Alpha, Heavy", "type": "Evolution", "evo": 1, "hero": "Alpha", "wt": 2}}
+	assert_false(old.catalog().get_card("TW-012").wt_set)
+	assert_true(old.catalog().get_card("TA-001").wt_set, "a hero's weight was always its own")
+	# A record of now says its Evolutions' weights are named, and keeps that when saved and read again.
+	var now: MatchRecord = MatchRecord.from_dict(old.to_dict())
+	assert_false(now.evolution_weights)
+	now.evolution_weights = true
+	now.cards["TW-012"] = catalog.get_card("TW-012").to_record()
+	var back: MatchRecord = MatchRecord.from_dict(now.to_dict())
+	assert_true(back.evolution_weights)
+	assert_true(back.catalog().get_card("TW-012").wt_set)
+	assert_eq(back.catalog().get_card("TW-012").wt, 3)

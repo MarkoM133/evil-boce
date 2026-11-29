@@ -13,6 +13,9 @@ var color: String = ""
 var bonus_colors: PackedStringArray = PackedStringArray()
 var cost: int = 0
 var wt: int = 2
+## Whether the card names a weight of its own. A hero always weighs something (2 when it says nothing); an Evolution
+## that names none leaves its hero's weight as it is (RulesEngine.weight).
+var wt_set: bool = false
 ## Hero and Evolution stats.
 var hp: int = 0
 var dmg: int = 0
@@ -148,6 +151,7 @@ static func from_card(c: Dictionary) -> CardDef:
 	d.color = str(c.get("color", "")) if c.get("color") != null else ""
 	d.cost = JsonUtil.as_int(c.get("cost", 0))
 	d.wt = maxi(1, JsonUtil.as_int(c.get("wt", 2), 2))
+	d.wt_set = c.get("wt") != null
 	var stats: Dictionary = JsonUtil.as_dict(c.get("stats", {}))
 	d.hp = JsonUtil.as_int(stats.get("hp", 0))
 	d.dmg = JsonUtil.as_int(stats.get("dmg", 0))
@@ -191,8 +195,11 @@ static func from_card(c: Dictionary) -> CardDef:
 
 ## The card as a cards.json record (what from_card reads), for replays that carry their cards.
 func to_record() -> Dictionary:
-	var rec: Dictionary = {"id": id, "name": name, "type": type, "cost": cost, "wt": wt, "text": text,
+	var rec: Dictionary = {"id": id, "name": name, "type": type, "cost": cost, "text": text,
 		"traits": Array(traits)}
+	# An Evolution's weight only when it names one: without it the hero keeps its own.
+	if type != "Evolution" or wt_set:
+		rec["wt"] = wt
 	if not aliases.is_empty():
 		rec["aliases"] = Array(aliases)
 	if not color.is_empty():
