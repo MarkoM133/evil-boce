@@ -12,9 +12,10 @@ Ostale pretpostavke Marko je odlučio 2026-11-02 (u `rules.md`, odjeljak Energy 
 
 ## Evolucija koja naraste na WT 4 (2026-11-29)
 
-Odlučeno 29. 11.: uz zid ili rub stola pomakne se sam heroj, a heroje koji mu smetaju odgurne; rast ne skuplja coreove (pokupi ih tek kad se boća pokrene i dotakne ih). Ostalo otvoreno, engine zasad radi ovako:
+Odlučeno 29. 11.: uz zid ili rub stola pomakne se sam heroj; heroje koji mu smetaju odgurne pravim knockbackom (1 heks, mogu izletjeti sa stola); rast ne skuplja coreove. Ostalo otvoreno, engine zasad radi ovako:
 
-- **Pratilac u prstenu:** odgurne ga kao heroja.
-- **Odgurnuti heroj:** ne prima štetu i ne može pasti sa stola; ide na najbliži slobodan heks, ravno od onoga koji raste kad je taj slobodan.
+- **Pratilac u prstenu:** premjesti ga na najbliži slobodan heks, bez udarca (ne može izletjeti).
+- **Heroj imun na Knockback, ili onaj kojeg je nešto zaustavilo** (zid iza njega, druga boća): premjesti ga na najbliži slobodan heks, da onaj koji raste ima svojih sedam heksa.
+- **Čiji je to potez za energiju na stageu:** knockback se računa timu heroja koji je narastao, i kad odgurne vlastitog heroja.
 
 Nijedna karta to još ne radi: nema evolucije s WT 4.

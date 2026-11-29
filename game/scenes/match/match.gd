@@ -1487,14 +1487,18 @@ func _sync_hero(h: HeroState) -> void:
 	# 2026-10-30); an evolution without a sprite keeps the hero's.
 	# The ball weighs what its hero weighs now: an evolution may name another weight (GDD 5), so the ball and the
 	# figure on it grow or shrink with it, and its mass and reach follow.
+	# A hero that grows knocks its neighbours back first (RulesEngine._push_out_of): the ball is seen growing at
+	# once, but its body only takes the size when those knockbacks are over, so it does not shove them itself.
 	var weight: int = engine.weight(h)
-	if b.wt != weight:
-		var from: float = b.radius()
+	if b.wt != weight and (weight < b.wt or state.pending_knockbacks.is_empty()):
 		b.set_wt(weight)
+	var size: float = tuning.radius(weight)
+	if not is_equal_approx(JsonUtil.as_float(v.get_meta("size", v.radius)), size):
+		v.set_meta("size", size)
 		if first or _quiet:
-			v.set_radius(b.radius())
+			v.set_radius(size)
 		else:
-			v.create_tween().tween_method(v.set_radius, from, b.radius(), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			v.create_tween().tween_method(v.set_radius, v.radius, size, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var top: CardDef = engine.stat_card(h)
 	var figure: Texture2D = db.sprite_of(top.id) if top != null else null
 	v.set_figure(figure if figure != null else db.sprite_of(h.card_id))
@@ -3733,6 +3737,69 @@ func _demo_ability(slot: int) -> void:
 	state.event("action", {"player": slot, "hero": avan.id, "card": played.id})
 	engine.fx.on_card_played(state, slot, played, avan, {})
 	_sync()
+
+
+## Screenshot helper: player 1's first hero grows to WT 4 with a friend and an opponent's hero right beside it (an
+## Evolution made up for the demo, as no card has that weight yet): the two are knocked back out of its seven hexes.
+## Three steps, some 200 frames apart: `demo_grow_setup` (or `demo_grow_edge_setup`: the opponent's hero stands on
+## the last hex of the table), `demo_grow` plays the card, `demo_grow_report` prints where everyone stands.
+func demo_grow_edge_setup() -> void:
+	demo_grow_setup()
+	var h: HeroState = state.heroes_of(0)[0]
+	var friend: HeroState = state.heroes_of(0)[1]
+	var foe: HeroState = state.heroes_of(1)[0]
+	# One hex in from the side edge: its seven hexes are on the table, the hex beyond its ring is not.
+	for a: Vector2i in arena.map.cells():
+		for d: int in 6:
+			if engine._ring_on_table(state, a) and not state.map().contains(a + Hex.DIRECTIONS[d] * 2) 					and state.is_free(a, true, h) and Hex.axial_to_offset(a).y == Hex.axial_to_offset(h.hex).y:
+				h.hex = a
+				foe.hex = a + Hex.DIRECTIONS[d]
+				friend.hex = a + Hex.DIRECTIONS[posmod(d + 3, 6)]
+				_sync()
+				cam.focus(arena.hex_center(a), 13.0)
+				return
+
+
+func demo_grow_setup() -> void:
+	demo_choose_hero()
+	state.pending.clear()
+	var h: HeroState = state.heroes_of(0)[0]
+	var friend: HeroState = state.heroes_of(0)[1]
+	var foe: HeroState = state.heroes_of(1)[0]
+	var card: CardDef = engine.catalog.get_card(h.card_id)
+	engine.catalog.cards["DEMO-GIANT"] = CardDef.from_card({"id": "DEMO-GIANT", "name": card.name + ", Giant", "type": "Evolution", "evo": 1,
+		"hero": card.name, "wt": 4, "cost": 0, "color": card.color, "stats": {"hp": 12, "dmg": 3, "pwr": 3000, "rng": 2, "kb": 2}, "text": ""})
+	friend.hex = h.hex + Hex.DIRECTIONS[0]
+	foe.hex = h.hex + Hex.DIRECTIONS[3]
+	state.active = {0: h.id, 1: foe.id}
+	state.to_act = 0
+	_sync()
+
+
+## The second step, once the two have hopped to their hexes (some 90 frames after demo_grow_setup).
+func demo_grow() -> void:
+	var h: HeroState = state.heroes_of(0)[0]
+	var friend: HeroState = state.heroes_of(0)[1]
+	var foe: HeroState = state.heroes_of(1)[0]
+	print("demo grow before: %s %s wt %d | %s %s | %s %s" % [h.id, h.hex, engine.weight(h), friend.id, friend.hex, foe.id, foe.hex])
+	state.pending.clear()
+	state.phase = GameState.PHASE_PREROLL
+	state.active = {0: h.id, 1: foe.id}
+	state.to_act = 0
+	state.player(0).hand.append("DEMO-GIANT")
+	var err: String = engine.apply(state, Move.make(Move.PLAY_CARD, 0, {"card": "DEMO-GIANT", "hero": h.id}))
+	print("demo grow played: '%s' knockbacks %s" % [err, str(state.pending_knockbacks)])
+	_sync()
+
+
+func demo_grow_report() -> void:
+	var h: HeroState = state.heroes_of(0)[0]
+	var friend: HeroState = state.heroes_of(0)[1]
+	var foe: HeroState = state.heroes_of(1)[0]
+	print("demo grow after: %s %s wt %d big %s body wt %d | %s %s zone %s | %s %s zone %s | waiting %d" % [h.id, h.hex, engine.weight(h), h.big,
+		_bodies[h.id].wt, friend.id, friend.hex, friend.zone, foe.id, foe.hex, foe.zone, state.pending_knockbacks.size()])
+	for e: Dictionary in state.log.slice(-8):
+		print("   ", e.get("type"), " ", e.get("hero", ""), " ", e.get("to", e.get("hex", "")), " ", e.get("by", ""))
 
 
 ## Screenshot helper: every stage placed (first legal hex), player 1 about to place a core.

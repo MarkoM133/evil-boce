@@ -120,6 +120,10 @@ func test_a_temporary_evolution_is_over_the_others_and_gives_the_weight_back() -
 	assert_eq(h.hex, at, "shrinking never moves it")
 
 
+func _events(s: GameState, type: String) -> Array:
+	return s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == type)
+
+
 func _moved(s: GameState, by: String) -> Array:
 	return s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "moved" and str(e.get("by", "")) == by)
 
@@ -141,7 +145,8 @@ func test_a_hero_that_grows_pushes_the_heroes_in_its_way_out() -> void:
 	assert_eq(friend.hex, at + Hex.DIRECTIONS[0] * 2)
 	assert_eq(foe.hex, at + Hex.DIRECTIONS[3] * 2, "an opponent's hero is pushed as well")
 	assert_true(s.is_free(h.hex, true, h), "its seven hexes are its own")
-	assert_eq(_moved(s, "pushed").size(), 2)
+	assert_eq(_events(s, "knockback").size(), 2, "a real hit: a knockback of one hex each")
+	assert_eq(_moved(s, "pushed").size(), 0)
 	assert_eq(_moved(s, "size").size(), 0, "the hero itself did not move")
 
 
@@ -191,6 +196,76 @@ func test_a_hero_that_grows_pushes_a_companion_out_too() -> void:
 	var pushed: Array = s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "companion_moved")
 	assert_eq(pushed.size(), 1)
 	assert_eq(str(pushed[0]["why"]), "pushed")
+
+
+func test_a_hero_knocked_back_at_the_tables_edge_leaves_the_table() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	h.hex = Hex.offset_to_axial(1, 10)
+	assert_true(engine._ring_on_table(s, h.hex), "its seven hexes are on the table: it grows where it stands")
+	# An opponent's hero on the last hex of the table, right beside it.
+	var foe: HeroState = s.hero("p1:TB-002")
+	foe.zone = HeroState.ZONE_MAP
+	for d: int in 6:
+		var beside: Vector2i = h.hex + Hex.DIRECTIONS[d]
+		if s.map().contains(beside) and not s.map().contains(beside + Hex.DIRECTIONS[d]):
+			foe.hex = beside
+	assert_eq(Hex.distance(foe.hex, h.hex), 1)
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	assert_eq(foe.zone, HeroState.ZONE_STRIP, "knocked off the table")
+	assert_eq(_events(s, "ring_out").size(), 1)
+
+
+func test_a_hero_the_knockback_cannot_move_is_put_clear() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	var at: Vector2i = h.hex
+	var friend: HeroState = s.hero(BRAVO)
+	friend.zone = HeroState.ZONE_MAP
+	friend.hex = at + Hex.DIRECTIONS[0]
+	# A wall right behind it: outside the grown hero's ring, so that one stays, but the knockback has nowhere to go.
+	var wall := WallState.new()
+	wall.id = "w1"
+	wall.hexes = [at + Hex.DIRECTIONS[0] * 2]
+	s.walls.append(wall)
+	assert_eq(_play(s, "TW-014"), "")
+	assert_eq(h.hex, at)
+	assert_ne(friend.hex, at + Hex.DIRECTIONS[0], "it could not stay")
+	assert_true(Hex.distance(friend.hex, at) >= 2, "put on the nearest free hex clear of it")
+	assert_eq(_moved(s, "pushed").size(), 1)
+
+
+func test_in_the_game_the_knockback_waits_for_the_table() -> void:
+	var s: GameState = _state()
+	s.settings.knockback = "physics"
+	var h: HeroState = s.hero(ALPHA)
+	var at: Vector2i = h.hex
+	var foe: HeroState = s.hero("p1:TB-002")
+	foe.zone = HeroState.ZONE_MAP
+	foe.hex = at + Hex.DIRECTIONS[2]
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	assert_eq(s.pending_knockbacks.size(), 1)
+	var k: Dictionary = s.pending_knockbacks[0]
+	assert_eq(str(k["hero"]), foe.id)
+	assert_eq(JsonUtil.as_int(k["dir"]), 2, "straight away from the grown hero")
+	assert_eq(JsonUtil.as_int(k["steps"]), 1)
+	assert_eq(JsonUtil.as_int(k["by_team"]), 0, "the grown hero's team's doing")
+	assert_eq(str(k["grown"]), ALPHA)
+	assert_eq(foe.hex, at + Hex.DIRECTIONS[2], "not moved yet: the table decides")
+	# The table stopped it short (something was in the way): it is still in the seven hexes, so it is put clear.
+	var o := RollOutcome.new()
+	var r := RollResult.new()
+	r.ball_id = foe.id
+	r.start_hex = foe.hex
+	r.end_hex = foe.hex
+	r.end_area = BallWorld.Area.MAP
+	o.add(r)
+	assert_eq(engine.apply_knockback(s, o), "")
+	assert_true(s.pending_knockbacks.is_empty())
+	assert_true(Hex.distance(foe.hex, at) >= 2)
+	assert_true(s.is_free(h.hex, true, h))
 
 
 func test_a_knocked_out_hero_is_its_own_size_again() -> void:

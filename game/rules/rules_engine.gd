@@ -844,9 +844,13 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 	# Whose doing each knockback is (a tie-break sends each side back by the other's); a ball
 	# a knocked hero touched, directly or through others, is the same team's doing.
 	var movers: Dictionary[String, int] = {}
+	# Heroes that grew to seven hexes and knocked their neighbours out of them (_push_out_of).
+	var grown := PackedStringArray()
 	for k: Dictionary in s.pending_knockbacks:
 		asked[str(k.get("hero", ""))] = JsonUtil.as_int(k.get("steps", 0))
 		movers[str(k.get("hero", ""))] = JsonUtil.as_int(k.get("by_team", -1), -1)
+		if not str(k.get("grown", "")).is_empty() and not grown.has(str(k["grown"])):
+			grown.append(str(k["grown"]))
 	s.pending_knockbacks.clear()
 	var causes: Dictionary[String, int] = _causes(s, o, movers)
 	for r: RollResult in o.results:
@@ -862,6 +866,14 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 			s.event("knockback", {"hero": h.id, "from": Hex.to_json(from), "to": Hex.to_json(h.hex),
 				"steps": asked[h.id], "physics": true, "hits": r.collisions.size() + r.walls_hit})
 		end_move(s, h, was, by_team)
+	# The sim stopped someone short of a grown hero's edge (a wall behind it, another ball): it is put clear.
+	for gid: String in grown:
+		var g: HeroState = s.hero(gid)
+		if g == null or not g.big or not g.is_on_map():
+			continue
+		for other: HeroState in s.heroes:
+			if other != g and other.is_on_map() and not _clear_of(other, g):
+				_put_clear(s, g, other)
 	_unstack_companions(s)
 	s.event("knockback_done", {"heroes": asked.keys()})
 	_check_win(s)
@@ -2293,8 +2305,8 @@ func weight(h: HeroState) -> int:
 
 ## After a hero's evolutions changed: it fills seven hexes from BIG_WT on, one under it. Growing (Marko
 ## 2026-11-29): a wall or the table's edge in its ring makes the hero itself move, to the nearest hex where its
-## seven hexes are on the table and clear of walls; heroes and companions that then stand in those hexes are pushed
-## out of them, so it can grow. Shrinking never moves anyone.
+## seven hexes are on the table and clear of walls; heroes that then stand in those hexes are knocked back out of
+## them, so it can grow (_push_out_of). Shrinking never moves anyone.
 func _resize(s: GameState, h: HeroState) -> void:
 	var big: bool = weight(h) >= BIG_WT
 	if big == h.big:
@@ -2344,24 +2356,29 @@ func _nearest_ring_on_table(s: GameState, h: HeroState) -> Vector2i:
 	return h.hex
 
 
-## Heroes and companions standing in a grown hero's seven hexes go out of them: each to the nearest hex free for
-## it, and of those the one farthest from the grown hero (it is pushed away, not round it).
+## Heroes standing in a grown hero's seven hexes are knocked back out of them (Marko 2026-11-29: a real hit, not a
+## move): straight away from it, as many hexes as it takes to stand clear (1, or 2 from right beside a big one), the
+## grown hero's team's doing. It goes the way of every knockback: through the sim in the game, where it may hit
+## others and leave the table; hex by hex on the grid, where a wall or a hero stops it. One that cannot be knocked
+## (immune to Knockback, or standing on the grown hero's own hex), and one the grid stopped short, is put on the
+## nearest free hex instead (_put_clear); after the sim the same is done for whoever still stands there
+## (apply_knockback). A companion in the way is put clear too.
 func _push_out_of(s: GameState, h: HeroState) -> void:
+	var team: int = s.team_of(h.owner)
 	for o: HeroState in s.heroes:
-		if o == h or not o.is_on_map():
+		if o == h or not o.is_on_map() or _clear_of(o, h):
 			continue
-		var touches: bool = false
-		for cell: Vector2i in s.footprint(o):
-			if Hex.distance(cell, h.hex) <= 1:
-				touches = true
-		if not touches:
+		if o.hex == h.hex or has_status(s, o, "immune_kb"):
+			_put_clear(s, h, o)
 			continue
-		var to: Vector2i = _farthest(_nearest_free(s, o.hex, o), h.hex, o.hex)
-		if to == o.hex:
-			continue
-		o.hex = to
-		s.event("moved", {"hero": o.id, "hex": Hex.to_json(o.hex), "by": "pushed", "from": h.id})
-		arrive(s, o)
+		var steps: int = 2 + (1 if o.big else 0) - Hex.distance(o.hex, h.hex)
+		var queued: int = s.pending_knockbacks.size()
+		knockback(s, o, _dir_from(h.hex, o.hex), steps, team)
+		if s.pending_knockbacks.size() > queued:
+			# The sim decides where it stops: whoever is still in the way after it is put clear then.
+			s.pending_knockbacks[s.pending_knockbacks.size() - 1]["grown"] = h.id
+		elif o.is_on_map() and not _clear_of(o, h):
+			_put_clear(s, h, o)
 	for c: CompanionState in s.companions:
 		if Hex.distance(c.hex, h.hex) > 1:
 			continue
@@ -2371,6 +2388,35 @@ func _push_out_of(s: GameState, h: HeroState) -> void:
 			continue
 		c.hex = to
 		s.event("companion_moved", {"id": c.id, "from": Hex.to_json(from), "hex": Hex.to_json(to), "why": "pushed"})
+
+
+## Whether `o` stands clear of the big hero `g`'s seven hexes.
+func _clear_of(o: HeroState, g: HeroState) -> bool:
+	return Hex.distance(o.hex, g.hex) >= 2 + (1 if o.big else 0)
+
+
+## The hex direction (0 to 5) that leads from `from` most nearly to `to`.
+func _dir_from(from: Vector2i, to: Vector2i) -> int:
+	var far: int = maxi(Hex.distance(from, to), 1)
+	var best: int = 0
+	var off: int = -1
+	for d: int in 6:
+		var o: int = Hex.distance(from + Hex.DIRECTIONS[d] * far, to)
+		if off < 0 or o < off:
+			off = o
+			best = d
+	return best
+
+
+## Puts `o` on the nearest hex free for it, of those the one farthest from the big hero `g` (straight away from
+## it when that hex is free): for a hero no knockback could take out of `g`'s seven hexes.
+func _put_clear(s: GameState, g: HeroState, o: HeroState) -> void:
+	var to: Vector2i = _farthest(_nearest_free(s, o.hex, o), g.hex, o.hex)
+	if to == o.hex:
+		return
+	o.hex = to
+	s.event("moved", {"hero": o.id, "hex": Hex.to_json(o.hex), "by": "pushed", "from": g.id})
+	arrive(s, o)
 
 
 ## Of `spots` the one farthest from `away_from`; of those the nearest to the hex straight on from `away_from`

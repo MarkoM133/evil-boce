@@ -307,12 +307,18 @@ temporary one ends, a KO).
 Growing to seven hexes (Marko 2026-11-29, `_resize`): a wall or the table's edge in the hero's ring makes the hero
 itself move, to the nearest hex where its seven hexes are on the table and clear of walls (`moved`, `by: "size"`,
 then `arrive`); of the hexes of that ring the one with the fewest pieces to push. Heroes that then stand in its
-seven hexes are pushed out, friend or foe, each to the nearest hex free for it and of those the one farthest from
-the grown hero, straight away from it when that hex is free (`moved`, `by: "pushed"`, `from`, then `arrive`).
-Shrinking never moves anyone. Growing picks up no core (Marko 2026-11-29): the cores in its seven hexes stay on
-the table until the ball moves and touches them, as for any hero (thrown, knocked back, or hit by another ball),
-so an Evolution to WT 4 is not a way to take the cores round a hero at once. Assumption: a companion in the way is
-pushed like a hero (`companion_moved`, `why: "pushed"`; docs/pitanja.md).
+seven hexes, friend or foe, are knocked back out of them (`_push_out_of`): a real knockback straight away from
+it, as many hexes as it takes to stand clear (1; 2 for a big hero right beside it), the grown hero's team's doing.
+It goes the way of every knockback: through the sim in the game (the entry in `pending_knockbacks` carries
+`grown`), where the ball may hit others and leave the table (a ring-out as any other); hex by hex on the grid. A
+hero no knockback takes out of the seven hexes is put on the nearest free hex instead (`_put_clear`: `moved`,
+`by: "pushed"`, `from`): one immune to Knockback, one on the grown hero's own hex, one the grid stopped short,
+and after the sim whoever still stands there (`apply_knockback`). The match scene gives the ball its new body
+only when those knockbacks are over, so it does not shove its neighbours itself. Shrinking never moves anyone.
+Growing picks up no core (Marko 2026-11-29): the cores in its seven hexes stay on the table until the ball moves
+and touches them, as for any hero (thrown, knocked back, or hit by another ball), so an Evolution to WT 4 is not a
+way to take the cores round a hero at once. Assumption: a companion in the way is put on the nearest free hex,
+not knocked (`companion_moved`, `why: "pushed"`; docs/pitanja.md).
 
 A record says with `evolution_weights` that its Evolutions' `wt` are weights named: older records wrote
 "wt": 2 on every Evolution, and `MatchRecord.catalog()` drops those.
