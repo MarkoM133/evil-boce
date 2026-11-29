@@ -304,9 +304,13 @@ match scene sets the ball's size and mass from it at every sync, the bot aims wi
 from `BIG_WT` = 4) follows it whenever the evolutions change (`_resize`: an evolution goes on or off, a
 temporary one ends, a KO).
 
-Assumption: a hero that grows to seven hexes where the ring round it is not free goes to the nearest hex where
-it fits, the first of them, with a `moved` event `by: "size"` and `arrive`; nobody else is moved, and
-shrinking never moves it. No card does this yet (docs/pitanja.md).
+Growing to seven hexes (Marko 2026-11-29, `_resize`): a wall or the table's edge in the hero's ring makes the hero
+itself move, to the nearest hex where its seven hexes are on the table and clear of walls (`moved`, `by: "size"`,
+then `arrive`); of the hexes of that ring the one with the fewest pieces to push. Heroes that then stand in its
+seven hexes are pushed out, friend or foe, each to the nearest hex free for it and of those the one farthest from
+the grown hero, straight away from it when that hex is free (`moved`, `by: "pushed"`, `from`, then `arrive`).
+Shrinking never moves anyone. Assumptions: a companion in the way is pushed like a hero (`companion_moved`,
+`why: "pushed"`), and cores in the ring are not picked up by growing (docs/pitanja.md).
 
 A record says with `evolution_weights` that its Evolutions' `wt` are weights named: older records wrote
 "wt": 2 on every Evolution, and `MatchRecord.catalog()` drops those.

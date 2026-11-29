@@ -120,21 +120,77 @@ func test_a_temporary_evolution_is_over_the_others_and_gives_the_weight_back() -
 	assert_eq(h.hex, at, "shrinking never moves it")
 
 
-func test_a_hero_that_grows_with_no_room_goes_to_the_nearest_hex_where_it_fits() -> void:
+func _moved(s: GameState, by: String) -> Array:
+	return s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "moved" and str(e.get("by", "")) == by)
+
+
+func test_a_hero_that_grows_pushes_the_heroes_in_its_way_out() -> void:
 	var s: GameState = _state()
 	var h: HeroState = s.hero(ALPHA)
 	var at: Vector2i = h.hex
 	var friend: HeroState = s.hero(BRAVO)
 	friend.zone = HeroState.ZONE_MAP
 	friend.hex = at + Hex.DIRECTIONS[0]
+	var foe: HeroState = s.hero("p1:TB-002")
+	foe.zone = HeroState.ZONE_MAP
+	foe.hex = at + Hex.DIRECTIONS[3]
 	assert_eq(_play(s, "TW-014"), "")
 	assert_true(h.big)
-	assert_ne(h.hex, at, "its friend stood in the ring")
-	assert_true(s.is_free(h.hex, true, h), "it fits where it went")
-	assert_eq(friend.hex, at + Hex.DIRECTIONS[0], "nobody else is moved")
-	var moved: Array = s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "moved" and str(e.get("by", "")) == "size")
-	assert_eq(moved.size(), 1)
-	assert_eq(str(moved[0]["hero"]), ALPHA)
+	assert_eq(h.hex, at, "it grows where it stands")
+	# Both are out of its seven hexes, each pushed straight away from it.
+	assert_eq(friend.hex, at + Hex.DIRECTIONS[0] * 2)
+	assert_eq(foe.hex, at + Hex.DIRECTIONS[3] * 2, "an opponent's hero is pushed as well")
+	assert_true(s.is_free(h.hex, true, h), "its seven hexes are its own")
+	assert_eq(_moved(s, "pushed").size(), 2)
+	assert_eq(_moved(s, "size").size(), 0, "the hero itself did not move")
+
+
+func test_a_hero_that_grows_at_the_tables_edge_moves_itself() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	h.hex = Hex.offset_to_axial(0, 10)
+	assert_false(engine._ring_on_table(s, h.hex), "part of its ring would be off the table")
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	assert_eq(Hex.distance(h.hex, Hex.offset_to_axial(0, 10)), 1, "one hex in")
+	assert_true(engine._ring_on_table(s, h.hex))
+	assert_eq(_moved(s, "size").size(), 1)
+
+
+func test_a_hero_that_grows_beside_a_wall_moves_itself_and_then_pushes() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	var at: Vector2i = h.hex
+	var wall := WallState.new()
+	wall.id = "w1"
+	wall.hexes = [at + Hex.DIRECTIONS[0]]
+	s.walls.append(wall)
+	# A friend stands on the far side from the wall, where the hero will have to go.
+	var friend: HeroState = s.hero(BRAVO)
+	friend.zone = HeroState.ZONE_MAP
+	friend.hex = at + Hex.DIRECTIONS[3] * 2
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	assert_ne(h.hex, at, "the wall is in its ring: the hero moves, the wall stays")
+	assert_true(engine._ring_on_table(s, h.hex))
+	assert_eq(_moved(s, "size").size(), 1)
+	assert_true(s.is_free(h.hex, true, h), "whoever stood where it went was pushed out")
+	assert_true(Hex.distance(friend.hex, h.hex) >= 2)
+
+
+func test_a_hero_that_grows_pushes_a_companion_out_too() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	var c := CompanionState.new()
+	c.id = "c1"
+	c.owner = 1
+	c.hex = h.hex + Hex.DIRECTIONS[1]
+	s.companions.append(c)
+	assert_eq(_play(s, "TW-014"), "")
+	assert_eq(c.hex, h.hex + Hex.DIRECTIONS[1] * 2)
+	var pushed: Array = s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "companion_moved")
+	assert_eq(pushed.size(), 1)
+	assert_eq(str(pushed[0]["why"]), "pushed")
 
 
 func test_a_knocked_out_hero_is_its_own_size_again() -> void:

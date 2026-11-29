@@ -12,9 +12,10 @@ Ostale pretpostavke Marko je odlučio 2026-11-02 (u `rules.md`, odjeljak Energy 
 
 ## Evolucija koja naraste na WT 4 (2026-11-29)
 
-Evolucija sad smije imati svoju težinu (GDD 5). S WT 1–3 nema pitanja: boća samo promijeni veličinu i masu. Otvoreno je samo kad heroj evolucijom prijeđe na WT 4 ili više, jer tada zauzima sedam heksa:
+Odlučeno 29. 11.: uz zid ili rub stola pomakne se sam heroj, a heroje koji mu smetaju odgurne. Ostalo otvoreno, engine zasad radi ovako:
 
-- **Nema mjesta oko njega** (u prstenu stoji drugi heroj, pratilac, zid ili je rub mape): što se događa? Engine zasad: heroj ode na najbliži heks na koji stane, kao heroj koji izlazi iz pratioca; nitko drugi se ne miče. Druge mogućnosti: karta se ne može odigrati dok nema mjesta, ili heroj ostaje a gurne susjede.
-- **Coreovi u prstenu:** pokupi li ih odmah kad naraste? Engine zasad: ne, pokupi samo ono na heksu na koji stane (kao pri svakom dolasku).
+- **Pratilac u prstenu:** odgurne ga kao heroja.
+- **Coreovi u prstenu:** ne pokupi ih kad naraste; pokupi samo ono na heksu na koji stane, ako se sam pomaknuo.
+- **Odgurnuti heroj:** ne prima štetu i ne može pasti sa stola; ide na najbliži slobodan heks, ravno od onoga koji raste kad je taj slobodan.
 
 Nijedna karta to još ne radi: nema evolucije s WT 4.

@@ -2291,22 +2291,103 @@ func weight(h: HeroState) -> int:
 	return own.wt if own != null else 2
 
 
-## After a hero's evolutions changed: it fills seven hexes from BIG_WT on, one under it. One that grows where the
-## ring round it is not free goes to the nearest hex where it fits, the first of them (as a hero coming out of a
-## companion does when its hex is taken; an assumption, docs/pitanja.md). Shrinking never moves it.
+## After a hero's evolutions changed: it fills seven hexes from BIG_WT on, one under it. Growing (Marko
+## 2026-11-29): a wall or the table's edge in its ring makes the hero itself move, to the nearest hex where its
+## seven hexes are on the table and clear of walls; heroes and companions that then stand in those hexes are pushed
+## out of them, so it can grow. Shrinking never moves anyone.
 func _resize(s: GameState, h: HeroState) -> void:
 	var big: bool = weight(h) >= BIG_WT
 	if big == h.big:
 		return
 	h.big = big
-	if not big or not h.is_on_map() or s.is_free(h.hex, true, h):
+	if not big or not h.is_on_map():
 		return
-	var spots: Array[Vector2i] = _nearest_free(s, h.hex, h)
-	if spots.is_empty():
-		return
-	h.hex = spots[0]
-	s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex), "by": "size"})
-	arrive(s, h)
+	var came: bool = false
+	if not _ring_on_table(s, h.hex):
+		var at: Vector2i = _nearest_ring_on_table(s, h)
+		if at != h.hex:
+			h.hex = at
+			came = true
+			s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex), "by": "size"})
+	_push_out_of(s, h)
+	if came:
+		arrive(s, h)
+
+
+## Whether the seven hexes round `a` are all on the table and clear of walls.
+func _ring_on_table(s: GameState, a: Vector2i) -> bool:
+	for cell: Vector2i in Hex.spiral(a, 1):
+		if not s.map().contains(cell) or s.wall_at(cell):
+			return false
+	return true
+
+
+## The nearest hex to the hero where its seven hexes are on the table and clear of walls: of the first ring that
+## has any, the one with the fewest heroes and companions to push, the first of those. Its own hex when the table
+## has none.
+func _nearest_ring_on_table(s: GameState, h: HeroState) -> Vector2i:
+	for r: int in range(1, s.settings.map_size * 2 + 1):
+		var best: Vector2i = h.hex
+		var fewest: int = -1
+		for a: Vector2i in Hex.ring(h.hex, r):
+			if not _ring_on_table(s, a):
+				continue
+			var in_way: int = 0
+			for cell: Vector2i in Hex.spiral(a, 1):
+				if s.hero_at(cell, h) != null or s.companion_at(cell) != null:
+					in_way += 1
+			if fewest < 0 or in_way < fewest:
+				fewest = in_way
+				best = a
+		if fewest >= 0:
+			return best
+	return h.hex
+
+
+## Heroes and companions standing in a grown hero's seven hexes go out of them: each to the nearest hex free for
+## it, and of those the one farthest from the grown hero (it is pushed away, not round it).
+func _push_out_of(s: GameState, h: HeroState) -> void:
+	for o: HeroState in s.heroes:
+		if o == h or not o.is_on_map():
+			continue
+		var touches: bool = false
+		for cell: Vector2i in s.footprint(o):
+			if Hex.distance(cell, h.hex) <= 1:
+				touches = true
+		if not touches:
+			continue
+		var to: Vector2i = _farthest(_nearest_free(s, o.hex, o), h.hex, o.hex)
+		if to == o.hex:
+			continue
+		o.hex = to
+		s.event("moved", {"hero": o.id, "hex": Hex.to_json(o.hex), "by": "pushed", "from": h.id})
+		arrive(s, o)
+	for c: CompanionState in s.companions:
+		if Hex.distance(c.hex, h.hex) > 1:
+			continue
+		var from: Vector2i = c.hex
+		var to: Vector2i = _farthest(_nearest_free(s, c.hex, null), h.hex, c.hex)
+		if to == from:
+			continue
+		c.hex = to
+		s.event("companion_moved", {"id": c.id, "from": Hex.to_json(from), "hex": Hex.to_json(to), "why": "pushed"})
+
+
+## Of `spots` the one farthest from `away_from`; of those the nearest to the hex straight on from `away_from`
+## through `from` (pushed straight away when that way is free), the first of them. `from` when there is none.
+func _farthest(spots: Array[Vector2i], away_from: Vector2i, from: Vector2i) -> Vector2i:
+	var straight: Vector2i = from * 2 - away_from
+	var best: Vector2i = from
+	var far: int = -1
+	var off: int = 0
+	for a: Vector2i in spots:
+		var d: int = Hex.distance(a, away_from)
+		var o: int = Hex.distance(a, straight)
+		if d > far or (d == far and o < off):
+			far = d
+			off = o
+			best = a
+	return best
 
 
 ## The card whose stats the hero uses: its own, or the top evolution's; a temporary evolution is over both.
