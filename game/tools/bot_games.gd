@@ -60,10 +60,22 @@ func _run() -> void:
 		var list: Array = JsonUtil.as_array(doc.get("cards", []))
 		var added: int = 0
 		for key: Variant in drafts:
-			var rec: Dictionary = JsonUtil.as_dict(drafts[key]).duplicate()
-			rec["id"] = str(rec.get("id", key))
-			if not str(rec["id"]).begins_with(prefix):
+			var d: Dictionary = JsonUtil.as_dict(drafts[key])
+			var id: String = str(d.get("id", key))
+			if not id.begins_with(prefix):
 				continue
+			# A change to a published card holds only the fields it changes: it goes over that card (a null takes the
+			# field off), as Publish does. It replaced the whole card, so a hero with new tags lost its name and stats.
+			var rec: Dictionary = {}
+			for c: Variant in list:
+				if str(JsonUtil.as_dict(c).get("id", "")) == id:
+					rec = JsonUtil.as_dict(c).duplicate(true)
+			for k: Variant in d:
+				if d[k] == null:
+					rec.erase(k)
+				else:
+					rec[k] = d[k]
+			rec["id"] = id
 			var probe: CardDef = CardDef.from_card(rec)
 			if not probe.is_ready():
 				print("draft not ready, left out: %s %s %s" % [rec["id"], probe.name, str(probe.unparsed)])
