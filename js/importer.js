@@ -437,6 +437,20 @@ export const DRAFT_GAME_FIELDS = ['name', 'type', 'token', 'color', 'bonusColors
 // sprite (2026-11-23): stavljen na kartu u editoru, ne samo kroz Import.
 export const DRAFT_LOOK_FIELDS = ['fxStatus', 'fxRead', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'notes', 'subtype', 'sprite', 'spriteHash', 'ballColor', 'ballColor2'];
 
+// Ready is the draft's own, and Marko's click (Marko 2026-11-29): a draft is Ready only when it says so itself. A
+// change to a published card does not take the published card's "done": it waits as Not ready until it is marked.
+export const draftReady = d => d?.status === 'done';
+
+// A card with its draft over it; with no draft, the card as published.
+export const withDraft = (card, d) => (d ? { ...card, ...d, status: draftReady(d) ? 'done' : 'draft' } : card);
+
+// The status a draft is saved with. `wanted`: what the editor's Ready switch says. Marko's word stands. Anyone
+// else keeps a Ready that was there only when the save changes nothing: Ready is Marko's yes to what he saw.
+export function statusToSave(wanted, { marko = false, changed = true, wasReady = false } = {}) {
+  if (wanted !== 'done') return 'draft';
+  return marko || (wasReady && !changed) ? 'done' : 'draft';
+}
+
 export function applyDrafts(db, drafts, images = {}, now = new Date()) {
   let changed = 0;
   let game = 0;

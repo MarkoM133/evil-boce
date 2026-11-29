@@ -1043,3 +1043,7 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 .ce-step-value.muted { color: var(--muted); }
 .ce-step .small-btn { margin-left: 10px; }
 .ce-step .small-btn.active { color: var(--bone); box-shadow: inset 0 -2px 0 var(--straw); }
+
+/* The card's bar: a published card with no change (Marko 2026-11-29: Ready is for a change that waits). */
+.ce-ready-toggle.published { color: var(--muted); font: italic 700 16px var(--display); padding: 0 10px; cursor: default; }
+.ce-ready-toggle.published .ce-ready-mark { opacity: 1; color: var(--c-Green); }

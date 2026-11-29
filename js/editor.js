@@ -8,7 +8,7 @@ import { TERMS_PATH, emptyTerms, termsOfCard, subtypes, termNames, suggestTerms 
 import { fxProblems } from './fx-grammar.js';
 import { firstTag, traitNames, norm, ruleWord, GENERAL, HEROES, TRAIT, MIXED, INVALID } from './tags.js';
 import { TERRAINS } from './parse.js';
-import { applyDrafts, imageHashOf } from './importer.js';
+import { applyDrafts, imageHashOf, draftReady, withDraft, statusToSave } from './importer.js';
 import { lockPath, lockState, newLock, pickLock, lockIdOf, isConflictCopy, isLive, LOCK_DIR, HEARTBEAT_MS, SETTLE_MS, IDLE_MS } from './locks.js';
 import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
@@ -133,7 +133,7 @@ export function createEditor(env) {
   }
 
   // Karte iz cards.json s nacrtima, i nove karte iz nacrta (new: true).
-  const merged = c => ({ ...c, ...(ed.drafts?.cards?.[c.id] ?? {}) });
+  const merged = c => withDraft(c, ed.drafts?.cards?.[c.id]);
   function allCards() {
     const list = db().cards.filter(c => EDIT_TYPES.includes(c.type) && !c.deleted).map(merged);
     for (const [id, d] of Object.entries(ed.drafts?.cards ?? {})) if (d.new && !db().cards.some(c => c.id === id)) list.push({ id, ...d });
@@ -172,8 +172,9 @@ export function createEditor(env) {
     // A new card starts unzoomed, its ball as the game shows it.
     if (ed.zoomFor !== id) { ed.boardZoom = 1; ed.ballClosed = false; ed.zoomFor = id; }
     ed.base = base;
-    ed.work = workOf({ ...base, ...(draft ?? {}) });
+    ed.work = workOf(withDraft(base, draft));
     ed.opened = cardOf(ed.work);
+    ed.readySet = false;
     ed.canvas = null;
     ed.artCv = null;
     ed.dirty = false;
@@ -382,14 +383,25 @@ export function createEditor(env) {
 
   // ☐ Ready / ☑ Ready among the bar's actions (Marko 2026-11-15, in place of Looks good and the form's STATUS switch;
   // a toggle, not a tag): a click flips it like any edit (Undo, Save). Publish lets only Ready cards go; a Core has none.
+  // Ready is Marko's click (2026-11-29): only he switches it on (anyone may switch it off), and a published card
+  // shows "Published" until it has a change, which then waits as Not ready.
+  const isMarko = () => who() === 'Marko';
   function readyToggle(w) {
-    if (w.type === 'Core') return null;
+    if (w.type === 'Core') return (ed.readyEl = null);
+    const pending = !!w.new || ed.dirty || !!ed.drafts?.cards?.[w.id];
+    if (!pending) {
+      return (ed.readyEl = h('span', { class: 'ce-ready-toggle published', title: 'Published as it is. A change to it waits under Publish › Not ready until Marko marks it Ready.' },
+        h('span', { class: 'ce-ready-mark', 'aria-hidden': 'true' }, '✓'), 'Published'));
+    }
     const ready = (w.status ?? 'draft') === 'done';
     // In the app's own buttons: off like Undo and Close (ghost), on like Save but green (Marko 2026-11-15).
-    return h('button', { class: `ce-ready-toggle ${ready ? 'on' : 'ghost'}`, type: 'button', role: 'switch', 'aria-checked': String(ready), disabled: !canWrite() || lockBusy(),
-      title: ready ? 'Ready: Publish may take it. Click if it is not finished after all' : 'Not ready: it waits under Publish › Not ready. Click when the card is finished',
-      onclick: () => { snap(true); w.status = ready ? 'draft' : 'done'; changed(); env.render(); } },
-      h('span', { class: 'ce-ready-mark', 'aria-hidden': 'true' }, '✓'), 'Ready');
+    return (ed.readyEl = h('button', { class: `ce-ready-toggle ${ready ? 'on' : 'ghost'}`, type: 'button', role: 'switch', 'aria-checked': String(ready),
+      disabled: !canWrite() || lockBusy() || (!ready && !isMarko()),
+      title: ready ? 'Ready: Publish may take it. Click if it is not finished after all'
+        : isMarko() ? 'Not ready: it waits under Publish › Not ready. Click when the card is finished'
+          : 'Not ready: it waits under Publish › Not ready. Only Marko marks a card Ready (Signed in as Marko)',
+      onclick: () => { snap(true); w.status = ready ? 'draft' : 'done'; ed.readySet = !ready; changed(); env.render(); } },
+      h('span', { class: 'ce-ready-mark', 'aria-hidden': 'true' }, '✓'), 'Ready'));
   }
 
   // Podaci preko servera su samo za gledanje: spremanje, upload i Objava trebaju otvoren zajednički folder.
@@ -1552,7 +1564,7 @@ export function createEditor(env) {
   // the hero's ball and standee as they stand on the table, and beside it the ball's colours, its weight and the sprite.
   // An Evolution keeps its hero's ball: only its sprite is its own.
   function heroOfEvo(card) {
-    const drafted = Object.entries(ed.drafts?.cards ?? {}).map(([id, d]) => ({ ...(db().cards.find(b => b.id === id) ?? {}), ...d, id }));
+    const drafted = Object.entries(ed.drafts?.cards ?? {}).map(([id, d]) => ({ ...withDraft(db().cards.find(b => b.id === id) ?? {}, d), id }));
     return drafted.find(c => c.type === 'Hero' && c.name === card.hero) ?? db().cards.find(b => b.type === 'Hero' && b.name === card.hero) ?? null;
   }
 
@@ -2716,8 +2728,17 @@ export function createEditor(env) {
   }
 
   function changed() {
+    const w = ed.work;
+    const first = !ed.dirty;
+    // Ready is Marko's yes to what he saw. Someone else's edit takes it off; so does his own edit of a published
+    // card that has no draft yet (its "done" is the published card's), unless he switched Ready on in this sitting.
+    const lost = !!w && w.type !== 'Core' && w.status === 'done'
+      && (!isMarko() || (!w.new && !ed.drafts?.cards?.[ed.id] && !ed.readySet));
+    if (lost) w.status = 'draft';
     ed.dirty = true;
     queueDraw();
+    // The bar's switch follows without the page being drawn again (a field being typed in keeps the cursor).
+    if ((lost || first) && w && ed.readyEl?.isConnected) ed.readyEl.replaceWith(readyToggle(w) ?? '');
   }
 
   // ---------- provjere ----------
@@ -2930,16 +2951,34 @@ export function createEditor(env) {
     if (now && now !== before && !confirm(`${fresh.cards[w.id].who || 'Someone'} saved this card in the meantime. Overwrite?`)) return;
     fresh.cards ??= {};
     if (w.new) diff.new = true;
-    const fields = Object.keys(diff).filter(k => k !== 'new');
-    if (fields.length || w.new) fresh.cards[w.id] = { ...diff, updated: new Date().toISOString(), who: who() || undefined };
+    // Ready is the draft's own (Marko 2026-11-29), never the published card's: it is written into the draft when it
+    // is on, and a draft without it is not ready. A published card with nothing else changed has no draft.
+    const META = ['new', 'status', 'updated', 'who'];
+    const prev = fresh.cards[w.id] ?? {};
+    const fields = Object.keys(diff).filter(k => !META.includes(k));
+    const prevFields = Object.keys(prev).filter(k => !META.includes(k));
+    const edited = fields.length !== prevFields.length || fields.some(k => !sameVal(diff[k], prev[k]));
+    const wanted = w.status;
+    const status = statusToSave(wanted, { marko: isMarko(), changed: edited, wasReady: draftReady(prev) });
+    delete diff.status;
+    if (w.type !== 'Core') { if (status === 'done') diff.status = 'done'; else if (w.new) diff.status = 'draft'; }
+    w.status = status;
+    const keep = fields.length > 0 || !!w.new;
+    if (keep) fresh.cards[w.id] = { ...diff, updated: new Date().toISOString(), who: who() || undefined };
     else delete fresh.cards[w.id];
     await writeJson(DRAFTS_PATH, fresh);
-    const prevFields = Object.keys(ed.drafts?.cards?.[w.id] ?? {});
+    const hadDraft = !!ed.drafts?.cards?.[w.id];
     ed.drafts = fresh;
     ed.dirty = false;
-    const what = w.new && !prevFields.length ? 'new card' : fields.filter(k => !prevFields.includes(k) || true).map(k => ({ artCrop: 'art crop', abilityNames: 'ability', traits: 'tags' }[k] ?? k)).join(', ') || 'no changes';
+    ed.readySet = false;
+    const names = fields.map(k => ({ artCrop: 'art crop', abilityNames: 'ability', traits: 'tags' }[k] ?? k));
+    if (keep && w.type !== 'Core' && draftReady(prev) !== (status === 'done')) names.push(status === 'done' ? 'marked ready' : 'not ready');
+    const what = w.new && !hadDraft ? 'new card' : names.join(', ') || 'no changes';
     await logHistory(w.id, `${what.replace(/\btext\b/, 'text changed')}`).catch(() => {});
-    env.toast(fields.length || w.new ? `Saved: ${w.name || w.id}. It goes into the game with the next Publish.` : 'No changes against the published card.');
+    env.toast(!keep ? 'No changes against the published card.'
+      : status === 'done' ? `Saved: ${w.name || w.id}. Ready: it goes into the game with the next Publish.`
+        : wanted === 'done' ? `Saved: ${w.name || w.id}. It waits under Not ready: Marko marks it Ready.`
+          : `Saved: ${w.name || w.id}. Not ready yet: it waits under Publish › Not ready.`);
     env.render();
   }
 
@@ -2955,12 +2994,12 @@ export function createEditor(env) {
     if (!nb) return;
     const now = cardOf(ed.work);
     const draft = ed.drafts?.cards?.[ed.id] ?? {};
-    const fresh = workOf({ ...nb, ...draft });
+    const fresh = workOf(withDraft(nb, ed.drafts?.cards?.[ed.id]));
     const freshCard = cardOf(fresh);
     for (const k of FIELDS) if (sameVal(now[k], ed.opened[k]) && !(k in draft)) now[k] = freshCard[k];
     ed.base = nb;
     ed.work = workOf(now);
-    ed.opened = cardOf(workOf({ ...nb, ...draft }));
+    ed.opened = cardOf(workOf(withDraft(nb, ed.drafts?.cards?.[ed.id])));
   }
 
   async function discardDraft() {
@@ -3570,6 +3609,7 @@ export function createEditor(env) {
 
   // Not ready › Ready: the card's draft gets status done without opening it (fresh read, so nothing else changes).
   async function markDone(id) {
+    if (!isMarko()) throw new Error('Only Marko marks a card Ready (Signed in as Marko).');
     await readLocks();
     if (ed.locks[id]) throw new Error(`${ed.locks[id].who} has ${id} open. Try again after they close it.`);
     const fresh = await readDrafts();
@@ -3588,9 +3628,10 @@ export function createEditor(env) {
     const locked = id => ed.locks[id] && lockState(ed.locks[id], who()) === 'other';
     const held = id => wipSetOf(id, id => sets.isWip(id));
     // A new card without art waits (Publish keeps it back), so it is not "ready".
-    const noArt = ({ id, d, base }) => { const c = { ...(base ?? {}), ...d, id }; return !!d.new && !c.art && c.type !== 'Core'; };
-    // Not ready (status draft) waits under Not ready (Marko 2026-11-15); a Core has no status.
-    const notDone = ({ id, d, base }) => { const c = { ...(base ?? {}), ...d, id }; return c.type !== 'Core' && (c.status ?? 'draft') !== 'done'; };
+    const noArt = ({ id, d, base }) => { const c = { ...withDraft(base ?? {}, d), id }; return !!d.new && !c.art && c.type !== 'Core'; };
+    // Not ready waits under Not ready (Marko 2026-11-15); a Core has no status. Ready is the draft's own
+    // (2026-11-29): a change to a published card is not ready until Marko marks it.
+    const notDone = ({ d, base }) => (d.type ?? base?.type) !== 'Core' && !draftReady(d);
     const ready = list.filter(x => !locked(x.id) && !held(x.id) && !noArt(x) && !notDone(x));
     const selected = ready.filter(x => !ed.pubOff.has(x.id));
     const why = !canPublish() ? 'Publish runs on a computer with the shared folder open (Chrome or Edge).'
@@ -3613,7 +3654,7 @@ export function createEditor(env) {
     const tabs = [['ready', 'Ready', ready.length, 't-ok'], ['draft', 'Not ready', draftList2.length, 't-wait'], ['wip', 'Work in progress', wipList.length, 't-wait'], ['art', 'No art', artList.length, 't-wait'], ['lock', 'Being edited', lockList.length, 't-lock']]
       .filter(([k, , n]) => k === 'ready' || n);
     if (!tabs.some(([k]) => k === ed.pubTab)) ed.pubTab = 'ready';
-    const cardOfRow = ({ id, d, base }) => ({ ...(base ?? {}), ...d, id });
+    const cardOfRow = ({ id, d, base }) => ({ ...withDraft(base ?? {}, d), id });
     const mini = (x, note, action = null) => {
       const card = cardOfRow(x);
       // The whole row opens the card in the editor (Marko 2026-11-15).
@@ -3623,7 +3664,7 @@ export function createEditor(env) {
         action ?? h('span', { class: 'link accent' }, 'Open'));
     };
     const readyRow = ({ id, d, base }) => {
-      const card = { ...(base ?? {}), ...d, id };
+      const card = { ...withDraft(base ?? {}, d), id };
       const px = WIDE.includes(card.type) ? 168 : 120;
       return h('div', { class: 'ce-pub-row' },
         h('label', { class: 'ce-pub-check' }, h('input', { type: 'checkbox', checked: !ed.pubOff.has(id), onchange: e => { if (e.target.checked) ed.pubOff.delete(id); else ed.pubOff.add(id); env.render(); } })),
@@ -3652,10 +3693,18 @@ export function createEditor(env) {
           ? `${x.d.who || '–'} · ${when(x.d.updated)}${noArt(x) ? ' · no art yet' : ''}`
           : `It uses a card of ${code}, so it waits with that set.`)))));
     } else if (ed.pubTab === 'draft') {
-      body = [h('p', { class: 'muted small' }, 'Cards not marked Ready yet. ✓ Ready when one is finished: it moves to the Ready tab.'),
-        h('div', { class: 'ce-pub-minis' }, draftList2.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`,
-          h('button', { class: 'ghost ce-pub-done', type: 'button', disabled: !canWrite(), title: 'Mark it Ready: it moves to the Ready tab',
-            onclick: e => { e.stopPropagation(); env.guard(() => markDone(x.id)); } }, '✓ Ready'))))];
+      // Changes to cards already in the game apart from cards that are not in it yet (Marko 2026-11-29).
+      const doneButton = x => h('button', { class: 'ghost ce-pub-done', type: 'button', disabled: !canWrite() || !marko,
+        title: marko ? 'Mark it Ready: it moves to the Ready tab' : 'Only Marko marks a card Ready (Signed in as Marko)',
+        onclick: e => { e.stopPropagation(); env.guard(() => markDone(x.id)); } }, '✓ Ready');
+      const group = (title, line, xs) => xs.length ? h('section', { class: 'ce-pub-set' },
+        h('div', { class: 'ce-pub-set-head' }, h('h3', {}, title, h('small', {}, ` ${xs.length} ${xs.length === 1 ? 'card' : 'cards'}`))),
+        h('p', { class: 'muted small' }, line),
+        h('div', { class: 'ce-pub-minis' }, xs.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`, doneButton(x))))) : null;
+      body = [h('p', { class: 'muted small' }, marko ? 'Cards not marked Ready yet. ✓ Ready when one is finished: it moves to the Ready tab.'
+        : 'Cards not marked Ready yet. Marko marks a card Ready when it is finished.'),
+        group('Changes to published cards', 'These cards are in the game as they were published; the change waits here.', draftList2.filter(x => x.base)),
+        group('New cards', 'Not in the game yet.', draftList2.filter(x => !x.base))];
     } else if (ed.pubTab === 'art') {
       body = [h('p', { class: 'muted small' }, 'A new card waits until it has art: open it and add the art (or drag a picture onto it).'),
         h('div', { class: 'ce-pub-minis' }, artList.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`)))];
@@ -3765,7 +3814,7 @@ export function createEditor(env) {
     // The other computer may have switched a set to Work in progress since this page was drawn.
     const wip = await sets.freshWip();
     const drafts = {};
-    const isDraft = id => { const c = { ...(db().cards.find(x => x.id === id) ?? {}), ...fresh.cards[id] }; return c.type !== 'Core' && (c.status ?? 'draft') !== 'done'; };
+    const isDraft = id => (fresh.cards[id].type ?? db().cards.find(x => x.id === id)?.type) !== 'Core' && !draftReady(fresh.cards[id]);
     for (const id of ids) if (fresh.cards?.[id] && !ed.locks[id] && !wipSetOf(id, code => wip.has(code)) && !isDraft(id)) drafts[id] = fresh.cards[id];
     const list = Object.keys(drafts);
     if (!list.length) throw new Error('Nothing to publish.');
