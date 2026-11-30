@@ -333,7 +333,8 @@ what it adds to the state; an older record or save simply has none of it.
   that takes no slot and never goes to the inventory. `pick_core` uses it and removes it (a roll over it, or
   ACTIVATE_CORE): a Ladybug Core heals whoever picked it up 2 HP, the Arrow Core ends every body swap.
   `place_special_core(s, kind, hex)` wants an empty hex off the stages; `place_arrow_core(s)` draws a hex at
-  least 4 from every hero (else as far from all of them as there is) and keeps one Arrow Core on the table.
+  least 4 from every hero (else as far from all of them as there is); one Arrow Core at a time, so one that lies
+  there already is taken off first (decided 2026-11-30).
 - **Swap bodies** (`HeroState.swap_with`, `body_card`, `body_wt`): `swap_bodies(s, a, b)` gives each hero the
   HP, DMG, Power, Range, Knockback (`body_card`) and weight of the other's current card; abilities, traits,
   equipment, evolutions and cores stay with the hero, and so do their bonuses. Damage stays with the body, and the

@@ -22,16 +22,14 @@ Nijedna karta to još ne radi: nema evolucije s WT 4.
 
 ## Team Bucciarati: što je engine pretpostavio (2026-11-30)
 
-Mehanike su ugrađene po odlukama od 30. 11. Navečer isti dan Marko je odlučio: swap kad jedan padne (drugi se vraća u svoje brojke), kuglica koja izađe iz Zippera progura onu koja tamo stoji, kick usporava cijeli stol i troši se samim držanjem, dva oblaka bole 2 + 2, Infected boli i u startnoj zoni. Ostalo nije bilo dogovoreno, pa engine zasad radi ovako; precrtaj što ne valja.
+Mehanike su ugrađene po odlukama od 30. 11. Navečer isti dan Marko je odlučio: swap kad jedan padne (drugi se vraća u svoje brojke), kuglica koja izađe iz Zippera progura onu koja tamo stoji, kick usporava cijeli stol i troši se samim držanjem, dva oblaka bole 2 + 2, Infected boli i u startnoj zoni, novi Arrow Core makne stari i padne na novo polje, ogledalo zaustavlja samo kuglicu u pokretu (pomak po poljima, teleport i Rewind prolaze). Ostalo nije bilo dogovoreno, pa engine zasad radi ovako; precrtaj što ne valja.
 
-- **Arrow Core:** na stolu je najviše jedan. Nova karta dok jedan već leži ne stavlja drugi.
 - **Zamka na specijalnom Coreu** (Life Giver): okine kao na običnom Coreu, nakon što Core napravi svoje.
 - **Infected i pratilac:** heroj skriven u pratiocu ne prima štetu od infekcije.
 - **Virus Cloud:**
   - heroj kojeg knockback nije pomaknuo s polja (zid iza njega) ne prima štetu;
   - sredina oblaka ne smije na polje s Coreom.
 - **Rewind kad je na početnom polju u međuvremenu zid:** heroj ide na najbliže slobodno polje.
-- **Mirror i pomak po poljima:** dobrovoljni pomak ("move up to 2 spaces"), teleport i Rewind ne gledaju ogledalo; zaustavlja samo kuglicu koja se kotrlja ili leti od knockbacka.
 - **Zipper:**
   - kuglica koja krene s polja na kojem je Zipper ne prolazi kroz njega (samo ona koja se dokotrlja);
   - grid knockback (bez fizike) stane prije Zippera ako na drugom kraju netko stoji;
@@ -40,6 +38,6 @@ Mehanike su ugrađene po odlukama od 30. 11. Navečer isti dan Marko je odlučio
 - **Otkrivanje nišana:** igrač koji vidi nišani zadnji; njegov timer ne teče dok čeka protivnika.
 - **Kick:**
   - držanje traje najviše 3 sekunde, onda se kuglica sama pusti u smjeru u kojem je miš;
-  - kick vrijedi za kuglicu koju je igrač bacio, ne za knockback.
+  - (odlučeno 30. 11.: kick vrijedi samo za kuglicu koju je igrač bacio, ne za knockback.)
 
 Nijedna karta ovo još ne zove: fx riječi dolaze s fx-om JO1 karata.

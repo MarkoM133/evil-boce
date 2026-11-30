@@ -144,7 +144,10 @@ func test_the_arrow_core_lands_far_from_every_hero_and_only_one_lies_on_the_tabl
 		for h: HeroState in t.heroes:
 			if h.is_on_map():
 				assert_gte(Hex.distance(c.hex, h.hex), RulesEngine.ARROW_GAP, "at least 4 from every hero")
-		assert_eq(engine.place_arrow_core(t), c, "one Arrow Core at a time")
+		# One Arrow Core at a time: a new one takes the old one off and lands on a hex drawn anew.
+		var again: CoreState = engine.place_arrow_core(t)
+		assert_ne(again.id, c.id)
+		assert_null(t.core(c.id), "the old one is gone")
 		assert_eq(t.cores.filter(func(x: CoreState) -> bool: return x.special == CoreState.ARROW).size(), 1)
 
 

@@ -1440,12 +1440,15 @@ func arrow_core_spot(s: GameState) -> Dictionary:
 	return {"found": true, "hex": pool[s.random_int(pool.size())]}
 
 
-## Places the Arrow Core (Silver Chariot Requiem). One at a time on the table: with one already there, nothing new
-## is placed (an assumption told to Marko 2026-11-30). Returns the core on the table, or null with no free hex.
+## Places the Arrow Core (Silver Chariot Requiem). One at a time on the table: one that lies there already is taken
+## off, and the new one lands on a hex drawn anew (Marko 2026-11-30). Returns it, or null with no free hex.
 func place_arrow_core(s: GameState) -> CoreState:
-	for c: CoreState in s.cores:
-		if c.special == CoreState.ARROW and c.place == CoreState.ON_FIELD:
-			return c
+	for i: int in range(s.cores.size() - 1, -1, -1):
+		var old: CoreState = s.cores[i]
+		if old.special == CoreState.ARROW and old.place == CoreState.ON_FIELD:
+			s.cores.remove_at(i)
+			old.place = CoreState.UNPLACED
+			s.event("special_core_gone", {"core": old.id, "kind": old.special, "hex": Hex.to_json(old.hex), "why": "replaced"})
 	var spot: Dictionary = arrow_core_spot(s)
 	if not JsonUtil.as_bool(spot.get("found", false)):
 		return null
