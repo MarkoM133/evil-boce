@@ -337,7 +337,8 @@ what it adds to the state; an older record or save simply has none of it.
 - **Swap bodies** (`HeroState.swap_with`, `body_card`, `body_wt`): `swap_bodies(s, a, b)` gives each hero the
   HP, DMG, Power, Range, Knockback (`body_card`) and weight of the other's current card; abilities, traits,
   equipment, evolutions and cores stay with the hero, and so do their bonuses. Damage stays with the body, and the
-  swap never takes the last HP. Not for a hero in a temporary evolution or one already swapped. `end_swap` puts
+  swap never takes the last HP. When one of the two is knocked out the other is back in its own numbers with the
+  damage it carried (decided 2026-11-30). Not for a hero in a temporary evolution or one already swapped. `end_swap` puts
   both back (each body with what it took meanwhile); it is called before any change of evolution on a swapped
   hero, by the Arrow Core (`end_all_swaps`) and when one of the two is knocked out.
 - **Rewind** (`GameState.turn_snapshot`, taken as the Start phase begins): `rewind(s, h, by_team)` puts a hero back
@@ -358,7 +359,9 @@ what it adds to the state; an older record or save simply has none of it.
 - **Zipper** (`GameState.zippers`: player, hero, a, b): `place_zippers` wants two empty hexes off the stages; one
   pair per player; they go when their hero is knocked out. On the table a rolling ball whose centre comes onto
   one is moved to the same spot of the other in that physics step, velocity untouched (`BallWorld.zipper_exit`);
-  not a ball that starts on one, and not while a ball is in the way at the other end. Both ends of the jump are
+  not a ball that starts on one. A ball standing at the other end is pushed (decided 2026-11-30): the one coming
+  through lands just behind it, as far back along its own way as it takes to touch (`BallWorld.zipper_landing`),
+  and the hit that follows is an ordinary one; a grid knockback ends before the Zipper instead. Both ends of the jump are
   points of the roll's path, and the replay and the guest draw two points more than 2.5 hexes apart as a jump.
 - **Half speed** (turn mod `{"kind": "half_speed", "hero"}`; `pace(s, h)`): the match scene hands the pace to the
   ball. A ball at pace 0.5 is thrown at half the speed, starts at half the speed when a hit wakes it, and slows
@@ -371,7 +374,8 @@ what it adds to the state; an older record or save simply has none of it.
   `apply_roll` reads `RollResult.kicked` and takes the mod off. The kick itself is the table's: `BallBody.kick(deg)`
   turns a rolling ball in its next physics step, once a roll, at the speed it has. The match scene holds the ball
   while the left button is down (time scale 0.1, three seconds of real time at most) and clamps the turn to
-  `KICK_MAX_DEG`.
+  `KICK_MAX_DEG`. Decided 2026-11-30: the whole table slows down on every screen, and holding the ball uses the
+  kick up even when it is let go unturned.
 
 ## Assumptions
 

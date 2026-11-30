@@ -2383,8 +2383,11 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int) -> void:
 	var zips: Dictionary[Vector2i, Vector2i] = zipper_links(s)
 	while left > 0:
 		var next: Vector2i = Hex.neighbor(pos, dir)
-		# A step onto a Zipper comes out of the other one (when the hero fits there) and goes on the same way.
-		if zips.has(next) and not (mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)) and s.is_free(zips[next], h.big, h):
+		# A step onto a Zipper comes out of the other one and goes on the same way. With no room there (a hero, a
+		# wall) the knockback ends on this side: on the table the ball would come out and hit what stands there.
+		if zips.has(next) and not (mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)):
+			if not s.is_free(zips[next], h.big, h):
+				break
 			next = zips[next]
 		var off_map: bool = false
 		# A mirror side in the way: the hero stays on this side of it.

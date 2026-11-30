@@ -31,10 +31,44 @@ func push_at(_pos: Vector3, _hill_only: bool = false) -> Vector2:
 	return Vector2.ZERO
 
 
-## Where a ball at `pos` comes out when it has rolled onto a Zipper (the same spot on the other Zipper's hex), or
-## null: no Zipper there, or the other one is taken by a ball that would be in the way.
+## Where a ball at `pos` comes out when it has rolled onto a Zipper (the same spot on the other Zipper's hex, see
+## zipper_landing), or null: no Zipper there, or no room to come out.
 func zipper_exit(_pos: Vector3, _ball: BallBody) -> Variant:
 	return null
+
+
+## A ball comes out of a Zipper at `to`, rolling along `dir`. With a ball standing there (Marko 2026-11-30: "it
+## comes out on the other side and pushes the ball there") it comes out just behind that ball, as far back along
+## its own way as it takes to touch it, and the hit that follows is an ordinary one. Null when even that spot is
+## taken by another ball, or lies more than two hexes back.
+static func zipper_landing(to: Vector3, dir: Vector3, ball: BallBody, others: Array[BallBody], spacing: float) -> Variant:
+	var at: Vector3 = to
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	var moved: bool = false
+	for b: BallBody in others:
+		if b == ball or not b.in_play():
+			continue
+		var reach: float = b.radius() + ball.radius() + 0.02
+		var off := Vector2(at.x - b.global_position.x, at.z - b.global_position.z)
+		if off.length() >= reach:
+			continue
+		if moved or flat.length() < 0.001:
+			return null
+		# Back along its way until the two just touch: |off - d * t| = reach, the larger root.
+		var d := Vector2(flat.x, flat.z).normalized()
+		var along: float = off.dot(d)
+		var t: float = along + sqrt(maxf(along * along - (off.length_squared() - reach * reach), 0.0))
+		if t > spacing * 2.0:
+			return null
+		at -= Vector3(d.x, 0.0, d.y) * t
+		moved = true
+	if moved:
+		for b: BallBody in others:
+			if b == ball or not b.in_play():
+				continue
+			if Vector2(at.x - b.global_position.x, at.z - b.global_position.z).length() < b.radius() + ball.radius() + 0.01:
+				return null
+	return at
 
 
 ## Whether `pos` lies on a Zipper hex.

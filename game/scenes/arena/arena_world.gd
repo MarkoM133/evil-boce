@@ -45,14 +45,12 @@ func zipper_exit(pos: Vector3, ball: BallBody) -> Variant:
 	var here: Vector2i = arena.hex_at(pos)
 	var to: Vector3 = pos - arena.hex_center(here) + arena.hex_center(zippers[here])
 	to.y = pos.y
-	# A ball in the way at the other end: the Zipper lets nothing through (a ball cannot come out inside another).
+	# A ball standing at the other end is pushed: this one comes out just behind it (BallWorld.zipper_landing).
+	var on_map: Array[BallBody] = []
 	for b: BallBody in bodies:
-		if b == ball or not b.in_play() or arena.area_at(b.global_position) != Area.MAP:
-			continue
-		var gap: float = Vector2(b.global_position.x - to.x, b.global_position.z - to.z).length()
-		if gap < b.radius() + ball.radius() + 0.05:
-			return null
-	return to
+		if arena.area_at(b.global_position) == Area.MAP:
+			on_map.append(b)
+	return BallWorld.zipper_landing(to, ball.linear_velocity, ball, on_map, tuning.hex_spacing())
 
 
 func mirror_between(from: Vector3, to: Vector3) -> bool:

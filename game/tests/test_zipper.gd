@@ -22,10 +22,7 @@ class ZipWorld:
 		var here: Vector2i = hex_at(pos)
 		var to: Vector3 = pos - center(here) + center(links[here])
 		to.y = pos.y
-		for b: BallBody in others:
-			if b != ball and Vector2(b.global_position.x - to.x, b.global_position.z - to.z).length() < b.radius() + ball.radius() + 0.05:
-				return null
-		return to
+		return BallWorld.zipper_landing(to, ball.linear_velocity, ball, others, tuning.hex_spacing())
 
 
 var catalog: CardCatalog
@@ -118,13 +115,13 @@ func test_a_grid_knockback_goes_through_a_zipper() -> void:
 	engine.knockback(s, a, 0, 4)
 	# One step, onto the Zipper and out of the other one, then two more the same way.
 	assert_eq(a.hex, exit + Hex.DIRECTIONS[0] * 2)
-	# With a hero standing on the other end it is just a hex.
+	# With a hero standing on the other end there is no room to come out: the knockback ends before the Zipper.
 	a.hex = start
 	var block: HeroState = s.hero("p0:TA-002")
 	block.zone = HeroState.ZONE_MAP
 	block.hex = exit
 	engine.knockback(s, a, 0, 4)
-	assert_eq(a.hex, start + Hex.DIRECTIONS[0] * 4)
+	assert_eq(a.hex, start + Hex.DIRECTIONS[0])
 
 
 # --- the table --------------------------------------------------------------------------------------
@@ -197,7 +194,7 @@ func test_a_ball_that_rolls_onto_a_zipper_comes_out_of_the_other_one_the_same_wa
 	assert_almost_eq(split, whole, tuning.hex_spacing() * 1.2)
 
 
-func test_a_ball_at_the_other_end_keeps_the_zipper_shut() -> void:
+func test_a_ball_standing_on_the_other_zipper_is_pushed_by_the_one_that_comes_out() -> void:
 	_ground()
 	var world := ZipWorld.new(tuning)
 	var entry := Vector2i(4, 0)
@@ -205,14 +202,23 @@ func test_a_ball_at_the_other_end_keeps_the_zipper_shut() -> void:
 	world.links = {entry: exit, exit: entry}
 	var dir3: Vector3 = (world.center(entry) - world.center(Vector2i.ZERO)).normalized()
 	var ball: BallBody = _ball(world, "a", world.center(Vector2i.ZERO))
-	_ball(world, "sitter", world.center(exit))
+	var sitter: BallBody = _ball(world, "sitter", world.center(exit))
 	await wait_physics_frames(5)
 	var r: RollResult = await _throw(ball, dir3, 0.55)
 	assert_not_null(r)
 	if r == null:
 		return
-	assert_eq(r.zips, 0)
-	assert_gt((ball.global_position - world.center(entry)).dot(dir3), 0.0, "it rolled over the Zipper as over any hex")
+	for _i: int in 600:
+		if sitter.motion == BallBody.Motion.RESTING:
+			break
+		await wait_physics_frames(1)
+	assert_eq(r.zips, 1, "it went through")
+	assert_true(r.collisions.has("sitter"), "and hit the ball that stood there")
+	var pushed: Vector3 = sitter.global_position - world.center(exit)
+	pushed.y = 0.0
+	assert_gt(pushed.dot(dir3), tuning.hex_spacing(), "which was pushed on, the way the first one was going")
+	assert_lt((ball.global_position - world.center(exit)).length(), (world.center(entry) - world.center(exit)).length() * 0.5,
+		"the one that came out stayed on that side")
 
 
 func test_a_ball_that_starts_on_a_zipper_does_not_go_through_it() -> void:
