@@ -1203,7 +1203,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 	# A group narrowed to nobody ("Your {Dark Army} Heroes in this Battle …" with none there): not played, as the
 	# effect's first step.
 	if (args.has("WITH") or verb == "PAY_HP") and e.actions.find(a) == 0 and FxEffect.HERO_TARGETS.has(target) \
-			and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY"].has(target) and _targets(s, ctx, e, target, null, verb).is_empty():
+			and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER"].has(target) and _targets(s, ctx, e, target, null, verb).is_empty():
 		return {"error": "no hero it could work on"}
 	# "Opponent's Heroes in Range" with nobody there: the card is not played (Marko 2026-11-07,
 	# Conqueror's Haki), as with an effect on the opponent that needs an enemy in range. Only as the
@@ -1212,7 +1212,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		return {"error": "no enemy hero in range"}
 	# PICK on a hero group (2026-11-05): one of the group, picked by the owner of its heroes (the card's player
 	# when the group spans players). "the player with more Energy chooses one of their Heroes in this Battle".
-	if args.has("PICK") and verb != "DUEL_TOP" and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY"].has(target):
+	if args.has("PICK") and verb != "DUEL_TOP" and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER"].has(target):
 		var group: Array[HeroState] = _targets(s, ctx, e, target, null, verb)
 		if group.size() <= 1:
 			return {}
@@ -1233,6 +1233,31 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			prompt += " · %s" % card.name
 		return {"player": who, "kind": "hero", "options": ids, "prompt": prompt}
 	match verb:
+		# Team Bucciarati (2026-11-30).
+		"ZIPPERS":
+			if me == null or not me.is_on_map():
+				return {"error": "needs a hero on the map"}
+			if _zipper_options(s, ctx, args[0].to_int()).size() < 2:
+				return {"error": "no room for two Zippers"}
+		"ZIPPER_HEX":
+			var zips: Array = _zipper_options(s, ctx, args[0].to_int())
+			if zips.is_empty():
+				return {"error": "no room for a Zipper"}
+			return {"player": player, "kind": "hex", "options": zips, "prompt": "Place the other Zipper" if ctx.has("zip_a") else "Place a Zipper"}
+		"CLOUD", "LADYBUG":
+			var spots: Array = _spot_options(s, ctx, e, verb)
+			if spots.is_empty():
+				return {"error": "no empty space in reach"}
+			return {"player": player, "kind": "hex", "options": spots, "prompt": "Place the Virus Cloud" if verb == "CLOUD" else "Place the Ladybug Core"}
+		"SWAP_BODIES":
+			if _body_options(s, ctx, e).size() < 2:
+				return {"error": "needs two heroes that can swap bodies"}
+		"BODY":
+			var bodies: Array = _body_options(s, ctx, e)
+			if bodies.is_empty():
+				return {"error": "no hero that can swap bodies"}
+			if bodies.size() > 1:
+				return {"player": player, "kind": "hero", "options": bodies, "prompt": "And with whom" if ctx.has("body_a") else "Who swaps bodies"}
 		"PAY_HP_ASK":
 			var asked: HeroState = s.hero(args[0])
 			if asked != null:
@@ -1311,8 +1336,9 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 					can_pay = true
 			if not can_pay:
 				return {"error": "no hero can pay %s HP" % args[0]}
-		"DAMAGE", "HEAL", "KNOCKBACK", "STATUS", "REMOVE_EVO", "BUFF", "DAMAGE_MOD", "KO", "GAIN_TAG", "RETURN_LATER":
-			if target == "ENEMY" or target == "FRIENDLY":
+		"DAMAGE", "HEAL", "KNOCKBACK", "STATUS", "REMOVE_EVO", "BUFF", "DAMAGE_MOD", "KO", "GAIN_TAG", "RETURN_LATER", \
+				"INFECT", "SLOW", "KICK", "REWIND":
+			if FxEffect.PICKED_TARGETS.has(target):
 				var options: Array = _hero_options(s, ctx, e, target, verb)
 				if options.is_empty():
 					return {"error": "no hero to target"}
@@ -1470,6 +1496,71 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 	var player: int = JsonUtil.as_int(ctx.get("player", 0))
 	_narrow(ctx, args)
 	match verb:
+		# Team Bucciarati (2026-11-30).
+		"ZIPPERS":
+			ctx.erase("zip_a")
+			var zip_steps: Array[Dictionary] = []
+			for _n: int in 2:
+				zip_steps.append({"verb": "ZIPPER_HEX", "target": "", "args": PackedStringArray([args[0]])})
+			return _hand_on(s, ctx, e, a, zip_steps)
+		"ZIPPER_HEX":
+			if answer == null:
+				return "pick a hex for the Zipper"
+			if not ctx.has("zip_a"):
+				ctx["zip_a"] = Hex.to_json(JsonUtil.as_hex(answer))
+				return ""
+			var first_zip: Vector2i = JsonUtil.as_hex(ctx["zip_a"])
+			ctx.erase("zip_a")
+			return engine.place_zippers(s, player, me.id if me != null else "", first_zip, JsonUtil.as_hex(answer))
+		"CLOUD":
+			if answer == null:
+				return "pick a hex for the Virus Cloud"
+			return engine.place_cloud(s, player, JsonUtil.as_hex(answer), me.id if me != null else "")
+		"LADYBUG":
+			if answer == null or engine.place_special_core(s, CoreState.LADYBUG, JsonUtil.as_hex(answer)) == null:
+				return "that hex will not do"
+			return ""
+		"ARROW_CORE":
+			engine.place_arrow_core(s)
+			return ""
+		"SEE_AIMS":
+			engine.reveal_aims(s, player)
+			return ""
+		"INFECT":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				engine.infect(s, h)
+			return ""
+		"SLOW":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				engine.slow_hero(s, h)
+			return ""
+		"KICK":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				engine.allow_kick(s, h)
+			return ""
+		"REWIND":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				var back: String = engine.rewind(s, h, s.team_of(player))
+				if not back.is_empty():
+					return back
+			return ""
+		"SWAP_BODIES":
+			ctx.erase("body_a")
+			var body_steps: Array[Dictionary] = []
+			for _n: int in 2:
+				body_steps.append({"verb": "BODY", "target": "", "args": PackedStringArray()})
+			return _hand_on(s, ctx, e, a, body_steps)
+		"BODY":
+			var fit: Array = _body_options(s, ctx, e)
+			var body: String = str(answer) if answer != null else (str(fit[0]) if not fit.is_empty() else "")
+			if not fit.has(body):
+				return "that hero cannot swap bodies"
+			if not ctx.has("body_a"):
+				ctx["body_a"] = body
+				return ""
+			var first_body: HeroState = s.hero(str(ctx["body_a"]))
+			ctx.erase("body_a")
+			return engine.swap_bodies(s, first_body, s.hero(body))
 		"OWN_COST", "REQUIRE", "HEAL_MOD", "SAVE_KO", "SHIELD":
 			return ""
 		"EQUIP_OTHER":
@@ -2102,7 +2193,7 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 	var player: int = JsonUtil.as_int(ctx.get("player", 0))
 	var st: StageState = s.stage(str(ctx.get("stage", "")))
 	# A group with PICK: the answer is the one hero picked out of it.
-	if answer is String and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY"].has(target):
+	if answer is String and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER"].has(target):
 		var picked: HeroState = s.hero(str(answer))
 		if picked != null:
 			out.append(picked)
@@ -2121,7 +2212,7 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 			var for_hero: HeroState = s.hero(str(ctx.get("card_hero", "")))
 			if for_hero != null:
 				out.append(for_hero)
-		"ENEMY", "FRIENDLY":
+		"ENEMY", "FRIENDLY", "OTHER":
 			var options: Array = _hero_options(s, ctx, e, target, verb)
 			var id: String = str(answer) if answer != null else (str(options[0]) if not options.is_empty() else "")
 			var h: HeroState = s.hero(id)
@@ -2160,6 +2251,17 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 					var h: HeroState = s.hero(id)
 					if h != null and not h.is_ko() and s.team_of(h.owner) == s.team_of(player):
 						out.append(h)
+		"ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE":
+			# The heroes of the battle the context names, else the one being fought: the other side's, or everyone
+			# but SELF ("each Opponent's Hero in this Battle", "each other Hero in this Battle, friendly or not").
+			var fought: int = JsonUtil.as_int(ctx.get("battle", s.battle_index), -1)
+			if fought >= 0 and fought < s.battles.size():
+				for id: String in JsonUtil.as_strings(s.battles[fought].get("heroes", [])):
+					var bh: HeroState = s.hero(id)
+					if bh == null or bh.is_ko() or bh == me:
+						continue
+					if target == "ALL_OTHER_IN_BATTLE" or s.team_of(bh.owner) != s.team_of(player):
+						out.append(bh)
 		"EACH_HERO", "ALL_HEROES":
 			for h: HeroState in s.heroes:
 				if h.is_on_map() and (st == null or st.covers(h.hex)):
@@ -2200,7 +2302,7 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 				if richest >= 0 and h.owner == richest:
 					out.append(h)
 	# WITH {Tag} and HP <n> narrow a group (one hero picked by the player was narrowed as it was offered).
-	if not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "PAID", "CARD_HERO"].has(target):
+	if not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "PAID", "CARD_HERO"].has(target):
 		out = out.filter(func(h: HeroState) -> bool: return _narrowed(s, ctx, h))
 	return out
 
@@ -2242,10 +2344,14 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 			continue
 		if verb == "REMOVE_EVO" and h.evolutions.is_empty() and h.temp_evo.is_empty():
 			continue
-		var enemy: bool = s.team_of(h.owner) != s.team_of(player)
-		if (target == "ENEMY") != enemy:
+		# Rewind: only a hero that can be put back (it was on the table as the turn began and has moved).
+		if verb == "REWIND" and not engine.rewind_error(s, h).is_empty():
 			continue
-		if target == "FRIENDLY" and h == me:
+		var enemy: bool = s.team_of(h.owner) != s.team_of(player)
+		# OTHER is any hero but SELF, friend or foe.
+		if target != "OTHER" and (target == "ENEMY") != enemy:
+			continue
+		if (target == "FRIENDLY" or target == "OTHER") and h == me:
 			continue
 		if e.range and (me == null or not engine.in_range(s, me, h)):
 			continue
@@ -2278,6 +2384,47 @@ func _move_options(s: GameState, h: HeroState, steps: int) -> Array:
 				next.append(n)
 				out.append(Hex.to_json(n))
 		frontier = next
+	return out
+
+
+## Hexes a Zipper of this effect may go on: empty, off the stages, up to `reach` from SELF, not the one already picked.
+func _zipper_options(s: GameState, ctx: Dictionary, reach: int) -> Array:
+	var out: Array = []
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	if me == null or not me.is_on_map():
+		return out
+	for a: Vector2i in s.map().cells():
+		if Hex.distance(a, me.hex) - (1 if me.big else 0) > reach or not engine.zipper_spot_error(s, a).is_empty():
+			continue
+		if ctx.has("zip_a") and JsonUtil.as_hex(ctx["zip_a"]) == a:
+			continue
+		out.append(Hex.to_json(a))
+	return out
+
+
+## Hexes a Virus Cloud (CLOUD) or a Ladybug Core (LADYBUG) may go on; with RANGE those SELF reaches.
+func _spot_options(s: GameState, ctx: Dictionary, e: FxEffect, verb: String) -> Array:
+	var out: Array = []
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	for a: Vector2i in s.map().cells():
+		var err: String = engine.cloud_spot_error(s, a) if verb == "CLOUD" else engine.special_core_spot_error(s, a)
+		if not err.is_empty() or (e.range and (me == null or not engine.reaches_hex(s, me, a))):
+			continue
+		out.append(Hex.to_json(a))
+	return out
+
+
+## Heroes that may be one of the two of a SWAP_BODIES: on the map, not in a temporary evolution, not swapped already,
+## not the one picked first; with RANGE in SELF's range ("Two Heroes in Range").
+func _body_options(s: GameState, ctx: Dictionary, e: FxEffect) -> Array:
+	var out: Array = []
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	for h: HeroState in s.heroes:
+		if not h.is_on_map() or not h.temp_evo.is_empty() or not h.swap_with.is_empty() or str(ctx.get("body_a", "")) == h.id:
+			continue
+		if e.range and (me == null or h == me or not engine.in_range(s, me, h)):
+			continue
+		out.append(h.id)
 	return out
 
 

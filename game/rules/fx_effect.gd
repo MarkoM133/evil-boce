@@ -102,11 +102,29 @@ const VERBS: Dictionary[String, Array] = {
 	"BOTTOM": [true, 1],        # BOTTOM <ME|OPP> <n>  (that player puts n cards from the hand on the bottom of the deck)
 	"REQUIRE": [false, 1],      # REQUIRE <COND> [args]  (the card is played only when the condition holds: "Play this card only if …")
 	"TERRAIN": [false, 1],      # TERRAIN <Ice|Mud|Ramp|Wind|Fire>  (the stage SELF stands on gets that terrain)
+	# Team Bucciarati (2026-11-30), see docs/fx-keywords.md:
+	"ZIPPERS": [false, 1],      # ZIPPERS <n>  (a pair of Zippers on two empty hexes up to n from SELF; the player picks both)
+	"ZIPPER_HEX": [false, 1],   # ZIPPER_HEX <n>  (one hex of a ZIPPERS; written by the runtime)
+	"CLOUD": [false, 0],        # CLOUD  (a Virus Cloud on an empty hex the player picks; in SELF's range with RANGE)
+	"INFECT": [true, 0],        # INFECT <target>  (those heroes become Infected)
+	"SEE_AIMS": [false, 0],     # SEE_AIMS  (this turn the player sees where the opponent's heroes aim before launching)
+	"KICK": [true, 0],          # KICK <target>  (this turn that hero's ball may be kicked once while it rolls)
+	"SLOW": [true, 0],          # SLOW <target>  (this turn those heroes' balls move at half speed)
+	"REWIND": [true, 0],        # REWIND <target>  (that hero goes back to where it was as this turn began)
+	"SWAP_BODIES": [false, 0],  # SWAP_BODIES  (two heroes the player picks swap bodies; in SELF's range with RANGE)
+	"BODY": [false, 0],         # BODY  (one hero of a SWAP_BODIES; written by the runtime)
+	"ARROW_CORE": [false, 0],   # ARROW_CORE  (a face-up Arrow Core on a random empty hex far from every hero)
+	"LADYBUG": [false, 0],      # LADYBUG  (a face-up Ladybug Core on an empty hex the player picks; in SELF's range with RANGE)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]
 const HERO_TARGETS: Array[String] = ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "ALL_FRIENDLY", "ALL_ENEMY", "CARD_HERO", "PAID",
-	"ALL_OTHER_IN_RANGE", "ALL_FRIENDLY_IN_RANGE", "ALL_ENEMY_IN_RANGE", "ALL_FRIENDLY_IN_BATTLE", "ALL_HEROES", "EACH_HERO", "MOST_HP", "MOST_PWR", "MOST_ENERGY", "MOST_ASSISTS"]
+	"ALL_OTHER_IN_RANGE", "ALL_FRIENDLY_IN_RANGE", "ALL_ENEMY_IN_RANGE", "ALL_FRIENDLY_IN_BATTLE", "ALL_HEROES", "EACH_HERO", "MOST_HP", "MOST_PWR", "MOST_ENERGY", "MOST_ASSISTS",
+	# Team Bucciarati (2026-11-30): OTHER = one other hero the player picks, friend or foe ("another Hero in Range");
+	# the heroes of SELF's battle: the other side's, or everyone but SELF.
+	"OTHER", "ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE"]
+## Targets that are one hero the player picks (asked for when several fit).
+const PICKED_TARGETS: Array[String] = ["ENEMY", "FRIENDLY", "OTHER"]
 const PLAYER_TARGETS: Array[String] = ["ME", "OPP"]
 const STATS: Array[String] = ["PWR", "DMG", "KB", "RNG", "HP"]
 const COUNTERS: Array[String] = ["TRAIT_EQUIPPED", "CORES", "MISSING_HP", "ENERGY", "LOW_HP_FRIENDLY", "LOW_HP_OTHER_FRIENDLY", "COUNT",
