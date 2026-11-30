@@ -54,3 +54,18 @@ test('card text: several effects, the toggles work on the effect under the caret
   assert.equal(toWords('Roll Phase: x.\n[RNG]Battle Phase: y'), 'Roll Phase: x.\n[Range] Battle Phase: y');
   assert.equal(toTokens('Roll Phase: x.\n[Range] Battle Phase: y'), 'Roll Phase: x.\n[RNG]Battle Phase: y');
 });
+
+test('card text: a stat token with no number before it survives Save and opening the card again (2026-11-30)', () => {
+  for (const t of ['Your Hero takes no [DMG] in this Battle.', 'Set their [HP] to 1.', 'Their [PWR] is 0.', 'Heroes in [RNG] heal.',
+    'Spend all your [EN].', 'Their [KB] is doubled.', 'Heals 3[HP], +2000[PWR], 2[DMG], +1[KB], 1[EN].', 'The Hero with more [HP] and the most [KB].']) {
+    assert.equal(toTokens(toWords(t)), t, t);
+  }
+  // HP and DMG are words in the database, as the game reads them; a bare [KB] stays a token there, as "Knockback"
+  // alone is the verb.
+  assert.equal(toWords('takes no [DMG]'), 'takes no DMG');
+  assert.equal(toWords('Their [KB] is doubled.'), 'Their [KB] is doubled.');
+  assert.equal(toWords('+1[KB] and more [KB]'), '+1 Knockback and more Knockback');
+  assert.equal(toTokens('Knockback each Hero 2 spaces.'), 'Knockback each Hero 2 spaces.');
+  // A token that is already joined to its number is not wrapped again.
+  assert.equal(toTokens('2 DMG and no DMG'), '2[DMG] and no [DMG]');
+});

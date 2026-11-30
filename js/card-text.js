@@ -20,7 +20,10 @@ export function toTokens(text) {
     // Energy je token i bez broja ("charged Energy" → "charged [EN]"), kao što je na karti dijamant.
     .replace(/\bEnergy\b/g, '[EN]')
     // Power isto (2026-11-20): "Set their Power to 0" ostaje ikona i kad se karta opet otvori. Knockback ne: često je glagol.
-    .replace(/\bPower\b/g, '[PWR]');
+    .replace(/\bPower\b/g, '[PWR]')
+    // HP i DMG isto (2026-11-30): "takes no [DMG]" se spremi kao "takes no DMG", a karta to crta kao ikonu (render.js);
+    // editor ga je otvarao kao riječ, pa se oznaka činila izgubljenom. Već spojeni tokeni ("2[DMG]") se ne diraju.
+    .replace(/(?<!\[)\b(HP|DMG)\b(?!\])/g, '[$1]');
 }
 
 // Tokeni (editor) → riječi (baza): "2[DMG]" → "2 DMG", "more [HP]" → "more HP", "[RNG]" na početku → "[Range] ".
@@ -29,6 +32,9 @@ export function toWords(text) {
     .replace(/^\[RNG\]\s*/gim, '[Range] ')
     .replace(/\[(HP|DMG|PWR|RNG|KB|EN)\]/g, (_, k, off, s) => {
       const prev = s[off - 1];
+      // [KB] bez broja (i ne iza more/less/most/least) ostaje oznaka (2026-11-30): riječ "Knockback" je najčešće
+      // glagol, pa je ni karta ni editor ne čitaju kao ikonu. Igra čita "[KB]" kao stat (fx_text_parser).
+      if (k === 'KB' && !/\d/.test(prev ?? '') && !/\b(?:more|less|most|least)\s$/.test(s.slice(Math.max(0, off - 6), off))) return '[KB]';
       return (prev && !/\s/.test(prev) ? ' ' : '') + WORD[k];
     })
     .replace(/\*\*/g, '');
