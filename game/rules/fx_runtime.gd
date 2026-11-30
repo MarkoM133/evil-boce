@@ -42,7 +42,8 @@ func sources(s: GameState) -> Array[Dictionary]:
 			if h.is_ko() or h.is_hidden():
 				continue
 			var card: CardDef = engine.stat_card(h)
-			if card != null:
+			# Its ability does not work while its own Virus Cloud is on the map.
+			if card != null and not engine.ability_off(s, h):
 				out.append({"card": card, "hero": h, "player": sl, "stage": null})
 			for eid: String in h.equipment:
 				var e: CardDef = engine.catalog.get_card(eid)

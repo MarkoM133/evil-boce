@@ -76,6 +76,12 @@ var abilities_used: PackedStringArray = PackedStringArray()
 var deferred: Array[Dictionary] = []
 ## Things that last until the end of the turn: {"kind": "cost"|"no_claim"|"dmg_taken", ...}.
 var turn_mods: Array[Dictionary] = []
+## Special cores made so far (their ids: "special:1", ...).
+var specials_made: int = 0
+## Where every hero was as this turn began: hero id -> {"zone", "hex"} (Rewind, GDD 10, JO1).
+var turn_snapshot: Dictionary[String, Dictionary] = {}
+## Virus Clouds on the map: {"player": slot, "hero": who placed it, "hex": centre, "until": last turn} (GDD 10, JO1).
+var clouds: Array[Dictionary] = []
 ## Stage reveal bonuses: {"stage", "hero", "stat", "amount"}; they count while the hero stays
 ## on that stage and it is not claimed, and go away once it leaves.
 var stage_buffs: Array[Dictionary] = []
@@ -377,6 +383,9 @@ func to_dict() -> Dictionary:
 		"abilities_used": Array(abilities_used),
 		"deferred": deferred.duplicate(true),
 		"turn_mods": turn_mods.duplicate(true),
+		"specials_made": specials_made,
+		"turn_snapshot": turn_snapshot.duplicate(true),
+		"clouds": clouds.duplicate(true),
 		"stage_buffs": stage_buffs.duplicate(true),
 		"energy_banked": energy_banked,
 		"setup_turn": setup_turn,
@@ -466,6 +475,12 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.turn_mods.append(JsonUtil.as_dict(x))
 	for x: Variant in JsonUtil.as_array(d.get("stage_buffs", [])):
 		s.stage_buffs.append(JsonUtil.as_dict(x))
+	s.specials_made = JsonUtil.as_int(d.get("specials_made", 0))
+	var began: Dictionary = JsonUtil.as_dict(d.get("turn_snapshot", {}))
+	for k: Variant in began:
+		s.turn_snapshot[str(k)] = JsonUtil.as_dict(began[k])
+	for x: Variant in JsonUtil.as_array(d.get("clouds", [])):
+		s.clouds.append(JsonUtil.as_dict(x))
 	s.energy_banked = JsonUtil.as_bool(d.get("energy_banked", false))
 	s.setup_turn = JsonUtil.as_int(d.get("setup_turn", 0))
 	s.winner = JsonUtil.as_int(d.get("winner", -1), -1)

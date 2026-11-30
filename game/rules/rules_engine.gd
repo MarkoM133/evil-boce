@@ -928,12 +928,14 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 
 ## A hero stopped on a hex (a roll, a knockback, an effect's move or swap): a face-down stage
 ## under it turns face up (GDD 6; Marko 2026-10-26: not only after a roll).
-func arrive(s: GameState, h: HeroState) -> void:
+func arrive(s: GameState, h: HeroState, moved: bool = true) -> void:
 	if h == null or not h.is_on_map():
 		return
 	var st: StageState = s.stage_at(h.hex)
 	if st != null and st.placed and not st.revealed:
 		reveal_stage(s, st, h)
+	if moved:
+		_enter_clouds(s, h)
 
 
 ## Who moved each ball of a roll, as a team: a thrown ball its own; a ball it did not throw the
@@ -1016,14 +1018,19 @@ func _place_result(s: GameState, h: HeroState, r: RollResult) -> void:
 		ring_out(s, h, "edge" if r.ring_out else "strip")
 		return
 	if r.end_area == BallWorld.Area.MAP:
+		# A ball nobody threw that lies where it lay has not stopped anywhere new (a Virus Cloud leaves it alone).
+		var moved: bool = r.thrown or h.zone != HeroState.ZONE_MAP or h.hex != r.end_hex
 		h.zone = HeroState.ZONE_MAP
 		h.hex = r.end_hex
 		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex)})
-		arrive(s, h)
+		arrive(s, h, moved)
 	# end_area STRIP without entering the map: a weak throw, the hero stays in its zone.
 
 
 func pick_core(s: GameState, h: HeroState, c: CoreState) -> void:
+	if not c.special.is_empty():
+		_use_special_core(s, h, c)
+		return
 	var p: PlayerState = s.player(h.owner)
 	if h.cores.size() < s.settings.core_slots:
 		h.cores.append(c.id)
@@ -1038,6 +1045,363 @@ func pick_core(s: GameState, h: HeroState, c: CoreState) -> void:
 		c.holder = ""
 		c.picked_by = h.id
 		s.event("core_to_inventory", {"core": c.id, "hero": h.id})
+
+
+# --- Rewind (GDD 10, JO1, 2026-11-30) ----------------------------------------------------
+
+## "" when `h` may be put back where it was as this turn began: it was on the table then (the map or its start
+## zone), it is not KO or hidden now, and it is somewhere else.
+func rewind_error(s: GameState, h: HeroState) -> String:
+	if h == null or h.is_ko():
+		return "no hero to put back"
+	if h.is_hidden():
+		return "the hero is hidden"
+	var was: Dictionary = s.turn_snapshot.get(h.id, {})
+	var zone: String = str(was.get("zone", ""))
+	if zone != HeroState.ZONE_MAP and zone != HeroState.ZONE_STRIP:
+		return "it was not on the table as the turn began"
+	if zone == h.zone and (zone == HeroState.ZONE_STRIP or JsonUtil.as_hex(was.get("hex", null)) == h.hex):
+		return "it has not moved this turn"
+	return ""
+
+
+## Puts `h` back where it was as this turn began; team `by_team` did it. On the map: on its hex, and a hero that
+## stands there now makes room, on the nearest free hex (Marko 2026-11-30); only a wall put there since sends `h`
+## itself to the nearest free hex. In its start zone: back there, which is not a ring-out (nothing is lost or paid).
+func rewind(s: GameState, h: HeroState, by_team: int = -1) -> String:
+	var err: String = rewind_error(s, h)
+	if not err.is_empty():
+		return err
+	var was: Dictionary = s.turn_snapshot[h.id]
+	var from: StageState = begin_move(s, h)
+	if str(was.get("zone", "")) == HeroState.ZONE_STRIP:
+		h.zone = HeroState.ZONE_STRIP
+		s.event("rewound", {"hero": h.id, "zone": HeroState.ZONE_STRIP})
+		end_move(s, h, from, by_team)
+		return ""
+	var to: Vector2i = JsonUtil.as_hex(was.get("hex", null))
+	var walled: bool = false
+	for cell: Vector2i in Hex.spiral(to, 1 if h.big else 0):
+		if s.wall_at(cell):
+			walled = true
+	h.zone = HeroState.ZONE_MAP
+	if walled:
+		var spots: Array[Vector2i] = _nearest_free(s, to, h)
+		h.hex = spots[0] if not spots.is_empty() else h.hex
+	else:
+		h.hex = to
+		for o: HeroState in s.heroes:
+			if o == h or not o.is_on_map() or not _overlap(o, h):
+				continue
+			var stood: StageState = begin_move(s, o)
+			_make_room(s, h, o)
+			end_move(s, o, stood, by_team)
+	s.event("rewound", {"hero": h.id, "zone": HeroState.ZONE_MAP, "hex": Hex.to_json(h.hex)})
+	_unstack_companions(s)
+	arrive(s, h)
+	end_move(s, h, from, by_team)
+	return ""
+
+
+## Whether the hexes of two heroes on the map overlap (each fills one hex, or seven when big).
+func _overlap(a: HeroState, b: HeroState) -> bool:
+	return Hex.distance(a.hex, b.hex) <= (1 if a.big else 0) + (1 if b.big else 0)
+
+
+## `o` stands where `h` has just been put: it goes to the nearest hex free for it.
+func _make_room(s: GameState, h: HeroState, o: HeroState) -> void:
+	var spots: Array[Vector2i] = _nearest_free(s, o.hex, o)
+	if spots.is_empty():
+		return
+	o.hex = _farthest(spots, h.hex, o.hex)
+	s.event("moved", {"hero": o.id, "hex": Hex.to_json(o.hex), "by": "pushed", "from": h.id})
+	arrive(s, o)
+
+
+# --- Infected (GDD 10, JO1, 2026-11-30) --------------------------------------------------
+
+const INFECTED: String = "infected"
+## In the End phase of this turn and of the next.
+const INFECTED_TURNS: int = 2
+const INFECTED_DAMAGE: int = 1
+
+
+## The hero becomes Infected. False when it cannot: KO, Infected already (never twice at the same time), or kept
+## from it this turn ("don't become Infected this turn": a turn mod {"kind": "no_infect", "hero"}).
+func infect(s: GameState, h: HeroState) -> bool:
+	if h == null or h.is_ko() or h.statuses.has(INFECTED):
+		return false
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "no_infect" and str(m.get("hero", "")) == h.id:
+			return false
+	h.statuses[INFECTED] = INFECTED_TURNS
+	s.event("infected", {"hero": h.id})
+	return true
+
+
+## As the End phase starts, each Infected hero takes 1 DMG; a hero hidden in a companion takes none.
+func _infection(s: GameState) -> void:
+	for h: HeroState in s.heroes:
+		if h.is_ko() or h.is_hidden() or not h.statuses.has(INFECTED):
+			continue
+		s.event("infection", {"hero": h.id})
+		hero_damage(s, h, INFECTED_DAMAGE, false, INFECTED)
+
+
+# --- Virus Cloud (GDD 10, JO1, 2026-11-30) -----------------------------------------------
+
+const CLOUD_DAMAGE: int = 2
+
+
+## "" when a Virus Cloud may be put with its centre on `a`: an empty hex of the map.
+func cloud_spot_error(s: GameState, a: Vector2i) -> String:
+	if not s.map().contains(a):
+		return "not on the map"
+	if not s.is_free(a, false) or s.core_at(a) != null:
+		return "hex is taken"
+	return ""
+
+
+## Player `slot`'s Virus Cloud, placed by hero `hero_id`: the hex and the six round it, until the end of the next
+## turn. One per player: a new one takes the old one off. Heroes already standing in it take nothing until they
+## move (Marko 2026-11-30).
+func place_cloud(s: GameState, slot: int, a: Vector2i, hero_id: String = "") -> String:
+	var err: String = cloud_spot_error(s, a)
+	if not err.is_empty():
+		return err
+	for i: int in range(s.clouds.size() - 1, -1, -1):
+		if JsonUtil.as_int(s.clouds[i].get("player", -1)) == slot:
+			s.event("cloud_gone", {"player": slot, "hex": s.clouds[i].get("hex", null), "why": "replaced"})
+			s.clouds.remove_at(i)
+	s.clouds.append({"player": slot, "hero": hero_id, "hex": Hex.to_json(a), "until": s.turn + 1})
+	s.event("cloud_placed", {"player": slot, "hero": hero_id, "hex": Hex.to_json(a), "until": s.turn + 1})
+	return ""
+
+
+## The hexes of every Virus Cloud on the map (a hex under two clouds is there twice).
+func cloud_cells(s: GameState) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c: Dictionary in s.clouds:
+		out.append_array(Hex.spiral(JsonUtil.as_hex(c.get("hex", null)), 1))
+	return out
+
+
+## How many Virus Clouds `h` stands in (any of its hexes in the cloud's seven).
+func clouds_over(s: GameState, h: HeroState) -> int:
+	if h == null or not h.is_on_map():
+		return 0
+	var n: int = 0
+	for c: Dictionary in s.clouds:
+		if Hex.distance(JsonUtil.as_hex(c.get("hex", null)), h.hex) <= (2 if h.big else 1):
+			n += 1
+	return n
+
+
+## A hero that stopped (after a roll, a knockback or a move) in a Virus Cloud takes 2 DMG for each, friendly or not.
+func _enter_clouds(s: GameState, h: HeroState) -> void:
+	for _i: int in clouds_over(s, h):
+		if h.is_ko():
+			return
+		s.event("cloud_hit", {"hero": h.id})
+		hero_damage(s, h, CLOUD_DAMAGE, false, "cloud")
+
+
+## While a hero's own Virus Cloud is on the map, that hero's ability does not work ("While Fugo's Virus Cloud is on
+## the map, his ability doesn't work"): its card is no source of effects meanwhile (FxRuntime.sources).
+func ability_off(s: GameState, h: HeroState) -> bool:
+	for c: Dictionary in s.clouds:
+		if str(c.get("hero", "")) == h.id:
+			return true
+	return false
+
+
+## Clouds whose last turn this was are gone.
+func _expire_clouds(s: GameState) -> void:
+	for i: int in range(s.clouds.size() - 1, -1, -1):
+		if s.turn >= JsonUtil.as_int(s.clouds[i].get("until", 0)):
+			s.event("cloud_gone", {"player": s.clouds[i].get("player", -1), "hex": s.clouds[i].get("hex", null), "why": "expired"})
+			s.clouds.remove_at(i)
+
+
+# --- special cores (GDD 10, JO1, 2026-11-30) -------------------------------------------
+
+## Heal of a Ladybug Core.
+const LADYBUG_HEAL: int = 2
+## An Arrow Core lands at least this far from every hero.
+const ARROW_GAP: int = 4
+
+
+## "" when a special core may be put on `a`: an empty hex of the map, not on a stage.
+func special_core_spot_error(s: GameState, a: Vector2i) -> String:
+	if not s.map().contains(a):
+		return "not on the map"
+	return _core_spot_error(s, null, a, -1)
+
+
+## Puts a special core (CoreState.LADYBUG or ARROW) on `a`, face up. Returns it, or null when the hex will not do.
+func place_special_core(s: GameState, kind: String, a: Vector2i) -> CoreState:
+	if kind != CoreState.LADYBUG and kind != CoreState.ARROW:
+		return null
+	if not special_core_spot_error(s, a).is_empty():
+		return null
+	s.specials_made += 1
+	var c := CoreState.new()
+	c.id = "special:%d" % s.specials_made
+	c.special = kind
+	c.owner = -1
+	c.place = CoreState.ON_FIELD
+	c.hex = a
+	c.face_up = true
+	s.cores.append(c)
+	s.event("special_core_placed", {"core": c.id, "kind": kind, "hex": Hex.to_json(a)})
+	return c
+
+
+## The Arrow Core's hex: a random empty hex at least ARROW_GAP from every hero, not on a stage (the start zones
+## are not part of the map); with none that far, one of those farthest from all heroes. Null position: (-1, -1)
+## as "found" false.
+func arrow_core_spot(s: GameState) -> Dictionary:
+	var far: Array[Vector2i] = []
+	var best: Array[Vector2i] = []
+	var best_d: int = -1
+	for a: Vector2i in s.map().cells():
+		if not special_core_spot_error(s, a).is_empty():
+			continue
+		var d: int = 1 << 20
+		for h: HeroState in s.heroes:
+			if h.is_on_map():
+				d = mini(d, Hex.distance(a, h.hex) - (1 if h.big else 0))
+		if d >= ARROW_GAP:
+			far.append(a)
+		if d > best_d:
+			best_d = d
+			best = [a]
+		elif d == best_d:
+			best.append(a)
+	var pool: Array[Vector2i] = far if not far.is_empty() else best
+	if pool.is_empty():
+		return {"found": false}
+	return {"found": true, "hex": pool[s.random_int(pool.size())]}
+
+
+## Places the Arrow Core (Silver Chariot Requiem). One at a time on the table: with one already there, nothing new
+## is placed (an assumption told to Marko 2026-11-30). Returns the core on the table, or null with no free hex.
+func place_arrow_core(s: GameState) -> CoreState:
+	for c: CoreState in s.cores:
+		if c.special == CoreState.ARROW and c.place == CoreState.ON_FIELD:
+			return c
+	var spot: Dictionary = arrow_core_spot(s)
+	if not JsonUtil.as_bool(spot.get("found", false)):
+		return null
+	var at: Vector2i = spot["hex"]
+	return place_special_core(s, CoreState.ARROW, at)
+
+
+## A hero picked up (or an effect activated) a special core: it does its one thing and is removed. It takes no slot
+## and never goes to the inventory. A trap on it (Life Giver) springs like on any core.
+func _use_special_core(s: GameState, h: HeroState, c: CoreState) -> void:
+	s.cores.erase(c)
+	c.place = CoreState.UNPLACED
+	s.event("special_core_used", {"core": c.id, "kind": c.special, "hero": h.id, "hex": Hex.to_json(c.hex)})
+	match c.special:
+		CoreState.LADYBUG:
+			heal(s, h, LADYBUG_HEAL)
+			s.event("heal", {"hero": h.id, "amount": LADYBUG_HEAL, "hp": h.hp, "by": "ladybug"})
+		CoreState.ARROW:
+			end_all_swaps(s, "arrow")
+	_spring_core_traps(s, h, c)
+
+
+# --- swap bodies (GDD 10, JO1, 2026-11-30) ----------------------------------------------
+
+## "" when `a` and `b` may swap bodies: two different heroes on the map, neither in a temporary evolution, and
+## neither already in a swapped body (no chains, Marko 2026-11-30).
+func swap_bodies_error(_s: GameState, a: HeroState, b: HeroState) -> String:
+	if a == null or b == null or a == b:
+		return "needs two heroes"
+	for h: HeroState in [a, b]:
+		if not h.is_on_map():
+			return "hero is not on the map"
+		if not h.temp_evo.is_empty():
+			return "a hero in a temporary evolution cannot swap"
+		if not h.swap_with.is_empty():
+			return "that hero is already in a swapped body"
+	return ""
+
+
+## The two heroes swap HP, DMG, Power, Range, Knockback and weight: each has the numbers of the other's card (its
+## top evolution's, when it has one). Abilities, traits, equipment, evolutions and cores stay with the hero, and so
+## do the bonuses they give. Damage stays with the body: a body that had taken 3 has taken 3 for whoever is in it.
+## The swap itself never takes the last HP. Lasts until the Arrow Core is picked up, or until an evolution of
+## either hero changes.
+func swap_bodies(s: GameState, a: HeroState, b: HeroState) -> String:
+	var err: String = swap_bodies_error(s, a, b)
+	if not err.is_empty():
+		return err
+	var hurt_a: int = max_hp(s, a) - a.hp
+	var hurt_b: int = max_hp(s, b) - b.hp
+	var card_a: CardDef = stat_card(a)
+	var card_b: CardDef = stat_card(b)
+	var wt_a: int = weight(a)
+	var wt_b: int = weight(b)
+	a.swap_with = b.id
+	a.body_card = card_b.id if card_b != null else ""
+	a.body_wt = wt_b
+	b.swap_with = a.id
+	b.body_card = card_a.id if card_a != null else ""
+	b.body_wt = wt_a
+	a.hp = clampi(max_hp(s, a) - hurt_b, 1, max_hp(s, a))
+	b.hp = clampi(max_hp(s, b) - hurt_a, 1, max_hp(s, b))
+	s.event("bodies_swapped", {"a": a.id, "b": b.id, "hp_a": a.hp, "hp_b": b.hp})
+	_resize(s, a)
+	_resize(s, b)
+	return ""
+
+
+## Ends `h`'s body swap: both heroes are back in their own bodies, each body with the damage it had taken while the
+## other wore it (1 HP at least). When the other hero is KO, `h` goes back to its own numbers with the damage it
+## carries (an assumption: nothing was agreed for a swap one hero does not live through). `why`: arrow | evolution | ko.
+func end_swap(s: GameState, h: HeroState, why: String) -> void:
+	if h == null or h.swap_with.is_empty():
+		return
+	var o: HeroState = s.hero(h.swap_with)
+	var hurt_h: int = max_hp(s, h) - h.hp
+	var hurt_o: int = max_hp(s, o) - o.hp if o != null else 0
+	var both: bool = o != null and not o.is_ko() and not h.is_ko()
+	for x: HeroState in [h, o]:
+		if x != null:
+			x.swap_with = ""
+			x.body_card = ""
+			x.body_wt = 0
+	if both:
+		# The body h wore is o's, and the other way round.
+		o.hp = clampi(max_hp(s, o) - hurt_h, 1, max_hp(s, o))
+		h.hp = clampi(max_hp(s, h) - hurt_o, 1, max_hp(s, h))
+	else:
+		if not h.is_ko():
+			h.hp = clampi(max_hp(s, h) - hurt_h, 1, max_hp(s, h))
+		if o != null and not o.is_ko():
+			o.hp = clampi(max_hp(s, o) - hurt_o, 1, max_hp(s, o))
+	s.event("bodies_back", {"a": h.id, "b": o.id if o != null else "", "why": why})
+	for x: HeroState in [h, o]:
+		if x != null and not x.is_ko():
+			_resize(s, x)
+
+
+## Every body swap on the table ends (the Arrow Core).
+func end_all_swaps(s: GameState, why: String) -> void:
+	for h: HeroState in s.heroes:
+		if not h.swap_with.is_empty():
+			end_swap(s, h, why)
+
+
+## The card whose numbers (HP, DMG, Power, Range, Knockback) the hero has: its body's while it is swapped, else its own.
+func body_card(h: HeroState) -> CardDef:
+	if not h.body_card.is_empty():
+		var c: CardDef = catalog.get_card(h.body_card)
+		if c != null:
+			return c
+	return stat_card(h)
 
 
 ## TRAP_CORE: an enemy of the trap's player activating that core this turn takes damage.
@@ -1183,6 +1547,11 @@ func _set_phase(s: GameState, phase: String) -> void:
 		s.battle_snapshot.clear()
 		for h: HeroState in s.heroes:
 			s.battle_snapshot[h.id] = {"zone": h.zone, "hex": Hex.to_json(h.hex)}
+	if phase == GameState.PHASE_START:
+		# Where everyone stands as the turn begins, for Rewind.
+		s.turn_snapshot.clear()
+		for h: HeroState in s.heroes:
+			s.turn_snapshot[h.id] = {"zone": h.zone, "hex": Hex.to_json(h.hex)}
 	if phase == GameState.PHASE_ROLL:
 		# Where everyone stands before the balls fly, for REVERSE_ROLL.
 		s.roll_snapshot.clear()
@@ -1190,6 +1559,7 @@ func _set_phase(s: GameState, phase: String) -> void:
 			s.roll_snapshot[h.id] = {"zone": h.zone, "hex": Hex.to_json(h.hex)}
 	if phase == GameState.PHASE_END:
 		_burn(s)
+		_infection(s)
 		_doom(s)
 		_late_heals(s)
 		_returns(s)
@@ -1678,6 +2048,10 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 
 func heal(s: GameState, h: HeroState, amount: int) -> void:
 	h.hp = mini(h.hp + amount, max_hp(s, h))
+	# "Healing removes it" (Infected, GDD 10, JO1).
+	if amount > 0 and h.statuses.has(INFECTED):
+		h.statuses.erase(INFECTED)
+		s.event("cured", {"hero": h.id})
 
 
 ## A lost battle's damage: at least half of it (rounded up) lands on the hero; the rest the loser
@@ -1705,6 +2079,8 @@ func hand_damage(s: GameState, p: PlayerState, cards: PackedStringArray, by: Str
 
 func knock_out(s: GameState, h: HeroState) -> void:
 	h.zone = HeroState.ZONE_KO
+	# The body it wore is gone with it; the hero it swapped with is back in its own numbers.
+	end_swap(s, h, "ko")
 	var p: PlayerState = s.player(h.owner)
 	for cid: String in h.equipment:
 		p.graveyard.append(cid)
@@ -1889,6 +2265,7 @@ func _end_phase(s: GameState) -> void:
 	if s.is_over():
 		return
 	_expire_temp_evolutions(s)
+	_expire_clouds(s)
 	_drop_tokens(s)
 	s.event("turn_end")
 	s.turn += 1
@@ -1908,6 +2285,7 @@ func _expire_temp_evolutions(s: GameState) -> void:
 func _drop_temp_evolution(s: GameState, h: HeroState, why: String) -> void:
 	if h.temp_evo.is_empty():
 		return
+	end_swap(s, h, "evolution")
 	var cid: String = h.temp_evo
 	var damage: int = max_hp(s, h) - h.hp
 	h.temp_evo = ""
@@ -2290,6 +2668,9 @@ const BIG_WT: int = 4
 ## one, a temporary evolution first, then the evolutions from the top down; else its own card's. The ball's size,
 ## its mass and how far a throw carries follow it (the match scene, the bot).
 func weight(h: HeroState) -> int:
+	# In a swapped body it weighs what that body weighs.
+	if not h.swap_with.is_empty() and h.body_wt > 0:
+		return h.body_wt
 	var over := PackedStringArray()
 	if not h.temp_evo.is_empty():
 		over.append(h.temp_evo)
@@ -2461,7 +2842,7 @@ func stat(s: GameState, h: HeroState, key: String) -> int:
 ## The printed value of the hero's current card (range after the match's range change), before
 ## anything adds to it: the HUD colours a stat that differs.
 func base_stat(s: GameState, h: HeroState, key: String) -> int:
-	var card: CardDef = stat_card(h)
+	var card: CardDef = body_card(h)
 	if card == null:
 		return 0
 	match key:
@@ -2481,7 +2862,7 @@ func base_stat(s: GameState, h: HeroState, key: String) -> int:
 ## The card's value plus equipment and active core `bonus` fields plus bonuses that last the
 ## phase or the turn; no passive effects (they use this to avoid asking about themselves).
 func stat_flat(s: GameState, h: HeroState, key: String) -> int:
-	var card: CardDef = stat_card(h)
+	var card: CardDef = body_card(h)
 	if card == null:
 		return 0
 	var base: int = 0
@@ -2695,6 +3076,8 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			if evo_cost > 0 and target.hp <= evo_cost:
 				return "cannot pay %d damage" % evo_cost
 			_take_from_hand(p, cid)
+			# Any change of evolution on a swapped hero ends the swap first; then the evolution goes on.
+			end_swap(s, target, "evolution")
 			var damage: int = max_hp(s, target) - target.hp
 			# Either kind takes the temporary one off first: a new temporary replaces it, an evolution that
 			# stays goes on the level under it.
@@ -3243,6 +3626,7 @@ func remove_evolution(s: GameState, h: HeroState, rolled: bool = false) -> void:
 		return
 	if h.evolutions.is_empty():
 		return
+	end_swap(s, h, "evolution")
 	var cid: String = h.evolutions[h.evolutions.size() - 1]
 	# "If this Evolution is removed, X is KO'd": asked while the Evolution is still on.
 	var fatal: bool = not rolled and has_status(s, h, "ko_if_removed")

@@ -35,6 +35,11 @@ var stun_by: String = ""
 ## Stat bonuses that end with the phase / with the turn: {"pwr": 2000, ...}.
 var phase_bonus: Dictionary[String, int] = {}
 var turn_bonus: Dictionary[String, int] = {}
+## Swap bodies (GDD 10, JO1, 2026-11-30): the hero it swapped with, the card whose HP, DMG, Power, Range and
+## Knockback it has meanwhile, and that body's weight. "" / 0 while it is in its own body.
+var swap_with: String = ""
+var body_card: String = ""
+var body_wt: int = 0
 ## Turns this hero has been locked in a tied battle (0 = free).
 var tie_turns: int = 0
 ## Ids of the heroes it is locked with.
@@ -62,6 +67,15 @@ func add_bonus(target: Dictionary[String, int], stat: String, amount: int) -> vo
 
 
 func to_dict() -> Dictionary:
+	var d: Dictionary = _plain_dict()
+	if not swap_with.is_empty():
+		d["swap_with"] = swap_with
+		d["body_card"] = body_card
+		d["body_wt"] = body_wt
+	return d
+
+
+func _plain_dict() -> Dictionary:
 	return {
 		"id": id,
 		"owner": owner,
@@ -112,4 +126,7 @@ static func from_dict(d: Dictionary) -> HeroState:
 	h.turn_bonus = _int_dict(d.get("turn_bonus", {}), 0)
 	h.tie_turns = JsonUtil.as_int(d.get("tie_turns", 0))
 	h.locked_with = JsonUtil.as_strings(d.get("locked_with", []))
+	h.swap_with = str(d.get("swap_with", ""))
+	h.body_card = str(d.get("body_card", ""))
+	h.body_wt = JsonUtil.as_int(d.get("body_wt", 0))
 	return h

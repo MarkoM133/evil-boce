@@ -8,6 +8,12 @@ const ON_HERO: String = "hero"
 const IN_INVENTORY: String = "inventory"
 const UNPLACED: String = "unplaced"
 
+## Special cores (GDD 10, JO1, 2026-11-30): put on the field by a card, face up, with no card of their own. They
+## take no slot and never go to the inventory: the first hero that picks one up (or activates it) uses it, and it
+## is gone. Ladybug heals that hero 2 HP; Arrow ends every body swap.
+const LADYBUG: String = "ladybug"
+const ARROW: String = "arrow"
+
 var id: String = ""
 var card_id: String = ""
 ## Slot of the player who brought it.
@@ -20,9 +26,18 @@ var holder: String = ""
 ## Hero that picked it up when it went to the inventory; it must come back within that
 ## hero's range. Empty when it fell off a KO'd or ringed-out hero (anywhere on the owner's half).
 var picked_by: String = ""
+## LADYBUG or ARROW for a special core; "" for a core from a card.
+var special: String = ""
 
 
 func to_dict() -> Dictionary:
+	var d: Dictionary = _plain_dict()
+	if not special.is_empty():
+		d["special"] = special
+	return d
+
+
+func _plain_dict() -> Dictionary:
 	return {
 		"id": id,
 		"card": card_id,
@@ -45,4 +60,5 @@ static func from_dict(d: Dictionary) -> CoreState:
 	c.face_up = JsonUtil.as_bool(d.get("face_up", false))
 	c.holder = str(d.get("holder", ""))
 	c.picked_by = str(d.get("picked_by", ""))
+	c.special = str(d.get("special", ""))
 	return c
