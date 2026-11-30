@@ -53,6 +53,8 @@ var ignores_terrain: bool = false
 var pace: float = 1.0
 ## A hit woke the ball: its first speed is cut to its pace in the next physics step.
 var _pace_due: bool = false
+## A kick waiting for the next physics step: the degrees to turn by (NAN: none).
+var _kick_due: float = NAN
 ## Velocity one and two physics steps back: by the time a contact is reported the step that
 ## made it is already solved, so the speed before the hit is the older one.
 var _prev_velocity: Vector3 = Vector3.ZERO
@@ -153,6 +155,17 @@ func launch(dir: Vector3, power: float) -> void:
 	linear_velocity = flat * tuning.launch_speed(wt) * pow(p, tuning.power_exponent) * pace
 
 
+## Kick (GDD 10, JO1): turns a rolling ball by `deg` degrees (to its left when positive, seen from above), at the
+## speed it has. False when it is not rolling or was kicked already in this roll.
+func kick(deg: float) -> bool:
+	if motion != Motion.MOVING or _result == null or _result.kicked:
+		return false
+	_kick_due = deg
+	_result.kicked = true
+	_result.kick_deg = deg
+	return true
+
+
 func is_grounded() -> bool:
 	return _grounded
 
@@ -199,6 +212,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				state.transform = t
 				_jumped = true
 	var v: Vector3 = state.linear_velocity
+	if not is_nan(_kick_due):
+		var turned: Vector2 = Vector2(v.x, v.z).rotated(-deg_to_rad(_kick_due))
+		_kick_due = NAN
+		v = Vector3(turned.x, v.y, turned.y)
+		if _result != null:
+			_result.path.append(state.transform.origin)
 	if _pace_due:
 		_pace_due = false
 		v = Vector3(v.x * pace, v.y, v.z * pace)

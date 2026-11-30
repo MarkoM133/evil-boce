@@ -11,6 +11,8 @@ signal state_changed
 signal paused_changed(paused: bool, by: int)
 signal player_changed(slot: int, connected: bool)
 signal draft_changed
+## A guest holds (hold) or lets go of (turned by deg) its rolling ball: the match scene, which runs the table, kicks.
+signal kick_received(slot: int, hold: bool, deg: float)
 
 ## In a series the deck of game one stays: only the stages and cores of a new deck are taken,
 ## and cards swapped with the sideboard when the swap is legal (MatchSeries.set_cards).
@@ -607,6 +609,9 @@ func _on_message(peer: int, msg: Dictionary) -> void:
 				_send_states()
 			else:
 				link.send(peer, {"t": NetProtocol.REFUSED, "move": m.to_dict(), "reason": err})
+		NetProtocol.KICK:
+			if recorder != null and not paused:
+				kick_received.emit(slot, JsonUtil.as_bool(msg.get("hold", false)), JsonUtil.as_float(msg.get("deg", 0.0)))
 		NetProtocol.PAUSE:
 			set_paused(true, slot)
 		NetProtocol.RESUME:

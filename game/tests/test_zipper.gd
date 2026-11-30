@@ -271,3 +271,35 @@ func _hit_distance(world: ZipWorld, at: Vector2i, pace: float) -> float:
 			break
 		await wait_physics_frames(1)
 	return (target.global_position - from).length()
+
+
+# --- kick on the table (GDD 10, JO1: the ball turns up to 30 degrees and keeps its speed) -----------------
+
+func test_a_kicked_ball_turns_and_keeps_its_speed_once() -> void:
+	_ground()
+	var world := ZipWorld.new(tuning)
+	var ball: BallBody = _ball(world, "a", world.center(Vector2i.ZERO))
+	await wait_physics_frames(5)
+	assert_false(ball.kick(20.0), "a resting ball cannot be kicked")
+	var seen: Array[RollResult] = []
+	ball.roll_finished.connect(func(_b: BallBody, r: RollResult) -> void: seen.append(r))
+	ball.launch(Vector3(1, 0, 0), 0.8)
+	await wait_physics_frames(20)
+	var before := Vector2(ball.linear_velocity.x, ball.linear_velocity.z)
+	assert_true(ball.kick(30.0))
+	assert_false(ball.kick(-30.0), "once a roll")
+	await wait_physics_frames(2)
+	var after := Vector2(ball.linear_velocity.x, ball.linear_velocity.z)
+	assert_almost_eq(absf(rad_to_deg(before.angle_to(after))), 30.0, 1.0, "turned by 30 degrees")
+	assert_lt(after.y, 0.0, "to its left: away from the camera when it rolls to the right")
+	assert_almost_eq(after.length(), before.length(), before.length() * 0.06, "at the speed it had")
+	for _i: int in 900:
+		if not seen.is_empty():
+			break
+		await wait_physics_frames(1)
+	assert_eq(seen.size(), 1)
+	if seen.is_empty():
+		return
+	assert_true(seen[0].kicked)
+	assert_almost_eq(seen[0].kick_deg, 30.0, 0.01)
+	assert_lt(ball.global_position.z, -tuning.hex_spacing(), "it ended off the line it was thrown along")

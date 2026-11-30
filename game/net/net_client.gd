@@ -85,6 +85,11 @@ func send_draft_pick(id: String) -> void:
 	link.send(1, {"t": NetProtocol.DRAFT_PICK, "id": id})
 
 
+## Kick (GDD 10, JO1): `hold` true holds my rolling ball (the host slows the table), false lets it go turned by `deg`.
+func send_kick(hold: bool, deg: float = 0.0) -> void:
+	link.send(1, {"t": NetProtocol.KICK, "hold": hold, "deg": snappedf(deg, 0.1)})
+
+
 func send_pause(on: bool) -> void:
 	link.send(1, {"t": NetProtocol.PAUSE if on else NetProtocol.RESUME})
 

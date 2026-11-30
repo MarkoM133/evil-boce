@@ -651,3 +651,55 @@ func test_over_the_net_only_the_seat_that_sees_gets_the_other_aim() -> void:
 	_aim(u, 1)
 	var both: Dictionary = JsonUtil.as_dict(NetProtocol.redact(u.to_dict(), 0, catalog).get("aims", {}))
 	assert_true(JsonUtil.as_dict(both.get("1", {})).is_empty())
+
+
+# --- Kick -------------------------------------------------------------------------------------------
+
+func test_a_kick_is_allowed_once_and_the_rolls_result_uses_it_up() -> void:
+	var s: GameState = _roll_phase()
+	var a: HeroState = s.hero(ALPHA)
+	assert_false(engine.can_kick(s, a))
+	engine.allow_kick(s, a)
+	engine.allow_kick(s, a)
+	assert_true(engine.can_kick(s, a))
+	assert_false(engine.can_kick(s, s.hero(ECHO)), "only that hero's ball")
+	assert_eq(_events(s, "kick_ready").size(), 1)
+	_aim(s, 1)
+	_aim(s, 0)
+	var o := RollOutcome.new()
+	o.thrower = a.id
+	var r := RollResult.new()
+	r.ball_id = a.id
+	r.thrown = true
+	r.end_area = BallWorld.Area.MAP
+	r.end_hex = a.hex + Hex.DIRECTIONS[0] * 3
+	r.kicked = true
+	r.kick_deg = -22.5
+	o.add(r)
+	assert_eq(engine.apply_roll(s, o), "")
+	assert_false(engine.can_kick(s, a), "used")
+	var said: Dictionary = JsonUtil.as_dict(_events(s, "kicked")[0])
+	assert_eq(str(said.get("hero", "")), a.id)
+	assert_almost_eq(JsonUtil.as_float(said.get("deg", 0.0)), -22.5, 0.01)
+	# The fact survives the record.
+	var back: RollResult = RollResult.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(r.to_dict()))))
+	assert_true(back.kicked)
+	assert_almost_eq(back.kick_deg, -22.5, 0.01)
+
+
+func test_a_roll_nobody_kicked_leaves_the_kick_for_later_in_the_turn() -> void:
+	var s: GameState = _roll_phase()
+	var a: HeroState = s.hero(ALPHA)
+	engine.allow_kick(s, a)
+	_aim(s, 1)
+	_aim(s, 0)
+	var o := RollOutcome.new()
+	o.thrower = a.id
+	var r := RollResult.new()
+	r.ball_id = a.id
+	r.thrown = true
+	r.end_area = BallWorld.Area.MAP
+	r.end_hex = a.hex + Hex.DIRECTIONS[0] * 3
+	o.add(r)
+	assert_eq(engine.apply_roll(s, o), "")
+	assert_true(engine.can_kick(s, a), "a roll again may still be kicked")

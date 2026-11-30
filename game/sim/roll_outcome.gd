@@ -50,6 +50,8 @@ func add(r: RollResult) -> void:
 	merged.cores_picked = prev.cores_picked + r.cores_picked
 	merged.mirrors = prev.mirrors + r.mirrors
 	merged.zips = prev.zips + r.zips
+	merged.kicked = prev.kicked or r.kicked
+	merged.kick_deg = r.kick_deg if r.kicked else prev.kick_deg
 	merged.stages_touched = prev.stages_touched + r.stages_touched
 	merged.duration = prev.duration + r.duration
 	merged.path = prev.path + r.path

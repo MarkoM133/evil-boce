@@ -15,6 +15,7 @@ const RESUME: String = "resume"        # {}
 const DECK: String = "deck"            # {deck: engine deck dict}  (lobby)
 const READY: String = "ready"          # {ready: bool}            (lobby)
 const DRAFT_PICK: String = "draft_pick" # {id}                      (draft: a hero or a card)
+const KICK: String = "kick"            # {hold: bool, deg}  (hold: my rolling ball is held; then let go, turned by deg)
 
 # host -> client
 const WELCOME: String = "welcome"      # {slot, name, players: [...], settings}

@@ -28,6 +28,9 @@ var walls_hit: int = 0
 var cores_picked: PackedStringArray = PackedStringArray()
 ## Times a mirror side sent the ball back (a Mirror stage).
 var mirrors: int = 0
+## The ball was kicked in this roll (held and turned while it rolled), and by how many degrees.
+var kicked: bool = false
+var kick_deg: float = 0.0
 ## Times the ball went through a Zipper; each jump is two points of the path, far apart.
 var zips: int = 0
 var stages_touched: PackedStringArray = PackedStringArray()
@@ -73,6 +76,8 @@ func to_dict() -> Dictionary:
 		"cores_picked": Array(cores_picked),
 		"mirrors": mirrors,
 		"zips": zips,
+		"kicked": kicked,
+		"kick_deg": snappedf(kick_deg, 0.01),
 		"stages_touched": Array(stages_touched),
 		"duration": snappedf(duration, 0.001),
 		"path": pts,
@@ -96,6 +101,8 @@ static func from_dict(d: Dictionary) -> RollResult:
 	r.cores_picked = JsonUtil.as_strings(d.get("cores_picked", []))
 	r.mirrors = JsonUtil.as_int(d.get("mirrors", 0))
 	r.zips = JsonUtil.as_int(d.get("zips", 0))
+	r.kicked = JsonUtil.as_bool(d.get("kicked", false))
+	r.kick_deg = JsonUtil.as_float(d.get("kick_deg", 0.0))
 	r.stages_touched = JsonUtil.as_strings(d.get("stages_touched", []))
 	r.duration = JsonUtil.as_float(d.get("duration", 0.0))
 	for p: Variant in JsonUtil.as_array(d.get("path", [])):

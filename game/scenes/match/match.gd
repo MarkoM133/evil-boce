@@ -29,6 +29,9 @@ const BATTLE_CAM_HOLD: float = 1.8
 ## table, he leaves this much later, and the end screen comes this long after he starts leaving.
 const END_LEAVE_AFTER: float = 0.45
 const END_LEAVE_SCREEN: float = 0.8
+## Kick (GDD 10, JO1): a held ball is let go by itself after this long (real time), and the table runs this slow meanwhile.
+const KICK_HOLD_MS: int = 3000
+const KICK_SLOW: float = 0.1
 ## Special cores (no card, no picture): the colour of their chip.
 const SPECIAL_CORE_COLORS: Dictionary[String, Color] = {
 	CoreState.LADYBUG: Color("d8322a"), CoreState.ARROW: Color("e8b53a"),
@@ -168,6 +171,16 @@ var _ping_tick: float = 0.0
 ## Online guest: where each ball is going, from the host's positions (~20 a second); the balls glide
 ## there every frame (online playtest 2026-11-07: set straight they stuttered).
 var _net_to: Dictionary[String, Vector3] = {}
+## Kick: the ball held now ("" none), since when (real ms), the turn asked for, whether a guest holds it (the host
+## then waits for its angle), the balls already kicked in this roll, and the line that shows the new way.
+var _kick_id: String = ""
+var _kick_since: int = 0
+var _kick_deg: float = 0.0
+var _kick_remote: bool = false
+var _kicked: PackedStringArray = PackedStringArray()
+var _kick_line: MeshInstance3D
+## A guest's guess of where each ball is heading (from the last two positions the host sent), for aiming a kick.
+var _net_dir: Dictionary[String, Vector3] = {}
 var _pick_order: PackedStringArray = PackedStringArray()
 var _bot_wait: float = 0.0
 ## Auto-pass: how long the local player to act has had nothing to play.
@@ -252,6 +265,7 @@ func _ready() -> void:
 		bot_level = str(net_host.seat(JsonUtil.as_int(bot_slots[0])).get("bot_level", "easy")) if not bot_slots.is_empty() else "easy"
 		net_host.state_changed.connect(_on_net_state)
 		net_host.paused_changed.connect(func(on: bool, by: int) -> void: _on_net_pause(on, by, str(net_host.seat(by).get("name", ""))))
+		net_host.kick_received.connect(_on_net_kick)
 		net_host.player_changed.connect(func(slot: int, on: bool) -> void:
 			var who: String = str(net_host.seat(slot).get("name", ""))
 			if on:
@@ -1245,6 +1259,9 @@ func _on_net_state() -> void:
 	if net_role == "client":
 		# The roll is over: the state puts the balls where they ended.
 		_net_to.clear()
+		_net_dir.clear()
+		if not net_client.state.awaiting_roll:
+			_kicked = PackedStringArray()
 		state = net_client.state
 		hud.state = state
 	else:
@@ -1262,6 +1279,7 @@ func _on_net_balls(positions: Dictionary) -> void:
 	if not hud.rolling:
 		hud.rolling = true
 		hud.refresh()
+		_say_kick()
 	for id: Variant in positions:
 		if _comp_bodies.has(str(id)):
 			var cp: Array = JsonUtil.as_array(positions[id])
@@ -1276,7 +1294,11 @@ func _on_net_balls(positions: Dictionary) -> void:
 			continue
 		var b: BallBody = _bodies[str(id)]
 		b.freeze = true
-		_net_to[str(id)] = Vector3(JsonUtil.as_float(p[0]), JsonUtil.as_float(p[1]), JsonUtil.as_float(p[2]))
+		var to := Vector3(JsonUtil.as_float(p[0]), JsonUtil.as_float(p[1]), JsonUtil.as_float(p[2]))
+		var was: Vector3 = _net_to.get(str(id), b.global_position)
+		if Vector2(to.x - was.x, to.z - was.z).length() > 0.02 and not _is_jump(was, to):
+			_net_dir[str(id)] = Vector3(to.x - was.x, 0.0, to.z - was.z).normalized()
+		_net_to[str(id)] = to
 	_net_touch_cores()
 
 
@@ -1933,6 +1955,188 @@ func _slow_mo() -> void:
 	Engine.time_scale = 0.3
 	await get_tree().create_timer(0.75, true, false, true).timeout
 	Engine.time_scale = 1.0
+
+
+# --- kick (GDD 10, JO1, 2026-11-30) ----------------------------------------------------------
+
+## The roll has started: a local player whose ball may be kicked is told how.
+func _say_kick() -> void:
+	for slot: int in hud.local_slots:
+		if engine.can_kick(state, state.active_hero(slot)):
+			hud.toast("HOLD THE MOUSE BUTTON TO KICK", Palette.GOLD, 2.0)
+			return
+
+
+## Screenshot helpers (2026-11-30): a kick. `demo_kick_setup` throws player 1's first hero up the table with a
+## kick allowed; `demo_kick_hold` (after a short --wait) holds the ball, turned 25 degrees to its right;
+## `demo_kick_go` lets it go and `demo_kick_report` prints what the roll's result says.
+func demo_kick_setup() -> void:
+	_demo = true
+	var mine: HeroState = state.heroes_of(0)[0]
+	for h: HeroState in state.heroes:
+		h.zone = HeroState.ZONE_STRIP
+	mine.zone = HeroState.ZONE_MAP
+	mine.hex = Hex.offset_to_axial(11, 17)
+	state.pending.clear()
+	state.pending_knockbacks.clear()
+	state.battles.clear()
+	state.turn = maxi(state.turn, 3)
+	state.phase = GameState.PHASE_ROLL
+	state.active = {0: mine.id}
+	state.choices = {0: true}
+	state.aims = {}
+	state.awaiting_roll = false
+	state.rolled = false
+	state.pending_rolls = PackedStringArray()
+	hud.local_slots = PackedInt32Array([0])
+	engine.allow_kick(state, mine)
+	_sync()
+	cam.pitch = deg_to_rad(48.0)
+	cam.focus(arena.hex_center(Hex.offset_to_axial(11, 12)), 20.0)
+	_apply(Move.make(Move.AIM, 0, {"dir": [0.0, -1.0], "power": 0.75}))
+
+
+func demo_kick_hold() -> void:
+	var id: String = _kickable(0)
+	print("demo kick: kickable '%s'" % id)
+	if id.is_empty():
+		return
+	_begin_kick(id, true)
+	_kick_deg = -25.0
+
+
+func demo_kick_go() -> void:
+	_end_kick()
+
+
+func demo_kick_report() -> void:
+	var h: HeroState = state.heroes_of(0)[0]
+	var said: Array = state.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "kicked")
+	print("demo kick: hero at %s, can still kick %s, kicked events %s, time scale %s" % [Hex.to_json(h.hex), engine.can_kick(state, h), str(said), Engine.time_scale])
+
+
+## The ball of player `slot` that may be kicked now ("" none): its activated hero's, thrown in the roll that is
+## flying, with the kick still unused. On the host and locally the ball has to be rolling; a guest asks the host.
+func _kickable(slot: int) -> String:
+	if state == null or _replay != null or _knocking or state.phase != GameState.PHASE_ROLL:
+		return ""
+	var h: HeroState = state.active_hero(slot)
+	if h == null or not engine.can_kick(state, h) or _kicked.has(h.id) or not _bodies.has(h.id):
+		return ""
+	if net_role == "client":
+		return h.id if hud.rolling and _net_to.has(h.id) else ""
+	if not _runner.is_running() or _bodies[h.id].motion != BallBody.Motion.MOVING:
+		return ""
+	return h.id
+
+
+## The left button went down: a local player's ball that may be kicked is held from now on.
+func _try_kick_hold() -> bool:
+	if not _kick_id.is_empty():
+		return true
+	for slot: int in hud.local_slots:
+		var id: String = _kickable(slot)
+		if id.is_empty():
+			continue
+		_begin_kick(id, false)
+		if net_role == "client":
+			net_client.send_kick(true)
+		return true
+	return false
+
+
+## A guest holds or lets go of its rolling ball (the host runs the table).
+func _on_net_kick(slot: int, hold: bool, deg: float) -> void:
+	if hold:
+		var id: String = _kickable(slot)
+		if not id.is_empty() and _kick_id.is_empty():
+			_begin_kick(id, true)
+		return
+	var h: HeroState = state.active_hero(slot)
+	if h != null and _kick_remote and _kick_id == h.id:
+		_kick_deg = clampf(deg, -RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG)
+		_end_kick()
+
+
+func _begin_kick(id: String, remote: bool) -> void:
+	_kick_id = id
+	_kick_remote = remote
+	_kick_since = Time.get_ticks_msec()
+	_kick_deg = 0.0
+	# The table itself slows down (on the host, so every screen sees it): a guest's angle has to arrive in time.
+	if net_role != "client":
+		Engine.time_scale = KICK_SLOW
+	if _kick_line == null:
+		_kick_line = MeshInstance3D.new()
+		_kick_line.mesh = ImmediateMesh.new()
+		_kick_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.vertex_color_use_as_albedo = true
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_kick_line.material_override = mat
+		add_child(_kick_line)
+
+
+## Where the held ball is heading now (flat, unit), or zero when nothing says.
+func _kick_heading() -> Vector3:
+	if not _bodies.has(_kick_id):
+		return Vector3.ZERO
+	if net_role == "client":
+		return _net_dir.get(_kick_id, Vector3.ZERO)
+	var v: Vector3 = _bodies[_kick_id].linear_velocity
+	var flat := Vector3(v.x, 0.0, v.z)
+	return flat.normalized() if flat.length() > 0.01 else Vector3.ZERO
+
+
+## Every frame while a ball is held: the turn follows the mouse (up to 30 degrees either way), the line shows the
+## new way, and after KICK_HOLD_MS, or when the ball stops, it is let go.
+func _update_kick() -> void:
+	if _kick_id.is_empty():
+		return
+	var b: BallBody = _bodies.get(_kick_id)
+	var heading: Vector3 = _kick_heading()
+	var rolling: bool = b != null and (net_role == "client" or b.motion == BallBody.Motion.MOVING)
+	if not rolling or Time.get_ticks_msec() - _kick_since >= KICK_HOLD_MS:
+		_end_kick()
+		return
+	if not _kick_remote and heading != Vector3.ZERO:
+		var g: Variant = _ground_under_mouse()
+		if g != null:
+			var at: Vector3 = g
+			var want := Vector2(at.x - b.global_position.x, at.z - b.global_position.z)
+			if want.length() > 0.05:
+				# Positive is a turn to the ball's left, seen from above (z runs towards the camera).
+				_kick_deg = clampf(-rad_to_deg(Vector2(heading.x, heading.z).angle_to(want)), -RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG)
+	var im: ImmediateMesh = _kick_line.mesh
+	im.clear_surfaces()
+	if heading == Vector3.ZERO:
+		return
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var from := Vector3(b.global_position.x, 0.07, b.global_position.z)
+	var reach: float = tuning.hex_spacing() * 4.0
+	for edge: float in [-RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG]:
+		MeshKit.ribbon(im, PackedVector3Array([from, from + heading.rotated(Vector3.UP, deg_to_rad(edge)) * reach]), 0.05, Color(1, 1, 1, 0.35))
+	MeshKit.ribbon(im, PackedVector3Array([from, from + heading.rotated(Vector3.UP, deg_to_rad(_kick_deg)) * reach]), 0.16, Color(Palette.GOLD, 0.95))
+	im.surface_end()
+
+
+## The held ball is let go: turned by what was asked, at the speed it has. A guest sends its angle to the host.
+func _end_kick() -> void:
+	if _kick_id.is_empty():
+		return
+	var id: String = _kick_id
+	_kick_id = ""
+	_kicked.append(id)
+	if _kick_line != null:
+		(_kick_line.mesh as ImmediateMesh).clear_surfaces()
+	if net_role == "client":
+		net_client.send_kick(false, _kick_deg)
+		return
+	Engine.time_scale = 1.0
+	if _bodies.has(id):
+		_bodies[id].kick(_kick_deg)
 
 
 func _exit_tree() -> void:
@@ -2616,9 +2820,12 @@ func _throw_all() -> void:
 		})
 	_picked.clear()
 	_pick_order = PackedStringArray()
+	_kicked = PackedStringArray()
 	_launching = false
 	if throws.is_empty() or not _runner.start_many(throws):
 		_on_roll_finished(RollOutcome.new())
+		return
+	_say_kick()
 
 
 ## Physics knockback (GDD 10, 2026-10-26): the knocked balls close, then each is hit along its
@@ -2947,6 +3154,7 @@ func _process(delta: float) -> void:
 	if _ping_tick <= 0.0 and net_role != "" and _replay == null:
 		_ping_tick = 1.0
 		_update_ping()
+	_update_kick()
 	if not _net_to.is_empty():
 		var k: float = 1.0 - exp(-delta * 18.0)
 		for id: String in _net_to:
@@ -3385,6 +3593,12 @@ func _on_key(k: InputEventKey) -> void:
 
 
 func _on_left(pressed: bool) -> void:
+	# Kick: while a ball of this screen that may be kicked rolls, holding the button holds the ball.
+	if pressed and _try_kick_hold():
+		return
+	if not pressed and not _kick_id.is_empty() and not _kick_remote:
+		_end_kick()
+		return
 	if pressed:
 		# A click on the table puts a PASS offer away (a click on the ball offers it again).
 		hud.hide_ball_pass()

@@ -890,6 +890,7 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 	if s.phase != GameState.PHASE_ROLL or not s.awaiting_roll:
 		return "not waiting for a roll"
 	var causes: Dictionary[String, int] = roll_causes(s, o)
+	_note_kicks(s, o)
 	for r: RollResult in o.results:
 		_apply_companion_result(s, r)
 		var h: HeroState = s.hero(r.ball_id)
@@ -1224,6 +1225,44 @@ func _expire_clouds(s: GameState) -> void:
 		if s.turn >= JsonUtil.as_int(s.clouds[i].get("until", 0)):
 			s.event("cloud_gone", {"player": s.clouds[i].get("player", -1), "hex": s.clouds[i].get("hex", null), "why": "expired"})
 			s.clouds.remove_at(i)
+
+
+# --- Kick (GDD 10, JO1, 2026-11-30) --------------------------------------------------------
+
+## The most a kick turns a rolling ball, either way, in degrees.
+const KICK_MAX_DEG: float = 30.0
+
+
+## This turn hero `h`'s ball may be kicked once while it rolls: held, turned by up to KICK_MAX_DEG and let go, at the
+## speed it has. A turn mod {"kind": "kick", "hero"}; the table (the match scene on the host) does the kick, and
+## the roll's result says it happened.
+func allow_kick(s: GameState, h: HeroState) -> void:
+	if h == null or h.is_ko() or can_kick(s, h):
+		return
+	s.turn_mods.append({"kind": "kick", "hero": h.id})
+	s.event("kick_ready", {"hero": h.id})
+
+
+func can_kick(s: GameState, h: HeroState) -> bool:
+	if h == null:
+		return false
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "kick" and str(m.get("hero", "")) == h.id:
+			return true
+	return false
+
+
+## The roll's results say whose ball was kicked: that hero's kick is used up.
+func _note_kicks(s: GameState, o: RollOutcome) -> void:
+	for r: RollResult in o.results:
+		if not r.kicked:
+			continue
+		for i: int in s.turn_mods.size():
+			var m: Dictionary = s.turn_mods[i]
+			if str(m.get("kind", "")) == "kick" and str(m.get("hero", "")) == r.ball_id:
+				s.turn_mods.remove_at(i)
+				s.event("kicked", {"hero": r.ball_id, "deg": snappedf(r.kick_deg, 0.1)})
+				break
 
 
 # --- Seeing the aim (GDD 10, JO1, 2026-11-30) --------------------------------------------
