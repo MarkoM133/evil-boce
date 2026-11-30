@@ -2255,17 +2255,23 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 	return out
 
 
-## Hexes a hero may move to: up to `steps` away over free hexes (walls and heroes block).
+## Hexes a hero may move to: up to `steps` away over free hexes (walls and heroes block). A step onto a Zipper is a
+## step out of the other one (Marko 2026-11-30), when the hero fits there; the Zipper's own hex is then no place to
+## stop. With no room at the other end a Zipper is a hex like any other.
 func _move_options(s: GameState, h: HeroState, steps: int) -> Array:
 	var out: Array = []
 	if not h.is_on_map():
 		return out
+	var zips: Dictionary[Vector2i, Vector2i] = engine.zipper_links(s)
 	var seen: Dictionary[Vector2i, bool] = {h.hex: true}
 	var frontier: Array[Vector2i] = [h.hex]
 	for _step: int in steps:
 		var next: Array[Vector2i] = []
 		for a: Vector2i in frontier:
-			for n: Vector2i in Hex.neighbors(a):
+			for step: Vector2i in Hex.neighbors(a):
+				var n: Vector2i = step
+				if zips.has(n) and s.is_free(n, h.big, h) and s.is_free(zips[n], h.big, h):
+					n = zips[n]
 				if seen.has(n) or not s.is_free(n, h.big, h):
 					continue
 				seen[n] = true

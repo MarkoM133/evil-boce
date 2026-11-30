@@ -60,8 +60,7 @@ var _kick_due: float = NAN
 var _prev_velocity: Vector3 = Vector3.ZERO
 var _last_velocity: Vector3 = Vector3.ZERO
 var _wake_pos: Vector3 = Vector3.ZERO
-## On a Zipper hex it has already come out of (or started on, or could not go through): no going back in until it
-## has left that hex.
+## On a Zipper hex it has already come out of (or could not go through): no going back in until it has left that hex.
 var _zipped: bool = false
 ## The ball came out of a Zipper in the last physics step: that jump is no rolling.
 var _jumped: bool = false
@@ -286,8 +285,9 @@ func _begin(thrown: bool, power: float) -> void:
 	_result.start_hex = world.hex_at(pos)
 	_result.path.append(pos)
 	_entered_map = world.area_at(pos) == BallWorld.Area.MAP
-	# A ball that starts on a Zipper does not go through it: only one that rolls onto it does.
-	_zipped = world.on_zipper(pos)
+	# A ball that starts to move on a Zipper goes through it at once, whichever way it is thrown or hit (Marko
+	# 2026-11-30): its first physics step takes it to the other one.
+	_zipped = false
 	_last_map_hex = _result.start_hex
 	_slow_frames = 0
 	_frame = 0

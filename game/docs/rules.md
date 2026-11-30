@@ -351,7 +351,7 @@ what it adds to the state; an older record or save simply has none of it.
 - **Virus Cloud** (`GameState.clouds`: player, hero, hex, until): seven hexes until the end of the next turn, one
   per player. A hero that stops in it (`arrive`, after a roll, a knockback or a move) takes 2 DMG for each cloud
   it stands in, friendly or not; a hero already there when it is placed, or a ball nobody threw that lies where
-  it lay, takes nothing. While a hero's own cloud is on the map its card is no source of effects
+  it lay, takes nothing; a knocked hero has moved even when a wall kept it on its hex (decided 2026-11-30). While a hero's own cloud is on the map its card is no source of effects
   (`ability_off`, read by `FxRuntime.sources`).
 - **Mirror** (`Terrain.Type.MIRROR`): the stage's side is the direction every stage draws at its reveal
   (`StageState.wind_dir`). A ball may not cross between the petal hex in that direction and a hex outside the
@@ -359,8 +359,9 @@ what it adds to the state; an older record or save simply has none of it.
   throw preview does the same, and a grid knockback stops there. A hero that ignores terrain rolls through.
 - **Zipper** (`GameState.zippers`: player, hero, a, b): `place_zippers` wants two empty hexes off the stages; one
   pair per player; they go when their hero is knocked out. On the table a rolling ball whose centre comes onto
-  one is moved to the same spot of the other in that physics step, velocity untouched (`BallWorld.zipper_exit`);
-  not a ball that starts on one. A ball standing at the other end is pushed (decided 2026-11-30): the one coming
+  one is moved to the same spot of the other in that physics step, velocity untouched (`BallWorld.zipper_exit`).
+  A ball that starts to move on a Zipper goes through at once, whichever way it is thrown or hit, and a move by
+  hexes (`FxRuntime._move_options`) that steps onto a Zipper steps out of the other one (both decided 2026-11-30). A ball standing at the other end is pushed (decided 2026-11-30): the one coming
   through lands just behind it, as far back along its own way as it takes to touch (`BallWorld.zipper_landing`),
   and the hit that follows is an ordinary one; a grid knockback ends before the Zipper instead. Both ends of the jump are
   points of the roll's path, and the replay and the guest draw two points more than 2.5 hexes apart as a jump.

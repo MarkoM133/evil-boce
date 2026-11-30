@@ -115,6 +115,10 @@ func test_a_grid_knockback_goes_through_a_zipper() -> void:
 	engine.knockback(s, a, 0, 4)
 	# One step, onto the Zipper and out of the other one, then two more the same way.
 	assert_eq(a.hex, exit + Hex.DIRECTIONS[0] * 2)
+	# Knocked while standing on a Zipper: out of the other one first, then the steps.
+	a.hex = entry
+	engine.knockback(s, a, 0, 2)
+	assert_eq(a.hex, exit + Hex.DIRECTIONS[0] * 2)
 	# With a hero standing on the other end there is no room to come out: the knockback ends before the Zipper.
 	a.hex = start
 	var block: HeroState = s.hero("p0:TA-002")
@@ -221,7 +225,7 @@ func test_a_ball_standing_on_the_other_zipper_is_pushed_by_the_one_that_comes_ou
 		"the one that came out stayed on that side")
 
 
-func test_a_ball_that_starts_on_a_zipper_does_not_go_through_it() -> void:
+func test_a_ball_thrown_from_a_zipper_starts_out_of_the_other_one() -> void:
 	_ground()
 	var world := ZipWorld.new(tuning)
 	var entry := Vector2i(4, 0)
@@ -233,8 +237,18 @@ func test_a_ball_that_starts_on_a_zipper_does_not_go_through_it() -> void:
 	assert_not_null(r)
 	if r == null:
 		return
-	assert_eq(r.zips, 0, "only a ball that rolls onto it")
-	assert_gt(ball.global_position.x, world.center(entry).x)
+	assert_eq(r.zips, 1, "whichever way it is thrown, it goes through at once, and only once")
+	var off: Vector3 = ball.global_position - world.center(exit)
+	assert_gt(off.x, tuning.hex_spacing(), "it rolled on from the other Zipper, the way it was thrown")
+	assert_almost_eq(off.z, 0.0, tuning.hex_spacing() * 0.6)
+	# A ball that came out of a Zipper and stopped on its hex goes back through it when it is thrown again.
+	ball.place(world.center(exit))
+	await wait_physics_frames(5)
+	var back: RollResult = await _throw(ball, Vector3(-1, 0, 0), 0.2)
+	assert_not_null(back)
+	if back != null:
+		assert_eq(back.zips, 1)
+		assert_lt(ball.global_position.x, world.center(entry).x)
 
 
 # --- half speed on the table (GDD 10, JO1: "their ball moves at half speed") ---------------------------

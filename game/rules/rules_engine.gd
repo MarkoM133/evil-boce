@@ -856,19 +856,27 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 			grown.append(str(k["grown"]))
 	s.pending_knockbacks.clear()
 	var causes: Dictionary[String, int] = _causes(s, o, movers)
+	var landed: Dictionary[String, bool] = {}
 	for r: RollResult in o.results:
 		_apply_companion_result(s, r)
 		var h: HeroState = s.hero(r.ball_id)
 		if h == null or h.is_ko():
 			continue
+		landed[h.id] = true
 		var from: Vector2i = h.hex
 		var by_team: int = causes.get(r.ball_id, -1)
 		var was: StageState = begin_move(s, h)
-		_apply_result(s, h, r)
+		_apply_result(s, h, r, -1, asked.has(h.id))
 		if asked.has(h.id):
 			s.event("knockback", {"hero": h.id, "from": Hex.to_json(from), "to": Hex.to_json(h.hex),
 				"steps": asked[h.id], "physics": true, "hits": r.collisions.size() + r.walls_hit})
 		end_move(s, h, was, by_team)
+	# A knocked hero the table did not report at all (it never stirred) has still been knocked: a Virus Cloud it
+	# stands in hurts it.
+	for id: Variant in asked:
+		var still: HeroState = s.hero(str(id))
+		if still != null and not landed.has(still.id) and still.is_on_map():
+			_enter_clouds(s, still)
 	# The sim stopped someone short of a grown hero's edge (a wall behind it, another ball): it is put clear.
 	for gid: String in grown:
 		var g: HeroState = s.hero(gid)
@@ -1003,13 +1011,14 @@ func _causes(s: GameState, o: RollOutcome, movers: Dictionary[String, int]) -> D
 
 
 ## One ball's stop applied to its hero; `by_team` moved it (see end_move).
-func _apply_result(s: GameState, h: HeroState, r: RollResult, by_team: int = -1) -> void:
+func _apply_result(s: GameState, h: HeroState, r: RollResult, by_team: int = -1, knocked: bool = false) -> void:
 	var was: StageState = begin_move(s, h)
-	_place_result(s, h, r)
+	_place_result(s, h, r, knocked)
 	end_move(s, h, was, by_team)
 
 
-func _place_result(s: GameState, h: HeroState, r: RollResult) -> void:
+## `knocked`: the hero was knocked back; that is a move even when something stopped it where it stood.
+func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = false) -> void:
 	for cid: String in r.cores_picked:
 		var c: CoreState = s.core(cid)
 		if c != null and c.place == CoreState.ON_FIELD:
@@ -1023,7 +1032,8 @@ func _place_result(s: GameState, h: HeroState, r: RollResult) -> void:
 		return
 	if r.end_area == BallWorld.Area.MAP:
 		# A ball nobody threw that lies where it lay has not stopped anywhere new (a Virus Cloud leaves it alone).
-		var moved: bool = r.thrown or h.zone != HeroState.ZONE_MAP or h.hex != r.end_hex
+		# A knocked hero has moved even when a wall or a ball kept it on its hex (Marko 2026-11-30).
+		var moved: bool = knocked or r.thrown or h.zone != HeroState.ZONE_MAP or h.hex != r.end_hex
 		h.zone = HeroState.ZONE_MAP
 		h.hex = r.end_hex
 		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex)})
@@ -2384,6 +2394,9 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int) -> void:
 	var tm: TerrainMap = terrain(s)
 	var mirrors: bool = tm.has(Terrain.Type.MIRROR) and not ignores_terrain(s, h)
 	var zips: Dictionary[Vector2i, Vector2i] = zipper_links(s)
+	# Knocked while standing on a Zipper: it comes out of the other one first (when it fits there), as on the table.
+	if zips.has(pos) and s.is_free(zips[pos], h.big, h):
+		pos = zips[pos]
 	while left > 0:
 		var next: Vector2i = Hex.neighbor(pos, dir)
 		# A step onto a Zipper comes out of the other one and goes on the same way. With no room there (a hero, a

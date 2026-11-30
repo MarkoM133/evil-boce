@@ -22,22 +22,19 @@ Nijedna karta to još ne radi: nema evolucije s WT 4.
 
 ## Team Bucciarati: što je engine pretpostavio (2026-11-30)
 
-Mehanike su ugrađene po odlukama od 30. 11. Navečer isti dan Marko je odlučio: swap kad jedan padne (drugi se vraća u svoje brojke), kuglica koja izađe iz Zippera progura onu koja tamo stoji, kick usporava cijeli stol i troši se samim držanjem, dva oblaka bole 2 + 2, Infected boli i u startnoj zoni, novi Arrow Core makne stari i padne na novo polje, ogledalo zaustavlja samo kuglicu u pokretu (pomak po poljima, teleport i Rewind prolaze). Ostalo nije bilo dogovoreno, pa engine zasad radi ovako; precrtaj što ne valja.
+Mehanike su ugrađene po odlukama od 30. 11. Navečer isti dan Marko je odlučio: swap kad jedan padne (drugi se vraća u svoje brojke), kuglica koja izađe iz Zippera progura onu koja tamo stoji, kick usporava cijeli stol i troši se samim držanjem, dva oblaka bole 2 + 2, Infected boli i u startnoj zoni, novi Arrow Core makne stari i padne na novo polje, ogledalo zaustavlja samo kuglicu u pokretu (pomak po poljima, teleport i Rewind prolaze), kuglica bačena s polja Zippera uvijek izađe iz drugog, pomak po poljima ide kroz Zipper, knockback koji završi u oblaku boli i kad heroj ostane na istom polju, zamka na specijalnom Coreu okine nakon što Core napravi svoje, vjetar i brdo guraju usporenu kuglicu kao i svaku, a kick se nakon 3 sekunde pusti kamo miš pokazuje. Ostalo nije bilo dogovoreno, pa engine zasad radi ovako; precrtaj što ne valja.
 
-- **Zamka na specijalnom Coreu** (Life Giver): okine kao na običnom Coreu, nakon što Core napravi svoje.
 - **Infected i pratilac:** heroj skriven u pratiocu ne prima štetu od infekcije.
 - **Virus Cloud:**
-  - heroj kojeg knockback nije pomaknuo s polja (zid iza njega) ne prima štetu;
   - sredina oblaka ne smije na polje s Coreom.
 - **Rewind kad je na početnom polju u međuvremenu zid:** heroj ide na najbliže slobodno polje.
 - **Zipper:**
-  - kuglica koja krene s polja na kojem je Zipper ne prolazi kroz njega (samo ona koja se dokotrlja);
+  - heroj koji stoji na Zipperu i radi pomak po poljima kreće sa svog polja, ne iz drugog Zippera (kuglica bačena ili udarena s tog polja izađe iz drugog);
+  - nišan (praćka i botov pregled) crta bacanje s polja na kojem kuglica stoji, i kad je to Zipper;
   - grid knockback (bez fizike) stane prije Zippera ako na drugom kraju netko stoji;
-  - dobrovoljni pomak po poljima ne ide kroz Zipper.
-- **Pola brzine:** kuglica ide upola sporije i upola sporije koči, pa prijeđe pola puta u otprilike isto vrijeme. Vjetar i brdo guraju je kao i inače.
+- **Pola brzine:** kuglica ide upola sporije i upola sporije koči, pa prijeđe pola puta u otprilike isto vrijeme.
 - **Otkrivanje nišana:** igrač koji vidi nišani zadnji; njegov timer ne teče dok čeka protivnika.
 - **Kick:**
-  - držanje traje najviše 3 sekunde, onda se kuglica sama pusti u smjeru u kojem je miš;
   - (odlučeno 30. 11.: kick vrijedi samo za kuglicu koju je igrač bacio, ne za knockback.)
 
 Nijedna karta ovo još ne zove: fx riječi dolaze s fx-om JO1 karata.

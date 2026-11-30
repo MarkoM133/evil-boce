@@ -709,3 +709,61 @@ func test_a_roll_nobody_kicked_leaves_the_kick_for_later_in_the_turn() -> void:
 	o.add(r)
 	assert_eq(engine.apply_roll(s, o), "")
 	assert_true(engine.can_kick(s, a), "a roll again may still be kicked")
+
+
+# --- the evening's rulings (Marko 2026-11-30) ----------------------------------------------------------
+
+func test_a_knockback_that_ends_in_a_cloud_hurts_even_when_the_hero_stayed_on_its_hex() -> void:
+	var s: GameState = _state()
+	s.settings.knockback = "physics"
+	var e: HeroState = s.hero(ECHO)
+	engine.place_cloud(s, 0, e.hex + Hex.DIRECTIONS[0], ALPHA)
+	# Knocked into a wall behind it: the table reports it on the hex it stood on.
+	engine.knockback(s, e, 3, 2)
+	var o := RollOutcome.new()
+	o.thrower = e.id
+	var r := RollResult.new()
+	r.ball_id = e.id
+	r.end_area = BallWorld.Area.MAP
+	r.end_hex = e.hex
+	r.walls_hit = 1
+	o.add(r)
+	assert_eq(engine.apply_knockback(s, o), "")
+	assert_eq(e.hp, 8, "a knockback is a move")
+	# The table reports nothing at all for it (it never stirred): the same.
+	engine.knockback(s, e, 3, 2)
+	assert_eq(engine.apply_knockback(s, RollOutcome.new()), "")
+	assert_eq(e.hp, 6)
+	# A hero that was not knocked and lies where it lay still takes nothing.
+	var a: HeroState = s.hero(ALPHA)
+	engine.place_cloud(s, 1, a.hex + Hex.DIRECTIONS[0], ECHO)
+	engine.knockback(s, e, 3, 2)
+	var o2 := RollOutcome.new()
+	o2.thrower = e.id
+	var bystander := RollResult.new()
+	bystander.ball_id = a.id
+	bystander.end_area = BallWorld.Area.MAP
+	bystander.end_hex = a.hex
+	o2.add(bystander)
+	engine.apply_knockback(s, o2)
+	assert_eq(a.hp, 10)
+
+
+func test_a_move_by_hexes_goes_through_a_zipper() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var entry: Vector2i = a.hex + Hex.DIRECTIONS[0]
+	var exit: Vector2i = a.hex + Hex.DIRECTIONS[3] * 6
+	engine.place_zippers(s, 0, a.id, entry, exit)
+	var two: Array = engine.fx._move_options(s, a, 2)
+	assert_true(two.has(Hex.to_json(exit)), "one step onto the Zipper is a step out of the other one")
+	assert_false(two.has(Hex.to_json(entry)), "the Zipper's own hex is no place to stop")
+	assert_true(two.has(Hex.to_json(exit + Hex.DIRECTIONS[3])), "and the second step goes on from there")
+	assert_true(two.has(Hex.to_json(a.hex + Hex.DIRECTIONS[1])), "the hexes round it as always")
+	assert_false(engine.fx._move_options(s, a, 1).has(Hex.to_json(exit + Hex.DIRECTIONS[3])), "one step is one step")
+	# A hero standing at the other end: the Zipper is a hex like any other.
+	var b: HeroState = _put(s, BRAVO, 0, 0)
+	b.hex = exit
+	var shut: Array = engine.fx._move_options(s, a, 2)
+	assert_true(shut.has(Hex.to_json(entry)))
+	assert_false(shut.has(Hex.to_json(exit)))
