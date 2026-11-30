@@ -178,6 +178,10 @@ const BANNER_EVENTS: Array[String] = ["battle", "battle_locked", "battle_tie_bre
 const DQ1_TOASTS: Array[String] = ["burn", "saved", "card_undone", "stage_cursed", "terrain", "stage_drained", "stunned", "released",
 	"doomed", "tag_gained", "card_shown", "assist_gone"]
 
+## What the Team Bucciarati mechanics say in a toast as they happen (2026-11-30).
+const JO1_TOASTS: Array[String] = ["special_core_used", "bodies_swapped", "bodies_back", "rewound", "infected", "cured", "cloud_placed",
+	"cloud_hit", "zippers_placed", "slowed", "aims_peek", "kicked"]
+
 var engine: RulesEngine
 var state: GameState
 var db: CardDb
@@ -4463,7 +4467,7 @@ func _scan_log() -> void:
 		elif t == "stage_buff":
 			# A stage's bonus is easy to miss on the table: say it.
 			toast(_describe(e))
-		elif DQ1_TOASTS.has(t):
+		elif DQ1_TOASTS.has(t) or JO1_TOASTS.has(t):
 			# DQ1 moments that leave nothing on the table to see (2026-11-23).
 			var said: String = _describe(e)
 			if not said.is_empty():
@@ -5187,6 +5191,45 @@ func _describe(e: Dictionary) -> String:
 			return "%s is contested: no energy goes in" % _card_name(sct.card_id if sct != null else "")
 		"burn":
 			return "%s burns on Fire" % hero_l
+		# Team Bucciarati (2026-11-30).
+		"special_core_placed":
+			return "%s appears" % _special_core_name(str(e.get("kind", "")))
+		"special_core_used":
+			if str(e.get("kind", "")) == CoreState.ARROW:
+				return "%s picks up the Arrow Core: every body swap ends" % hero_l
+			return "%s picks up the Ladybug Core" % hero_l
+		"bodies_swapped":
+			return "%s and %s swap bodies" % [_hero_label(str(e.get("a", ""))), _hero_label(str(e.get("b", "")))]
+		"bodies_back":
+			return "%s and %s are back in their own bodies" % [_hero_label(str(e.get("a", ""))), _hero_label(str(e.get("b", "")))]
+		"rewound":
+			return "%s is back where the turn began" % hero_l
+		"infected":
+			return "%s is Infected" % hero_l
+		"infection":
+			return "%s is hurt by the infection" % hero_l
+		"cured":
+			return "%s is no longer Infected" % hero_l
+		"cloud_placed":
+			return "A Virus Cloud spreads"
+		"cloud_hit":
+			return "%s stops in a Virus Cloud" % hero_l
+		"cloud_gone":
+			return "A Virus Cloud is gone"
+		"zippers_placed":
+			return "A pair of Zippers opens"
+		"zippers_gone":
+			return "A pair of Zippers closes"
+		"slowed":
+			return "%s moves at half speed this turn" % hero_l
+		"aims_peek":
+			if JsonUtil.as_bool(e.get("cancelled", false)):
+				return "Both sides would see the aims: nobody does"
+			return "%s sees where the opponent aims" % player_name(JsonUtil.as_int(e.get("player", 0)))
+		"kick_ready":
+			return "%s's ball may be kicked this turn" % hero_l
+		"kicked":
+			return "%s's ball is kicked" % hero_l
 		"saved":
 			return "%s is saved: 1 HP" % hero_l
 		"card_undone":
@@ -5301,6 +5344,10 @@ func _card_b(cid: String) -> String:
 
 static func _esc(s: String) -> String:
 	return s.replace("[", "[lb]")
+
+
+func _special_core_name(kind: String) -> String:
+	return "An Arrow Core" if kind == CoreState.ARROW else "A Ladybug Core"
 
 
 func _core_b(core_id: String) -> String:
@@ -5556,6 +5603,12 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + "%s surrenders." % _who(slot)
 		"fx_skipped":
 			return dot + "%s does nothing: %s." % [_card_b(str(e.get("card", ""))), _esc(str(e.get("why", "")))]
+		# Team Bucciarati (2026-11-30): the plain sentence, with a dot.
+		"special_core_placed", "special_core_used", "bodies_swapped", "bodies_back", "rewound", "infected", "cured", "cloud_placed", \
+				"cloud_gone", "zippers_placed", "zippers_gone", "slowed", "aims_peek", "kick_ready", "kicked":
+			return dot + _esc(_describe(e)) + "."
+		"infection", "cloud_hit":
+			return ""
 		# DQ1 (2026-11-22).
 		"burn":
 			return ""

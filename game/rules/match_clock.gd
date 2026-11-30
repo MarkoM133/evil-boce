@@ -47,7 +47,8 @@ static func wait_key(engine: RulesEngine, s: GameState, slot: int) -> String:
 		GameState.PHASE_START:
 			return "start|%d" % s.turn if not s.active.has(slot) else ""
 		GameState.PHASE_ROLL:
-			if s.awaiting_roll or not s.choices.get(slot, false) or s.aims.has(slot) or s.active_hero(slot) == null:
+			# A player that sees the others' aims waits for them: its clock starts when it is its turn to aim.
+			if s.awaiting_roll or not engine.must_aim(s, slot):
 				return ""
 			return "aim|%d|%d" % [s.turn, s.log.size()]
 		GameState.PHASE_PREROLL, GameState.PHASE_POSTROLL, GameState.PHASE_BATTLE:

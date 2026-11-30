@@ -70,6 +70,8 @@ godot_console --headless --path game -s res://tools/check_scripts.gd
   `demo_choose_core`, `demo_choose_card` (a core on the field, a card from the hand),
   `demo_ability_asks` (a hero's ability asks for a card: the gold line above the question names the hero and the ability),
   `demo_grow_setup` (or `demo_grow_edge_setup`), `demo_grow`, `demo_grow_report` with `--wait=240` (a hero grows to WT 4 beside two others: they are knocked back, off the table from its edge; the report prints where everyone stands),
+  `demo_jo1_table` (the plain marks of the Team Bucciarati mechanics: a Mirror stage with its side, a Ladybug and an Arrow Core, a Virus Cloud),
+  `demo_kick_setup`, `demo_kick_hold`, `demo_kick_go`, `demo_kick_report` with `--wait=70` (a ball thrown up the table is held, turned 25 degrees and let go; the report prints what the roll's result says),
   `demo_ability_fires` (Avan answers an Avan Style card with the real cards: the tag out of his panel, the question and the log line; add `demo_pause` for the log) and `demo_ability_fires_theirs` (the same on the other side),
   `demo_banner_shot` with `--banner=` start, preroll, roll, postroll, battle_phase, battle, win, win_team,
   damage, deck, ringout, ko, combo (the combo card over the screen), equip, assist (the other side's card in, then to its place), stage, triggered, tie, tie_again, merged,

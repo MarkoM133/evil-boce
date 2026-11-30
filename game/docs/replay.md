@@ -41,6 +41,8 @@ the record, the physics never runs again), a **save** (resume from the last phas
   draws those instead of throwing.
 - Moves refused by the engine are not recorded.
 
+Since 2026-11-30 a roll result may also say `mirrors` (times a mirror side sent the ball back), `zips` (times it went through a Zipper: the two ends are neighbouring points of the path, far apart, and are played as a jump) and `kicked` / `kick_deg`. The state may hold `clouds`, `zippers`, `aim_peek`, `turn_snapshot` and `specials_made`, a core `special`, a hero `swap_with` / `body_card` / `body_wt`. Older records have none of these and read as before.
+
 ## Writing it (`MatchRecorder`)
 
 `MatchRecorder.start(engine, settings, decks, seed, players)` runs `RulesEngine.start_match`

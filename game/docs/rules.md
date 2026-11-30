@@ -323,6 +323,56 @@ not knocked (`companion_moved`, `why: "pushed"`; docs/pitanja.md).
 A record says with `evolution_weights` that its Evolutions' `wt` are weights named: older records wrote
 "wt": 2 on every Evolution, and `MatchRecord.catalog()` drops those.
 
+## What the Team Bucciarati set added to the engine (built 2026-11-30)
+
+Nine mechanics, as engine functions and table physics with tests (`test_jo1_mechanics.gd`, `test_mirror_terrain.gd`,
+`test_zipper.gd`). **No card reaches them yet:** the fx words that call them come with the cards' fx. Each says
+what it adds to the state; an older record or save simply has none of it.
+
+- **Special cores** (`CoreState.special`: `ladybug` | `arrow`; ids `special:<n>`): a core with no card, face up,
+  that takes no slot and never goes to the inventory. `pick_core` uses it and removes it (a roll over it, or
+  ACTIVATE_CORE): a Ladybug Core heals whoever picked it up 2 HP, the Arrow Core ends every body swap.
+  `place_special_core(s, kind, hex)` wants an empty hex off the stages; `place_arrow_core(s)` draws a hex at
+  least 4 from every hero (else as far from all of them as there is) and keeps one Arrow Core on the table.
+- **Swap bodies** (`HeroState.swap_with`, `body_card`, `body_wt`): `swap_bodies(s, a, b)` gives each hero the
+  HP, DMG, Power, Range, Knockback (`body_card`) and weight of the other's current card; abilities, traits,
+  equipment, evolutions and cores stay with the hero, and so do their bonuses. Damage stays with the body, and the
+  swap never takes the last HP. Not for a hero in a temporary evolution or one already swapped. `end_swap` puts
+  both back (each body with what it took meanwhile); it is called before any change of evolution on a swapped
+  hero, by the Arrow Core (`end_all_swaps`) and when one of the two is knocked out.
+- **Rewind** (`GameState.turn_snapshot`, taken as the Start phase begins): `rewind(s, h, by_team)` puts a hero back
+  on the hex it had then. A hero standing there now moves to the nearest free hex; a hero that began the turn in
+  its start zone goes back there, which is no ring-out.
+- **Infected** (status `infected`, 2 turns): 1 DMG as the End phase starts, this turn and the next (`_infection`,
+  after the Fire burn). `infect` refuses a hero that has it already, or one kept from it by a turn mod
+  `{"kind": "no_infect", "hero"}`. `heal` takes it off.
+- **Virus Cloud** (`GameState.clouds`: player, hero, hex, until): seven hexes until the end of the next turn, one
+  per player. A hero that stops in it (`arrive`, after a roll, a knockback or a move) takes 2 DMG for each cloud
+  it stands in, friendly or not; a hero already there when it is placed, or a ball nobody threw that lies where
+  it lay, takes nothing. While a hero's own cloud is on the map its card is no source of effects
+  (`ability_off`, read by `FxRuntime.sources`).
+- **Mirror** (`Terrain.Type.MIRROR`): the stage's side is the direction every stage draws at its reveal
+  (`StageState.wind_dir`). A ball may not cross between the petal hex in that direction and a hex outside the
+  stage (`TerrainPhysics.mirror_blocks`): the ball body reverses its velocity in the step that would cross, the
+  throw preview does the same, and a grid knockback stops there. A hero that ignores terrain rolls through.
+- **Zipper** (`GameState.zippers`: player, hero, a, b): `place_zippers` wants two empty hexes off the stages; one
+  pair per player; they go when their hero is knocked out. On the table a rolling ball whose centre comes onto
+  one is moved to the same spot of the other in that physics step, velocity untouched (`BallWorld.zipper_exit`);
+  not a ball that starts on one, and not while a ball is in the way at the other end. Both ends of the jump are
+  points of the roll's path, and the replay and the guest draw two points more than 2.5 hexes apart as a jump.
+- **Half speed** (turn mod `{"kind": "half_speed", "hero"}`; `pace(s, h)`): the match scene hands the pace to the
+  ball. A ball at pace 0.5 is thrown at half the speed, starts at half the speed when a hit wakes it, and slows
+  down half as fast, so it goes half as far in about the same time; a grid knockback takes half the steps.
+- **Seeing the aim** (`GameState.aim_peek`): `sees_aims(s, slot)` is true for a player that played it when no
+  player of another team did (two opposing ones cancel). Such a player's AIM is refused while a hero of another
+  team still has to aim (`aim_wait`); `must_aim` is what the scene, the HUD and the bot ask. `NetProtocol.redact`
+  leaves the other aims in that seat's state.
+- **Kick** (turn mod `{"kind": "kick", "hero"}`): the rules only say who may (`can_kick`) and that it was used:
+  `apply_roll` reads `RollResult.kicked` and takes the mod off. The kick itself is the table's: `BallBody.kick(deg)`
+  turns a rolling ball in its next physics step, once a roll, at the speed it has. The match scene holds the ball
+  while the left button is down (time scale 0.1, three seconds of real time at most) and clamps the turn to
+  `KICK_MAX_DEG`.
+
 ## Assumptions
 
 Things the GDD does not spell out; each is one line to confirm or veto.
