@@ -2866,18 +2866,7 @@ func _hit_all() -> void:
 func _physics_process(delta: float) -> void:
 	if not _runner.is_running():
 		return
-	if net_role == "host":
-		var now: int = Time.get_ticks_msec()
-		if now - _ball_sent_ms >= 50:
-			_ball_sent_ms = now
-			var positions: Dictionary = {}
-			for id: String in _bodies:
-				var p: Vector3 = _bodies[id].global_position
-				positions[id] = [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)]
-			for id: String in _comp_bodies:
-				var q: Vector3 = _comp_bodies[id].global_position
-				positions[id] = [snappedf(q.x, 0.01), snappedf(q.y, 0.01), snappedf(q.z, 0.01)]
-			net_host.send_balls(positions)
+	_send_balls()
 	if not _slowed:
 		for b: BallBody in _bodies.values():
 			if b.visible and b.motion == BallBody.Motion.OUT:
@@ -3147,7 +3136,28 @@ func _update_gauges(delta: float) -> void:
 	_gauges.surface_end()
 
 
+## Host: the ball positions go to the guests about 20 times a second of real time while a roll flies. Called from
+## the physics step and from every frame: while a kick slows the table down the physics steps come a few times a
+## second only, and the guests should still see the balls move.
+func _send_balls() -> void:
+	if net_role != "host" or not _runner.is_running():
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - _ball_sent_ms < 50:
+		return
+	_ball_sent_ms = now
+	var positions: Dictionary = {}
+	for id: String in _bodies:
+		var p: Vector3 = _bodies[id].global_position
+		positions[id] = [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)]
+	for id: String in _comp_bodies:
+		var q: Vector3 = _comp_bodies[id].global_position
+		positions[id] = [snappedf(q.x, 0.01), snappedf(q.y, 0.01), snappedf(q.z, 0.01)]
+	net_host.send_balls(positions)
+
+
 func _process(delta: float) -> void:
+	_send_balls()
 	_battle_music()
 	_watch_balls(delta)
 	_follow_ball_pass()
