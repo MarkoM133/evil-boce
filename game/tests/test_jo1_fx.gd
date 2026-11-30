@@ -26,6 +26,31 @@ const CARDS: Array = [
 	{"id": "TF-010", "name": "Strafe", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: DAMAGE ALL_ENEMY_IN_BATTLE 1"},
 	{"id": "TF-011", "name": "Carrier", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 10, "dmg": 3, "pwr": 2000, "rng": 3, "kb": 2},
 		"fx": "POSTROLL IF ACTIVATED: INFECT ALL_ENEMY_IN_RANGE"},
+	# Statuses and the battle.
+	{"id": "TF-020", "name": "Hideout", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "POSTROLL: STATUS SELF NO_BATTLE TURN; STATUS SELF NO_ENERGY TURN"},
+	{"id": "TF-021", "name": "Farewell", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 4000},
+		"fx": "BATTLE IF WIN: STATUS ENEMY NO_ROLL 2"},
+	{"id": "TF-022", "name": "Side by Side", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE: STATUS ALL_FRIENDLY_IN_BATTLE NO_KO TURN"},
+	{"id": "TF-023", "name": "Soft", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: STATUS SELF SOFT_BODY TURN"},
+	{"id": "TF-024", "name": "Volley", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 9000},
+		"fx": "BATTLE IF WIN: HIT_ALL NOT_DMG 4"},
+	{"id": "TF-025", "name": "Steer", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 4000},
+		"fx": "BATTLE IF WIN: AIM_KNOCKBACK"},
+	{"id": "TF-026", "name": "Mirror Pain", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF LOSE: DAMAGE ALL_ENEMY_IN_BATTLE TAKEN"},
+	{"id": "TF-027", "name": "Alpha, Replay", "type": "Evolution", "color": "Red", "cost": 1, "evo": 1, "hero": "Alpha", "tempTurns": 1,
+		"stats": {"hp": 12, "dmg": 2, "pwr": 3000, "rng": 3, "kb": 3}, "fx": "PLAY RANGE: COPY_STATS OTHER TURN"},
+	{"id": "TF-028", "name": "Mimic", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: COPY_LAST"},
+	{"id": "TF-029", "name": "Daylight", "type": "Action", "color": "None", "bonusColors": ["Blue"], "cost": 1, "traits": ["General"],
+		"fx": "POSTROLL RANGE: CLEANSE SELF_OR_FRIENDLY; HEAL LAST 2 BONUS"},
+	{"id": "TF-030", "name": "Double Down", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 4000},
+		"fx": "BATTLE IF WIN: STATUS SELF DOUBLE_KB TURN"},
+	{"id": "TF-031", "name": "Their Trick", "type": "Action", "color": "Red", "cost": 1, "traits": ["Echo"], "bonus": {"pwr": 1000},
+		"fx": "BATTLE: BUFF SELF PWR 3000; DRAW ME 1"},
+	{"id": "TF-032", "name": "Feedback", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE: STATUS ALL_FRIENDLY_IN_BATTLE NO_INFECT TURN"},
 ]
 
 
@@ -281,3 +306,243 @@ func test_ladybug_goes_on_an_empty_hex_in_range_face_up() -> void:
 	assert_not_null(c)
 	assert_eq(c.special, CoreState.LADYBUG)
 	assert_true(c.face_up)
+
+
+# --- statuses and the battle --------------------------------------------------------------------------
+
+## Fights the battle on the table to its end: everyone passes, a hit goes on its first target with no cards given
+## up, and a choice gets `pick` (an index for options) or its first option.
+func _fight(s: GameState, pick: Variant = null) -> void:
+	s.settings.knockback = "grid"
+	for _i: int in 6:
+		if s.phase != GameState.PHASE_BATTLE or s.round_over:
+			break
+		engine.apply(s, Move.make(Move.PASS, s.to_act))
+	for _i: int in 40:
+		if s.pending.is_empty() or s.phase != GameState.PHASE_BATTLE:
+			break
+		var d: Dictionary = s.pending[0]
+		var who: int = JsonUtil.as_int(d.get("player", 0))
+		if str(d.get("type", "")) == RulesEngine.DECISION_DAMAGE:
+			assert_eq(engine.apply(s, Move.make(Move.DAMAGE_TO, who, {"target": str(JsonUtil.as_array(d.get("targets", []))[0]), "cards": []})), "")
+		else:
+			var value: Variant = pick if pick != null else (0 if str(d.get("kind", "")) == "option" else JsonUtil.as_array(d.get("options", []))[0])
+			assert_eq(engine.apply(s, Move.make(Move.CHOOSE, who, {"value": value})), "")
+
+
+func test_a_hero_that_cannot_be_in_a_battle_starts_none_and_joins_none() -> void:
+	var s: GameState = _state()
+	_near(s, ECHO, ALPHA, 0)
+	assert_eq(_play(s, 0, "TF-020"), "")
+	engine._find_battles(s)
+	assert_eq(s.battles.size(), 0, "the only pair in range has a hero that is out of it")
+	# A third hero in range of Echo still fights it; Alpha is left out of that battle.
+	_near(s, BRAVO, ALPHA, 1)
+	engine._find_battles(s)
+	assert_eq(s.battles.size(), 1)
+	assert_eq(JsonUtil.as_strings(s.battles[0].get("heroes", [])).has(ALPHA), false)
+
+
+func test_a_hero_that_cannot_put_energy_into_a_stage_opens_none_for_its_player() -> void:
+	var s: GameState = _state()
+	var st := StageState.new()
+	st.id = "stage:test"
+	st.card_id = "TS-001"
+	st.owner = 0
+	st.placed = true
+	st.revealed = true
+	st.center = s.hero(ALPHA).hex
+	s.stages.append(st)
+	assert_eq(engine.energy_stages(s, 0).size(), 1)
+	assert_eq(_play(s, 0, "TF-020"), "")
+	assert_eq(engine.energy_stages(s, 0).size(), 0)
+	# Another hero of the player on the same stage still opens it.
+	_near(s, BRAVO, ALPHA, 0)
+	assert_eq(engine.energy_stages(s, 0).size(), 1)
+
+
+func test_cant_roll_next_turn_holds_through_the_next_turn_and_lets_the_hero_stay() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TF-021", ALPHA), "")
+	_fight(s)
+	var e: HeroState = s.hero(ECHO)
+	assert_true(e.statuses.has("no_roll"), "set as the battle was won")
+	# The next turn: it may be activated to Stay, not to Roll.
+	assert_eq(s.phase, GameState.PHASE_START)
+	if not e.is_on_map():
+		assert_ne(engine.activation_error(s, e), "", "from the start zone it would have to Roll")
+	else:
+		assert_ne(engine.apply(s, Move.make(Move.SELECT, 1, {"hero": ECHO, "roll": true})), "")
+		assert_eq(engine.apply(s, Move.make(Move.SELECT, 1, {"hero": ECHO, "roll": false})), "")
+	engine._end_phase(s)
+	assert_false(e.statuses.has("no_roll"), "and the turn after that it is free")
+
+
+func test_a_hero_in_its_start_zone_that_cannot_roll_cannot_be_activated() -> void:
+	var s: GameState = _state()
+	var f: HeroState = s.hero(FOXTROT)
+	f.statuses["no_roll"] = 1
+	assert_eq(f.zone, HeroState.ZONE_STRIP)
+	assert_ne(engine.activation_error(s, f), "")
+	assert_false(engine.selectable_heroes(s, 1).has(f))
+
+
+func test_a_hero_that_cannot_be_kod_this_turn_stays_at_1_hp() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TF-022", ALPHA), "")
+	engine.hero_damage(s, s.hero(ALPHA), 99, true)
+	engine.hero_damage(s, s.hero(BRAVO), 99, true)
+	assert_eq(s.hero(ALPHA).hp, 1)
+	assert_eq(s.hero(BRAVO).hp, 1)
+	assert_false(s.hero(ALPHA).is_ko())
+	engine.hero_damage(s, s.hero(ECHO), 99, true)
+	assert_true(s.hero(ECHO).is_ko(), "only the card's side")
+
+
+func test_soft_body_takes_no_damage_in_the_battle_and_twice_the_knockback() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	var a: HeroState = s.hero(ALPHA)
+	var at: Vector2i = a.hex
+	s.hero(ECHO).phase_bonus["pwr"] = 5000
+	assert_eq(_play(s, 0, "TF-023", ALPHA), "")
+	engine.hero_damage(s, a, 2, false, ECHO, "TF-010")
+	assert_eq(a.hp, 10, "a card's damage in the battle does nothing either")
+	_fight(s)
+	assert_eq(a.hp, 10, "the lost battle's hit does nothing")
+	assert_eq(Hex.distance(a.hex, at), 4, "Echo's Knockback of 2, doubled")
+	assert_false(a.statuses.has("soft_body"), "it ends with the battle")
+
+
+func test_hit_all_lands_one_hit_on_every_loser_the_winner_reaches() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	assert_eq(_play(s, 0, "TF-024", ALPHA), "")
+	_fight(s)
+	assert_eq(s.hero(ECHO).hp, 7, "Alpha's 3 DMG")
+	assert_eq(s.hero(FOXTROT).hp, 7, "and on the other loser too")
+	# Without the card the loser's player puts the one hit on one hero.
+	var t: GameState = _state()
+	_battle(t, PackedStringArray([FOXTROT]))
+	t.hero(ALPHA).phase_bonus["pwr"] = 9000
+	_fight(t)
+	assert_eq(t.hero(ECHO).hp + t.hero(FOXTROT).hp, 17)
+
+
+func test_hit_all_does_nothing_while_the_hero_has_exactly_the_dmg_it_names() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	s.hero(ALPHA).turn_bonus["dmg"] = 1  # 4 DMG
+	assert_eq(_play(s, 0, "TF-024", ALPHA), "")
+	_fight(s)
+	assert_eq(s.hero(ECHO).hp + s.hero(FOXTROT).hp, 16, "one hit of 4, as without the card")
+
+
+func test_the_winner_says_which_way_the_loser_is_knocked_back() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	var e: HeroState = s.hero(ECHO)
+	var at: Vector2i = e.hex
+	assert_eq(_play(s, 0, "TF-025", ALPHA), "")
+	# Option 3 is "Down-left": direction 2. The usual way would be direction 0, away from Alpha.
+	_fight(s, 3)
+	assert_eq(e.hex, at + Hex.DIRECTIONS[2] * 2, "Alpha's Knockback of 2, the way its player said")
+	# The first option keeps the usual way.
+	var t: GameState = _state()
+	_battle(t)
+	var e2: HeroState = t.hero(ECHO)
+	var at2: Vector2i = e2.hex
+	assert_eq(_play(t, 0, "TF-025", ALPHA), "")
+	_fight(t, 0)
+	assert_eq(e2.hex, at2 + Hex.DIRECTIONS[0] * 2)
+
+
+func test_a_lost_battle_gives_the_winners_the_damage_the_hero_took() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	assert_eq(_play(s, 0, "TF-026", ALPHA), "")
+	_fight(s)
+	# Echo and Foxtrot (3 DMG each) both hit Alpha: it took 6.
+	assert_eq(s.hero(ALPHA).hp, 4)
+	assert_eq(s.hero(ECHO).hp, 4)
+	assert_eq(s.hero(FOXTROT).hp, 4)
+
+
+func test_copy_stats_gives_the_hero_another_heros_numbers_for_the_turn() -> void:
+	var s: GameState = _state()
+	_near(s, BRAVO, ALPHA, 0, 2)
+	assert_eq(_play(s, 0, "TF-027", ALPHA), "")
+	var a: HeroState = s.hero(ALPHA)
+	assert_eq(engine.stat(s, a, "dmg"), 4, "Bravo's")
+	assert_eq(engine.stat(s, a, "pwr"), 3000)
+	assert_eq(engine.stat(s, a, "rng"), 2)
+	assert_eq(engine.stat(s, a, "kb"), 3)
+	assert_eq(engine.max_hp(s, a), 12, "HP stays the form's own")
+	assert_eq(engine.weight(a), 2, "and so does the weight")
+
+
+func test_copy_last_runs_what_the_opponents_last_battle_card_does_and_nothing_else() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_ne(_play(s, 0, "TF-028", ALPHA), "", "nothing to copy yet")
+	assert_eq(_play(s, 1, "TF-031", ECHO), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 6000, "its box and its effect")
+	var hand: int = s.player(0).hand.size()
+	var energy: int = s.player(0).energy
+	assert_eq(_play(s, 0, "TF-028", ALPHA), "", "a card with Echo as its first tag, copied for Alpha")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 5000, "+3000 from the effect, not the +1000 of the box")
+	assert_eq(s.player(0).hand.size(), hand + 1, "the draw it does")
+	assert_eq(s.player(0).energy, energy - 1, "only the copying card is paid for")
+
+
+func test_cleanse_takes_off_what_an_opponent_put_on_and_the_bonus_colour_heals_the_same_hero() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 0, 2)
+	b.hp = 6
+	engine.infect(s, b, 1)
+	engine.slow_hero(s, b, 1)
+	b.statuses["no_energy"] = 1
+	b.status_from["no_energy"] = 0  # its own side's card: the price of that card, not a bad effect
+	assert_eq(_play(s, 0, "TF-029"), "")
+	var options: Array = JsonUtil.as_array(_ask(s).get("options", []))
+	assert_true(options.has(ALPHA), "your Hero")
+	assert_true(options.has(BRAVO), "or a friendly Hero in Range")
+	assert_eq(_choose(s, 0, BRAVO), "")
+	assert_false(b.statuses.has(RulesEngine.INFECTED))
+	assert_eq(engine.pace(s, b), 1.0)
+	assert_true(b.statuses.has("no_energy"), "what its own side put on stays")
+	assert_eq(b.hp, 6, "Alpha is Red: no Blue bonus")
+	# Played for the Blue hero: the hero it cleansed also heals 2.
+	var t: GameState = _state()
+	t.active[0] = BRAVO
+	var b2: HeroState = _near(t, BRAVO, ALPHA, 0, 2)
+	var a2: HeroState = t.hero(ALPHA)
+	a2.hp = 5
+	engine.infect(t, a2, 1)
+	assert_eq(_play(t, 0, "TF-029", BRAVO), "")
+	assert_eq(_choose(t, 0, ALPHA), "")
+	assert_false(a2.statuses.has(RulesEngine.INFECTED))
+	assert_eq(a2.hp, 7)
+	assert_eq(b2.hp, 12)
+
+
+func test_a_winner_with_double_kb_knocks_twice_as_far() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	var e: HeroState = s.hero(ECHO)
+	var at: Vector2i = e.hex
+	assert_eq(_play(s, 0, "TF-030", ALPHA), "")
+	_fight(s)
+	assert_eq(e.hp, 7, "it deals its DMG")
+	assert_eq(Hex.distance(e.hex, at), 4, "and twice its Knockback of 2")
+
+
+func test_heroes_kept_from_infection_do_not_become_infected() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TF-032", ALPHA), "")
+	assert_false(engine.infect(s, s.hero(BRAVO), 1))
+	assert_true(engine.infect(s, s.hero(ECHO), 0))

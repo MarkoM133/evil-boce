@@ -23,11 +23,16 @@ const WHENS: Array[String] = ["PLAY", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
-	"WIN_ALLY", "LOSE_BELOW", "TAG"]
+	"WIN_ALLY", "LOSE_BELOW", "TAG",
+	# Team Bucciarati (2026-11-30): LOSE waits for the battle like WIN ("If you lose this Battle, …").
+	"LOSE"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
-const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW"]
+const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW", "LOSE"]
+## Verbs of a BATTLE IF WIN line that arm as the card is played and count only on a win: they change how the win
+## itself is dealt (the hit, where the loser flies), which is over by the time the other IF WIN lines run.
+const ARMED_VERBS: Array[String] = ["FULL_HIT", "HIT_ALL", "AIM_KNOCKBACK"]
 const COLORS: Array[String] = ["CYAN", "YELLOW", "PURPLE", "RED", "BLUE", "GREEN"]
 ## Verb -> [takes a target, number of extra args at least].
 const VERBS: Dictionary[String, Array] = {
@@ -115,6 +120,12 @@ const VERBS: Dictionary[String, Array] = {
 	"BODY": [false, 0],         # BODY  (one hero of a SWAP_BODIES; written by the runtime)
 	"ARROW_CORE": [false, 0],   # ARROW_CORE  (a face-up Arrow Core on a random empty hex far from every hero)
 	"LADYBUG": [false, 0],      # LADYBUG  (a face-up Ladybug Core on an empty hex the player picks; in SELF's range with RANGE)
+	"HIT_ALL": [false, 0],      # HIT_ALL [NOT_DMG <n>]  (with BATTLE IF WIN: SELF's hit lands on every loser it reaches; not while it has exactly n DMG)
+	"AIM_KNOCKBACK": [false, 0],# AIM_KNOCKBACK  (with BATTLE IF WIN: the card's player says which way each loser flies)
+	"KB_DIR": [false, 1],       # KB_DIR <hero id>  (one loser of an AIM_KNOCKBACK; written by the rules)
+	"COPY_STATS": [true, 0],    # COPY_STATS <target> [TURN]  (SELF has that hero's DMG, Power, Range and Knockback this turn)
+	"COPY_LAST": [false, 0],    # COPY_LAST  (the effects of the last Battle Phase card an opponent played in this battle run for SELF)
+	"CLEANSE": [true, 0],       # CLEANSE <target>  (bad effects an opponent put on those heroes go: Infected, can't Roll, …)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]
@@ -122,9 +133,12 @@ const HERO_TARGETS: Array[String] = ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "A
 	"ALL_OTHER_IN_RANGE", "ALL_FRIENDLY_IN_RANGE", "ALL_ENEMY_IN_RANGE", "ALL_FRIENDLY_IN_BATTLE", "ALL_HEROES", "EACH_HERO", "MOST_HP", "MOST_PWR", "MOST_ENERGY", "MOST_ASSISTS",
 	# Team Bucciarati (2026-11-30): OTHER = one other hero the player picks, friend or foe ("another Hero in Range");
 	# the heroes of SELF's battle: the other side's, or everyone but SELF.
-	"OTHER", "ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE"]
+	"OTHER", "ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE",
+	# SELF_OR_FRIENDLY = one hero of the player's, SELF or another ("your Hero or a friendly Hero in Range");
+	# LAST = the hero the action before picked ("They also heal 2 HP").
+	"SELF_OR_FRIENDLY", "LAST"]
 ## Targets that are one hero the player picks (asked for when several fit).
-const PICKED_TARGETS: Array[String] = ["ENEMY", "FRIENDLY", "OTHER"]
+const PICKED_TARGETS: Array[String] = ["ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY"]
 const PLAYER_TARGETS: Array[String] = ["ME", "OPP"]
 const STATS: Array[String] = ["PWR", "DMG", "KB", "RNG", "HP"]
 const COUNTERS: Array[String] = ["TRAIT_EQUIPPED", "CORES", "MISSING_HP", "ENERGY", "LOW_HP_FRIENDLY", "LOW_HP_OTHER_FRIENDLY", "COUNT",
@@ -239,7 +253,7 @@ func arms_on_play() -> bool:
 	if cond != "WIN" or actions.is_empty():
 		return false
 	for a: Dictionary in actions:
-		if str(a["verb"]) != "FULL_HIT":
+		if not ARMED_VERBS.has(str(a["verb"])):
 			return false
 	return true
 

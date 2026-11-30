@@ -552,6 +552,9 @@ func _select(engine: RulesEngine, s: GameState, slot: int) -> Move:
 
 ## Stay to claim an open stage it stands on alone; otherwise roll.
 func _wants_roll(engine: RulesEngine, s: GameState, h: HeroState) -> bool:
+	# "Can't Roll next turn": it stays.
+	if h.has_status("no_roll"):
+		return false
 	if h.zone != HeroState.ZONE_MAP:
 		return true
 	var st: StageState = s.stage_at(h.hex)

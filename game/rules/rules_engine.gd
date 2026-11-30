@@ -471,6 +471,8 @@ func _apply_start(s: GameState, m: Move) -> String:
 			return why
 		if not roll and h.zone == HeroState.ZONE_STRIP:
 			return "a hero in the start zone must roll"
+		if roll and h.has_status("no_roll"):
+			return "this hero cannot Roll this turn: it may Stay"
 		# A hero hidden in a companion comes out as it is activated (GDD 10, 2026-11-21): onto a free hex next to
 		# it (`hex` picks which; the first free one otherwise), and from there it rolls or stays like any hero.
 		if h.is_hidden():
@@ -498,6 +500,9 @@ func activation_error(s: GameState, h: HeroState) -> String:
 		return "hero is stunned"
 	if h.tie_turns > 0:
 		return "hero is locked in a battle"
+	# "Can't Roll next turn": it may be activated to Stay, and a hero in its start zone has to Roll.
+	if h.has_status("no_roll") and h.zone == HeroState.ZONE_STRIP:
+		return "hero cannot Roll this turn, and from the start zone it has to"
 	return ""
 
 
@@ -610,7 +615,14 @@ func _apply_decision(s: GameState, m: Move) -> String:
 			s.pending.pop_front()
 			var by: String = str(d.get("by", winner))
 			hand_damage(s, p, cards, by)
-			hero_damage(s, s.hero(target), amount - cards.size(), false, by)
+			var hit: HeroState = s.hero(target)
+			var hp_before: int = hit.hp if hit != null else 0
+			hero_damage(s, hit, amount - cards.size(), false, by)
+			# What each hero took in its battle ("takes the same DMG your Hero takes").
+			if hit != null and not winner.is_empty() and s.battle_index >= 0 and s.battle_index < s.battles.size():
+				var took: Dictionary = JsonUtil.as_dict(s.battles[s.battle_index].get("took", {}))
+				took[hit.id] = JsonUtil.as_int(took.get(hit.id, 0)) + maxi(hp_before - maxi(hit.hp, 0), 0)
+				s.battles[s.battle_index]["took"] = took
 			_drop_dead_targets(s)
 		DECISION_RETURN_CORE:
 			if m.type != Move.RETURN_CORE:
@@ -1142,13 +1154,14 @@ const INFECTED_DAMAGE: int = 1
 
 ## The hero becomes Infected. False when it cannot: KO, Infected already (never twice at the same time), or kept
 ## from it this turn ("don't become Infected this turn": a turn mod {"kind": "no_infect", "hero"}).
-func infect(s: GameState, h: HeroState) -> bool:
-	if h == null or h.is_ko() or h.statuses.has(INFECTED):
+func infect(s: GameState, h: HeroState, by: int = -1) -> bool:
+	if h == null or h.is_ko() or h.statuses.has(INFECTED) or h.statuses.has("no_infect"):
 		return false
 	for m: Dictionary in s.turn_mods:
 		if str(m.get("kind", "")) == "no_infect" and str(m.get("hero", "")) == h.id:
 			return false
 	h.statuses[INFECTED] = INFECTED_TURNS
+	h.status_from[INFECTED] = by
 	s.event("infected", {"hero": h.id})
 	return true
 
@@ -1160,6 +1173,44 @@ func _infection(s: GameState) -> void:
 			continue
 		s.event("infection", {"hero": h.id})
 		hero_damage(s, h, INFECTED_DAMAGE, false, INFECTED)
+
+
+# --- bad effects (GDD 10, JO1, 2026-11-30) -----------------------------------------------
+
+## Statuses that are bad effects when an opponent put them on: they hurt or limit a hero over time.
+const BAD_STATUSES: Array[String] = ["infected", "no_roll", "no_claim", "no_energy", "no_battle", "stun", "doomed"]
+
+
+## Takes every bad effect an opponent's card or ability put on `h` off: the statuses above and half speed. What its
+## own side put on stays (Zipper Hideout's "can't put Energy into a Stage" is the card's price), and so do things on
+## the map (walls, Zippers, Virus Clouds). Returns what went.
+func cleanse(s: GameState, h: HeroState) -> PackedStringArray:
+	var gone := PackedStringArray()
+	if h == null or h.is_ko():
+		return gone
+	var mine: int = s.team_of(h.owner)
+	for name: String in BAD_STATUSES:
+		if not h.statuses.has(name):
+			continue
+		var by: int = h.status_from.get(name, -1)
+		if by >= 0 and s.team_of(by) == mine:
+			continue
+		h.statuses.erase(name)
+		h.status_from.erase(name)
+		if name == "stun":
+			h.stun_by = ""
+		gone.append(name)
+	for i: int in range(s.turn_mods.size() - 1, -1, -1):
+		var m: Dictionary = s.turn_mods[i]
+		if str(m.get("kind", "")) != "half_speed" or str(m.get("hero", "")) != h.id:
+			continue
+		var slowed_by: int = JsonUtil.as_int(m.get("by", -1), -1)
+		if slowed_by >= 0 and s.team_of(slowed_by) == mine:
+			continue
+		s.turn_mods.remove_at(i)
+		gone.append("half_speed")
+	s.event("cleansed", {"hero": h.id, "gone": Array(gone)})
+	return gone
 
 
 # --- Virus Cloud (GDD 10, JO1, 2026-11-30) -----------------------------------------------
@@ -1320,10 +1371,10 @@ const HALF_PACE: float = 0.5
 
 ## This turn hero `h`'s ball moves at half speed: every move of it, a roll and a knockback alike, goes half as far
 ## (Marko 2026-11-30). A turn mod {"kind": "half_speed", "hero"}; once is enough.
-func slow_hero(s: GameState, h: HeroState) -> void:
+func slow_hero(s: GameState, h: HeroState, by: int = -1) -> void:
 	if h == null or h.is_ko() or pace(s, h) < 1.0:
 		return
-	s.turn_mods.append({"kind": "half_speed", "hero": h.id})
+	s.turn_mods.append({"kind": "half_speed", "hero": h.id, "by": by})
 	s.event("slowed", {"hero": h.id})
 
 
@@ -1888,13 +1939,14 @@ func _find_battles(s: GameState) -> void:
 			if h.is_on_map():
 				seeds.append(h)
 	for seed: HeroState in seeds:
-		if taken.has(seed.id):
+		# "Your Hero can't be in a Battle this turn": it starts none and joins none.
+		if taken.has(seed.id) or seed.has_status("no_battle"):
 			continue
 		var members: Array[HeroState] = [seed]
 		if seed.tie_turns > 0:
 			for lid: String in seed.locked_with:
 				var l: HeroState = s.hero(lid)
-				if l != null and l.is_on_map() and not taken.has(l.id):
+				if l != null and l.is_on_map() and not taken.has(l.id) and not l.has_status("no_battle"):
 					members.append(l)
 		# The starters: the seed (or the locked group) and the enemies in range with it. Then
 		# whoever is in range with a starter of the other team joins, allies of the seed too
@@ -1930,7 +1982,7 @@ func _joiners(s: GameState, against: Array[HeroState], taken: PackedStringArray,
 		members: Array[HeroState]) -> Array[HeroState]:
 	var out: Array[HeroState] = []
 	for other: HeroState in s.heroes:
-		if not other.is_on_map() or taken.has(other.id) or members.has(other) or out.has(other):
+		if not other.is_on_map() or taken.has(other.id) or members.has(other) or out.has(other) or other.has_status("no_battle"):
 			continue
 		for m: HeroState in against:
 			if not s.same_team(m, other) and (in_range(s, m, other) or in_range(s, other, m)):
@@ -2065,16 +2117,22 @@ func _resolve_battle(s: GameState, index: int) -> void:
 		# "After winning, may deal no DMG": the owner decides before the loser does.
 		if fx.hold_hit_effect(s, w) != null:
 			fx.offer_hold_hit(s, w)
-		var loser_owner: int = s.hero(str(targets[0])).owner
 		var amount: int = stat(s, w, "dmg")
 		# An Assist that may go to the graveyard in place of a small hit is offered first.
 		fx.offer_shields(s, targets, amount)
 		# FULL_HIT (Divine Departure, 2026-11-05): the whole hit lands on the hero, none on cards from the hand.
 		var min_hero: int = amount if fx.full_hit(s, w) else hero_share(amount)
-		s.pending.append({
-			"type": DECISION_DAMAGE, "player": loser_owner, "winner": w.id,
-			"amount": amount, "targets": targets, "min_hero": min_hero,
-		})
+		# HIT_ALL (YEE-HAW!, 2026-11-30): the hit lands on every loser it reaches, one hit each, instead of on one
+		# the loser picks.
+		var hits: Array = [targets]
+		if fx.hits_all(s, w):
+			hits = targets.map(func(id: Variant) -> Variant: return [id])
+		for one: Variant in hits:
+			var hit_targets: Array = one
+			s.pending.append({
+				"type": DECISION_DAMAGE, "player": s.hero(str(hit_targets[0])).owner, "winner": w.id,
+				"amount": amount, "targets": hit_targets, "min_hero": min_hero,
+			})
 
 
 ## After every damage decision: knockback, then the next battle.
@@ -2082,8 +2140,8 @@ func _finish_battle(s: GameState, index: int) -> void:
 	var b: Dictionary = s.battles[index]
 	if JsonUtil.as_bool(b.get("resolved", false)):
 		return
-	b["resolved"] = true
 	if JsonUtil.as_bool(b.get("tie", false)):
+		b["resolved"] = true
 		_ring_out_fled(s, _battle_heroes(s, b))
 		_check_win(s)
 		return
@@ -2096,26 +2154,49 @@ func _finish_battle(s: GameState, index: int) -> void:
 			winners.append(h)
 		else:
 			losers.append(h)
-	fx.on_battle_done(s, winners, members)
+	# Once per battle: what waited for its end runs, and a winner that says which way the losers fly
+	# (AIM_KNOCKBACK) is asked, one loser at a time; the knockbacks wait for those answers.
+	if not JsonUtil.as_bool(b.get("after", false)):
+		b["after"] = true
+		fx.on_battle_done(s, winners, members)
+		var aimer: Dictionary = fx.knockback_aimer(s, winners)
+		if not aimer.is_empty():
+			for l: HeroState in losers:
+				if l.is_on_map() and _hit_from(s, winners, l) != null:
+					fx.ask_knockback_dir(s, aimer, l, index)
+			for d: Dictionary in s.pending:
+				if str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KB_DIR"):
+					return
+	b["resolved"] = true
 	# "After the Battle, they are ringed out": a full ring-out, before any knockback.
 	_ring_out_fled(s, members)
 	var kb: int = 0
 	for w: HeroState in winners:
-		kb = maxi(kb, stat(s, w, "kb") * (2 if w.has_status("hold_hit") else 1))
+		kb = maxi(kb, stat(s, w, "kb") * (2 if w.has_status("hold_hit") or w.has_status("double_kb") else 1))
+	var dirs: Dictionary = JsonUtil.as_dict(b.get("kb_dirs", {}))
 	for l: HeroState in losers:
 		if not l.is_on_map():
 			continue
-		var from: HeroState = null
-		for w: HeroState in winners:
-			if in_range(s, w, l) and (from == null or Hex.distance(w.hex, l.hex) < Hex.distance(from.hex, l.hex)):
-				from = w
+		var from: HeroState = _hit_from(s, winners, l)
 		if from == null:
 			continue
-		knockback(s, l, Hex.direction_towards(from.hex, l.hex), kb, best)
+		var way: int = JsonUtil.as_int(dirs[l.id]) if dirs.has(l.id) else Hex.direction_towards(from.hex, l.hex)
+		# "The knockback they take this Battle is doubled" (Soft Body).
+		knockback(s, l, way, kb * (2 if l.has_status("soft_body") else 1), best)
 	for h: HeroState in members:
 		h.tie_turns = 0
 		h.locked_with = PackedStringArray()
+		h.statuses.erase("soft_body")
 	_check_win(s)
+
+
+## The winner a loser is knocked back from: the nearest one that reaches it, or null.
+func _hit_from(s: GameState, winners: Array[HeroState], l: HeroState) -> HeroState:
+	var from: HeroState = null
+	for w: HeroState in winners:
+		if in_range(s, w, l) and (from == null or Hex.distance(w.hex, l.hex) < Hex.distance(from.hex, l.hex)):
+			from = w
+	return from
 
 
 func _ring_out_fled(s: GameState, members: Array[HeroState]) -> void:
@@ -2179,6 +2260,10 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if h.has_status("stone"):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "stone"})
 		return
+	# "Your Hero takes no DMG in this Battle" (Soft Body): while the battles are fought.
+	if h.has_status("soft_body") and s.phase == GameState.PHASE_BATTLE:
+		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "soft_body"})
+		return
 	# A hit of that size was bought off this turn (an Assist put into the graveyard instead).
 	for i: int in s.turn_mods.size():
 		var pm: Dictionary = s.turn_mods[i]
@@ -2202,6 +2287,11 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	h.hp -= amount
 	info["hp"] = h.hp
 	s.event("damage", info)
+	if h.hp <= 0 and h.has_status("no_ko"):
+		# "Your Heroes in this Battle can't be KO'd this turn; they stay at 1 HP instead."
+		h.hp = 1
+		s.event("saved", {"hero": h.id, "by": "no_ko"})
+		return
 	if h.hp <= 0 and fx.save_from_ko(s, h):
 		# "The first time one of your Heroes would be KO'd, they stay at 1 HP instead."
 		h.hp = 1
@@ -2593,7 +2683,8 @@ func energy_stages(s: GameState, slot: int) -> Array[StageState]:
 		if not st.placed or st.is_claimed() or contested(s, st):
 			continue
 		for h: HeroState in s.heroes_on_stage(st):
-			if h.owner == slot:
+			# "They can't put Energy into a Stage this turn": that hero opens no stage for its player.
+			if h.owner == slot and not h.has_status("no_energy"):
 				out.append(st)
 				break
 	return out

@@ -631,6 +631,8 @@ func on_battle_done(s: GameState, winners: Array[HeroState], members: Array[Hero
 			"LOSE_BELOW":
 				# "If you lose this Battle and your Hero falls below N HP": its HP once the hits have landed.
 				holds = not won and h.hp < e.cond_arg.to_int()
+			"LOSE":
+				holds = not won
 		if holds:
 			# It waited for the battle, so by now nothing on the table says where it comes from: name the card.
 			var ctx: Dictionary = JsonUtil.as_dict(d.get("ctx", {}))
@@ -1199,11 +1201,13 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 	var args: PackedStringArray = a["args"]
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
 	var player: int = JsonUtil.as_int(ctx.get("player", 0))
+	if args.has("BONUS") and not _play_bonus(s, ctx):
+		return {}
 	_narrow(ctx, args)
 	# A group narrowed to nobody ("Your {Dark Army} Heroes in this Battle …" with none there): not played, as the
 	# effect's first step.
 	if (args.has("WITH") or verb == "PAY_HP") and e.actions.find(a) == 0 and FxEffect.HERO_TARGETS.has(target) \
-			and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER"].has(target) and _targets(s, ctx, e, target, null, verb).is_empty():
+			and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY", "LAST"].has(target) and _targets(s, ctx, e, target, null, verb).is_empty():
 		return {"error": "no hero it could work on"}
 	# "Opponent's Heroes in Range" with nobody there: the card is not played (Marko 2026-11-07,
 	# Conqueror's Haki), as with an effect on the opponent that needs an enemy in range. Only as the
@@ -1212,7 +1216,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		return {"error": "no enemy hero in range"}
 	# PICK on a hero group (2026-11-05): one of the group, picked by the owner of its heroes (the card's player
 	# when the group spans players). "the player with more Energy chooses one of their Heroes in this Battle".
-	if args.has("PICK") and verb != "DUEL_TOP" and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER"].has(target):
+	if args.has("PICK") and verb != "DUEL_TOP" and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY", "LAST"].has(target):
 		var group: Array[HeroState] = _targets(s, ctx, e, target, null, verb)
 		if group.size() <= 1:
 			return {}
@@ -1234,6 +1238,16 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		return {"player": who, "kind": "hero", "options": ids, "prompt": prompt}
 	match verb:
 		# Team Bucciarati (2026-11-30).
+		"KB_DIR":
+			var flying: HeroState = s.hero(args[0])
+			if flying == null or not flying.is_on_map():
+				return {}
+			return {"player": player, "kind": "option", "hero": flying.id,
+				"options": ["Away from the winner", "Right", "Down-right", "Down-left", "Left", "Up-left", "Up-right"],
+				"prompt": "Which way is %s knocked back?" % engine.hero_name(flying)}
+		"COPY_LAST":
+			if _last_opp_card(s, ctx, PackedStringArray()).is_empty():
+				return {"error": "no card of the opponent to copy"}
 		"ZIPPERS":
 			if me == null or not me.is_on_map():
 				return {"error": "needs a hero on the map"}
@@ -1337,7 +1351,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if not can_pay:
 				return {"error": "no hero can pay %s HP" % args[0]}
 		"DAMAGE", "HEAL", "KNOCKBACK", "STATUS", "REMOVE_EVO", "BUFF", "DAMAGE_MOD", "KO", "GAIN_TAG", "RETURN_LATER", \
-				"INFECT", "SLOW", "KICK", "REWIND":
+				"INFECT", "SLOW", "KICK", "REWIND", "CLEANSE", "COPY_STATS":
 			if FxEffect.PICKED_TARGETS.has(target):
 				var options: Array = _hero_options(s, ctx, e, target, verb)
 				if options.is_empty():
@@ -1494,9 +1508,57 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 	var args: PackedStringArray = a["args"]
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
 	var player: int = JsonUtil.as_int(ctx.get("player", 0))
+	# BONUS as an action's last word: it counts only for a hero of the card's bonus colour.
+	if args.has("BONUS") and not _play_bonus(s, ctx):
+		return ""
 	_narrow(ctx, args)
+	# The hero a one-hero target picked is what LAST means for the actions after it.
+	if FxEffect.PICKED_TARGETS.has(target):
+		var picked_now: Array = []
+		for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+			picked_now.append(h.id)
+		ctx["last"] = picked_now
 	match verb:
 		# Team Bucciarati (2026-11-30).
+		"HIT_ALL":
+			if me != null:
+				var not_at: int = args.find("NOT_DMG")
+				s.turn_mods.append({"kind": "hit_all", "hero": me.id, "not_dmg": args[not_at + 1].to_int() if not_at >= 0 and not_at + 1 < args.size() else -1})
+			return ""
+		"AIM_KNOCKBACK":
+			if me != null:
+				s.turn_mods.append({"kind": "aim_kb", "hero": me.id, "player": player})
+			return ""
+		"KB_DIR":
+			var fought: int = JsonUtil.as_int(ctx.get("battle", s.battle_index), -1)
+			if fought >= 0 and fought < s.battles.size() and answer != null:
+				var dirs: Dictionary = JsonUtil.as_dict(s.battles[fought].get("kb_dirs", {}))
+				# The first option keeps the usual way (away from the winner); the six after it are the directions.
+				if JsonUtil.as_int(answer) > 0:
+					dirs[args[0]] = JsonUtil.as_int(answer) - 1
+				s.battles[fought]["kb_dirs"] = dirs
+			return ""
+		"COPY_STATS":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				if me == null or h == me:
+					continue
+				for key: String in ["dmg", "pwr", "rng", "kb"]:
+					me.add_bonus(me.turn_bonus, key, engine.stat(s, h, key) - engine.stat(s, me, key))
+				s.event("stats_copied", {"hero": me.id, "from": h.id})
+			return ""
+		"COPY_LAST":
+			var copied: Dictionary = _last_opp_card(s, ctx, PackedStringArray())
+			var theirs: CardDef = engine.catalog.get_card(str(copied.get("card", "")))
+			if theirs == null:
+				return "no card of the opponent to copy"
+			s.event("card_copied", {"card": theirs.id, "hero": me.id if me != null else "", "player": player})
+			# Only what the card does: no cost, no stat box, and its colour and first tag are not asked.
+			engine._run_play_effects(s, player, me, theirs, JsonUtil.as_int(ctx.get("battle", s.battle_index), -1))
+			return ""
+		"CLEANSE":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				engine.cleanse(s, h)
+			return ""
 		"ZIPPERS":
 			ctx.erase("zip_a")
 			var zip_steps: Array[Dictionary] = []
@@ -1528,11 +1590,11 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			return ""
 		"INFECT":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
-				engine.infect(s, h)
+				engine.infect(s, h, player)
 			return ""
 		"SLOW":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
-				engine.slow_hero(s, h)
+				engine.slow_hero(s, h, player)
 			return ""
 		"KICK":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
@@ -1795,6 +1857,12 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			s.event("fx_buff", {"card": ctx.get("card", ""), "stat": args[0], "amount": amount})
 		"DAMAGE":
 			var n: int = engine.stat(s, me, "dmg") if args[0] == "DMG" and me != null else args[0].to_int()
+			# TAKEN: what SELF took in the battle ("takes the same DMG your Hero takes").
+			if args[0] == "TAKEN":
+				var in_battle: int = JsonUtil.as_int(ctx.get("battle", s.battle_index), -1)
+				n = 0
+				if me != null and in_battle >= 0 and in_battle < s.battles.size():
+					n = JsonUtil.as_int(JsonUtil.as_dict(s.battles[in_battle].get("took", {})).get(me.id, 0))
 			# TRUE: "this damage cannot be blocked" (no damage modifiers).
 			var unblockable: bool = args.has("TRUE")
 			for h: HeroState in _targets(s, ctx, e, target, answer):
@@ -1956,6 +2024,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var turns: int = 1 if args.size() < 2 or not args[1].is_valid_int() else args[1].to_int()
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				h.statuses[args[0].to_lower()] = turns
+				h.status_from[args[0].to_lower()] = player
 				# LINKED: it ends early when the hero whose card it is leaves the map (KO or ring-out).
 				if args[0] == "STUN":
 					h.stun_by = me.id if args.has("LINKED") and me != null else ""
@@ -2193,7 +2262,7 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 	var player: int = JsonUtil.as_int(ctx.get("player", 0))
 	var st: StageState = s.stage(str(ctx.get("stage", "")))
 	# A group with PICK: the answer is the one hero picked out of it.
-	if answer is String and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER"].has(target):
+	if answer is String and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY", "LAST"].has(target):
 		var picked: HeroState = s.hero(str(answer))
 		if picked != null:
 			out.append(picked)
@@ -2212,7 +2281,12 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 			var for_hero: HeroState = s.hero(str(ctx.get("card_hero", "")))
 			if for_hero != null:
 				out.append(for_hero)
-		"ENEMY", "FRIENDLY", "OTHER":
+		"LAST":
+			for id: Variant in JsonUtil.as_array(ctx.get("last", [])):
+				var last: HeroState = s.hero(str(id))
+				if last != null and not last.is_ko():
+					out.append(last)
+		"ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY":
 			var options: Array = _hero_options(s, ctx, e, target, verb)
 			var id: String = str(answer) if answer != null else (str(options[0]) if not options.is_empty() else "")
 			var h: HeroState = s.hero(id)
@@ -2302,7 +2376,7 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 				if richest >= 0 and h.owner == richest:
 					out.append(h)
 	# WITH {Tag} and HP <n> narrow a group (one hero picked by the player was narrowed as it was offered).
-	if not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "PAID", "CARD_HERO"].has(target):
+	if not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY", "LAST", "PAID", "CARD_HERO"].has(target):
 		out = out.filter(func(h: HeroState) -> bool: return _narrowed(s, ctx, h))
 	return out
 
@@ -2353,7 +2427,8 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 			continue
 		if (target == "FRIENDLY" or target == "OTHER") and h == me:
 			continue
-		if e.range and (me == null or not engine.in_range(s, me, h)):
+		# "your Hero or a friendly Hero in Range": the range is for the others.
+		if e.range and (me == null or not engine.in_range(s, me, h)) and not (target == "SELF_OR_FRIENDLY" and h == me):
 			continue
 		if not _narrowed(s, ctx, h):
 			continue
@@ -2385,6 +2460,39 @@ func _move_options(s: GameState, h: HeroState, steps: int) -> Array:
 				out.append(Hex.to_json(n))
 		frontier = next
 	return out
+
+
+## Whether the hero the card of this context is played for is of one of the card's bonus colours (BONUS as an
+## action's last word).
+func _play_bonus(s: GameState, ctx: Dictionary) -> bool:
+	var plain := FxEffect.new()
+	plain.bonus = true
+	return bonus_ok(s, ctx, plain)
+
+
+## HIT_ALL: does this winner's hit land on every loser it reaches? Not while it has exactly the DMG the line names.
+func hits_all(s: GameState, w: HeroState) -> bool:
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "hit_all" and str(m.get("hero", "")) == w.id:
+			return engine.stat(s, w, "dmg") != JsonUtil.as_int(m.get("not_dmg", -1), -1)
+	return false
+
+
+## AIM_KNOCKBACK: the player who says which way the losers of this battle fly (a winner of theirs armed it), or -1.
+func knockback_aimer(s: GameState, winners: Array[HeroState]) -> Dictionary:
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) != "aim_kb":
+			continue
+		for w: HeroState in winners:
+			if w.id == str(m.get("hero", "")):
+				return {"hero": w.id, "player": JsonUtil.as_int(m.get("player", w.owner))}
+	return {}
+
+
+## Asks the aimer which way `loser` flies (a "choose" decision; the answer goes into the battle's kb_dirs).
+func ask_knockback_dir(s: GameState, aimer: Dictionary, loser: HeroState, battle: int) -> void:
+	var e: FxEffect = FxEffect.parse_line("BATTLE: KB_DIR %s" % loser.id)
+	run(s, {"player": aimer["player"], "hero": aimer["hero"], "card": "", "stage": "", "battle": battle}, e)
 
 
 ## Hexes a Zipper of this effect may go on: empty, off the stages, up to `reach` from SELF, not the one already picked.

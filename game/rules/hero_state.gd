@@ -30,6 +30,8 @@ var temp_evo: String = ""
 var temp_until: int = 0
 ## Status name -> turns left (-1 = until removed).
 var statuses: Dictionary[String, int] = {}
+## Who put each status on: status name -> player slot (CLEANSE takes off only what an opponent put on).
+var status_from: Dictionary[String, int] = {}
 ## The hero whose card holds this one still ("stun … or until X is KO'd or ringed out"); "" when nobody.
 var stun_by: String = ""
 ## Stat bonuses that end with the phase / with the turn: {"pwr": 2000, ...}.
@@ -68,6 +70,8 @@ func add_bonus(target: Dictionary[String, int], stat: String, amount: int) -> vo
 
 func to_dict() -> Dictionary:
 	var d: Dictionary = _plain_dict()
+	if not status_from.is_empty():
+		d["status_from"] = status_from.duplicate()
 	if not swap_with.is_empty():
 		d["swap_with"] = swap_with
 		d["body_card"] = body_card
@@ -126,6 +130,7 @@ static func from_dict(d: Dictionary) -> HeroState:
 	h.turn_bonus = _int_dict(d.get("turn_bonus", {}), 0)
 	h.tie_turns = JsonUtil.as_int(d.get("tie_turns", 0))
 	h.locked_with = JsonUtil.as_strings(d.get("locked_with", []))
+	h.status_from = _int_dict(d.get("status_from", {}), -1)
 	h.swap_with = str(d.get("swap_with", ""))
 	h.body_card = str(d.get("body_card", ""))
 	h.body_wt = JsonUtil.as_int(d.get("body_wt", 0))
