@@ -29,6 +29,7 @@ Examples: `POSTROLL ONCE OPTIONAL IF ACTIVATED: MOVE SELF 2` (Bucciarati, "If Br
 | `START` `PREROLL` `ROLL` `POSTROLL` `BATTLE` `END` | may only be played in that phase; runs as played | fires at the start of that phase (or, with `OPTIONAL`, may be used then) | `BATTLE` only: fires at the start of every battle fought on the stage (a hero of the battle stands on it), for the players in that battle (Elbaph, 2026-11-05) |
 | `PASSIVE` | – | counts while the card is in play (`BUFF`, `DAMAGE_MOD`, `COST`) | counts for heroes standing on the stage |
 | `REVEAL` | – | – | runs when the stage is turned face up |
+| `WOULD_KO` | may also be played, from the hand, as its hero would be KO'd (JO1) | on an Evolution: the same, a bare line | – |
 
 A `ROLL` effect (an Action, or an `OPTIONAL` ability) is offered when the balls stop: the engine
 asks each player with one (`roll_offer`), once per stop; the Roll phase has no card round. A stage's `PASSIVE` effect uses `EACH_HERO` = the heroes on it.
@@ -281,6 +282,76 @@ Knockback" on an Assist tagged Hyunckel) is written `ALL_FRIENDLY … WITH {Hyun
 | `EQUIP_OTHER [{Tag}]` | on an Equipment: it goes on another hero of the player in the range of the hero it is played for, one with the tag (the move's `wearer` names it when several fit), and it is played in the phase its sentence opens with |
 
 `COST_DAMAGE` on an Evolution is paid as it goes on ("As an additional cost, X takes 3 DMG.").
+
+## Words that came with JO1, Team Bucciarati (2026-11-30)
+
+Tested in `tests/test_jo1_fx.gd` on small cards with an fx line each; the mechanics behind them are in
+`docs/rules.md` ("What the Team Bucciarati set added to the engine"). The text parser does not read these
+sentences: the cards carry their fx.
+
+**A new WHEN: `WOULD_KO`.** A card in the hand with such a line may be played as the hero it is played for would
+be KO'd, in any phase, paid at once; the colour and the first tag still have to fit. Its player is asked (let the
+hero fall, or play one of the cards), and no hit reaches the hero meanwhile. On an Action the line's actions are
+what the card does (`WOULD_KO: DISCARD_PICK OPP 1; DRAW ME 1`), and the card is played at no other time; the hero
+still falls. On an Evolution the bare line `WOULD_KO:` only adds that moment to when it may be played.
+
+**Conditions:** `LOSE` waits for the battle like `WIN` ("If you lose this Battle, …"). `STAYS`: the hero is its
+player's activated hero and Stays this turn; with REQUIRE it is "Play this card only if your Hero Stays this turn."
+
+**Targets:** `OTHER` (one other hero the player picks, friend or foe: "another Hero in Range", "a Hero in
+Range"), `SELF_OR_FRIENDLY` ("your Hero or a friendly Hero in Range": the range is for the others), `LAST` (the
+hero the action before it picked: "They also heal 2 HP"), `ALL_ENEMY_IN_BATTLE` ("each Opponent's Hero in this
+Battle"), `ALL_OTHER_IN_BATTLE` ("each other Hero in this Battle, friendly or not"), `ALL_HIDDEN` (the player's
+heroes hidden in a companion).
+
+`BONUS` as an action's last word: the action counts only for a hero of the card's bonus colour. It keeps a colour
+bonus in the line of the action it adds to, so `LAST` still names the hero just picked:
+`POSTROLL RANGE: CLEANSE SELF_OR_FRIENDLY; HEAL LAST 2 BONUS` ("Yellow Bonus: They also heal 2 HP.").
+
+| verb | effect, and the card text |
+|---|---|
+| `ZIPPERS <n>` | a pair of Zippers on two empty hexes up to n from SELF, not on a stage; the player picks both. "Place a Zipper on each of 2 empty spaces up to 6 spaces from your Hero." |
+| `CLOUD` | a Virus Cloud on an empty hex the player picks (with `RANGE`: one SELF reaches); it is SELF's cloud. "Place a Virus Cloud on an empty space in Range." |
+| `INFECT <t>` | those heroes become Infected. "… each other Hero in this Battle becomes Infected, friendly or not." |
+| `SEE_AIMS` | this turn the player sees where the opponent's heroes aim before launching |
+| `KICK <t>` | this turn that hero's ball may be kicked once while it rolls |
+| `SLOW <t>` | this turn those heroes' balls move at half speed. "Choose an Opponent's Hero in Range. This turn, their ball moves at half speed." |
+| `REWIND <t>` | that hero goes back to where it was as this turn began; only a hero that can be is offered. "Put a Hero in Range back where they were at the start of this turn." (`REWIND OTHER`) |
+| `SWAP_BODIES` | two heroes the player picks swap bodies (with `RANGE`: two in SELF's range, not SELF) |
+| `ARROW_CORE` / `LADYBUG` | the Arrow Core on a hex drawn by lot far from every hero / a Ladybug Core on an empty hex the player picks (with `RANGE`: one SELF reaches) |
+| `STATUS <t> NO_BATTLE TURN` | starts and joins no battle this turn. "Your Hero can't be in a Battle this turn." |
+| `STATUS <t> NO_ENERGY TURN` | opens no stage for its player's energy this turn. "They can't put Energy into a Stage this turn." |
+| `STATUS <t> NO_ROLL 2` | "can't Roll next turn": this turn and the next. Next turn the hero may be activated to Stay; in its start zone it cannot be activated |
+| `STATUS <t> NO_KO TURN` | "can't be KO'd this turn; they stay at 1 HP instead" |
+| `STATUS <t> NO_INFECT TURN` | "don't become Infected this turn" |
+| `STATUS SELF SOFT_BODY TURN` | "Your Hero takes no DMG in this Battle. The knockback they take this Battle is doubled.": no hit lands while the battles are fought; it ends with the battle |
+| `STATUS SELF DOUBLE_KB TURN` | with `BATTLE IF WIN`: the winner knocks twice as far (and still deals its DMG) |
+| `STATUS SELF SPARE_FRIENDS TURN` | "This turn, your Hero's ability doesn't affect friendly Heroes.": the groups of the hero's own card leave its side out |
+| `STATUS SELF UNDEAD` | passive, on a temporary Evolution with 0 HP: the hero stays at 0 HP, no hit moves it and it cannot heal; it falls when it loses a battle (not the one the form was played in, not while it has NO_KO), leaves the map, or the form ends |
+| `HIT_ALL [NOT_DMG <n>]` | with `BATTLE IF WIN`, armed as the card is played like FULL_HIT: the winner's hit lands on every loser it reaches, one hit each; not while it has exactly n DMG. "… your Hero deals their DMG to each Opponent's Hero in this Battle they reach. If your Hero has exactly 4 DMG, this does nothing." |
+| `AIM_KNOCKBACK` | with `BATTLE IF WIN`, armed as the card is played: before the knockbacks are dealt the card's player says which way each loser flies (an `option` choice: the usual way, or one of the six directions; the decision carries `hero`) |
+| `DAMAGE <t> TAKEN` | what SELF took in its battle. "If you lose this Battle, each Opponent's Hero in this Battle takes the same DMG your Hero takes." is `BATTLE IF LOSE: DAMAGE ALL_ENEMY_IN_BATTLE TAKEN` |
+| `COPY_STATS <t> TURN` | SELF has that hero's DMG, Power, Range and Knockback this turn (as they are now); HP and weight stay |
+| `COPY_LAST` | the effects of the last Battle Phase card an opponent played in this battle run for SELF: no cost, no stat box, and its colour and first tag are not asked. Not played with nothing to copy |
+| `NEGATE_LAST` | with no filter: "Put the last Battle Phase card your Opponent played into the graveyard." |
+| `CLEANSE <t>` | the bad effects an opponent put on those heroes go: Infected, NO_ROLL, NO_CLAIM, NO_ENERGY, NO_BATTLE, STUN, DOOMED and half speed. What the hero's own side put on stays (each status remembers who put it on) |
+| `DISCARD_PICK <p> <n>` | the card's player looks at that player's hand and picks the card that is discarded |
+| `COST <p> <n> … TURN NEXT` | a turn's cost change for one card: the first card it fits uses it up. "The next Evolution you play this turn costs 2 Energy less." |
+| `MIN_COST <n>` | on the card itself (`PLAY: MIN_COST 3`): it never costs less than n, whatever discounts say. "This Evolution can't cost less than 3 Energy." |
+| `CORE_LIMIT <t> <n>` | passive: that hero's own `DEACTIVATE_CORE … UPTO` may take up to n. "The equipped Hero's ability can deactivate up to 3 Cores." |
+| `HEAL_MOD <t> <n> ABILITY` | passive: heals done by that hero's own card heal n more. "The equipped Hero's ability heals 1 additional HP." |
+| `SACRIFICE` | also on an Equipment: the card whose line it is goes from its hero to the graveyard. "You may put this card into the graveyard. If you do, …" |
+| `JOIN FRIENDLY <n>` | SELF moves to a free hex next to a friendly hero (with `RANGE`: one in its range); when a battle starts this turn with both in it, each gets +n Power |
+| `DRAW_LATER <p> <n> [NO_BATTLE]` | draws as the End phase starts; `NO_BATTLE`: only if SELF was in no battle this turn |
+| `SOFT_WALL` | the player picks a wall (with `RANGE`: in reach) or an empty hex for a new one that lasts the turn; this turn a ball that hits it stops where it hit |
+
+**Stage words** (on a Stage's `PASSIVE` line): `BUFF EACH_HERO … STAYS` (only a hero that Stays this turn), `COST ME
+<n> <filters>` (cards played for a hero standing on the stage), `SILENCE` (in a battle the heroes on it have no
+ability of their own; equipment still works), `KB_BONUS <n>` (a battle's knockback is n more when the loser or the
+winner it flies from stands on it), `KO_DRAW <n>` (the player of a hero KO'd on it draws n). `REVEAL: DRAW ME 2`
+draws for the player whose hero turned the stage face up.
+
+Written by the runtime, never by hand: `ZIPPER_HEX`, `BODY`, `KB_DIR`, `KO_REACT`, `JOIN_HEX`.
 
 ## Choices
 

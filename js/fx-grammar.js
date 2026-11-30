@@ -3,10 +3,13 @@
 // Mijenja li se gramatika u igri, mijenja se i ovdje (test/fx-grammar.test.mjs drži primjere iz fx-keywords.md).
 
 // PLAYED (DQ1, 2026-11-22): karta u igri reagira na svaku odigranu kartu; IF TAG … kaže na koju.
-export const WHENS = ['PLAY', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED'];
+// WOULD_KO (JO1, 2026-11-30): a card in the hand that may be played as its hero would be KO'd.
+export const WHENS = ['PLAY', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO'];
 export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ1 (2026-11-22): uvjet smije imati više argumenata (GRAVE {Tag} 3), sve do dvotočke.
-  'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG'];
+  'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG',
+  // JO1 (2026-11-30): LOSE waits for the battle like WIN; STAYS: the activated hero Stays this turn.
+  'LOSE', 'STAYS'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];
 // Glagol -> [ima metu, najmanje dodatnih argumenata].
 export const VERBS = {
@@ -28,11 +31,19 @@ export const VERBS = {
   TELEPORT: [true, 1], TELEPORT_ID: [false, 2], APPROACH: [false, 1], RETURN_LATER: [true, 0], DRAIN_STAGE: [false, 1],
   REVEAL_STAGE: [false, 0], CURSE_STAGE: [false, 0], NEGATE_LAST: [false, 0], REMOVE_ASSIST: [true, 0], GAIN_ASSIST: [false, 0],
   EQUIP_OTHER: [false, 0], DUEL_HAND: [false, 2], SHOW_CARD: [false, 1], DUEL_SHOWN: [false, 2],
+  // Team Bucciarati (JO1, 2026-11-30): game/docs/fx-keywords.md, "Words that came with JO1".
+  ZIPPERS: [false, 1], ZIPPER_HEX: [false, 1], CLOUD: [false, 0], INFECT: [true, 0], SEE_AIMS: [false, 0], KICK: [true, 0], SLOW: [true, 0],
+  REWIND: [true, 0], SWAP_BODIES: [false, 0], BODY: [false, 0], ARROW_CORE: [false, 0], LADYBUG: [false, 0],
+  HIT_ALL: [false, 0], AIM_KNOCKBACK: [false, 0], KB_DIR: [false, 1], COPY_STATS: [true, 0], COPY_LAST: [false, 0], CLEANSE: [true, 0],
+  KO_REACT: [false, 1], DISCARD_PICK: [true, 1], MIN_COST: [false, 1], CORE_LIMIT: [true, 1], JOIN: [true, 0], JOIN_HEX: [false, 1],
+  DRAW_LATER: [true, 1], SOFT_WALL: [false, 0], SILENCE: [false, 0], KB_BONUS: [false, 1], KO_DRAW: [false, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];
 export const HERO_TARGETS = ['SELF', 'EQUIPPED', 'ENEMY', 'FRIENDLY', 'ALL_FRIENDLY', 'ALL_ENEMY', 'CARD_HERO', 'PAID', 'ALL_OTHER_IN_RANGE',
-  'ALL_FRIENDLY_IN_RANGE', 'ALL_ENEMY_IN_RANGE', 'ALL_FRIENDLY_IN_BATTLE', 'ALL_HEROES', 'EACH_HERO', 'MOST_HP', 'MOST_PWR', 'MOST_ENERGY', 'MOST_ASSISTS'];
+  'ALL_FRIENDLY_IN_RANGE', 'ALL_ENEMY_IN_RANGE', 'ALL_FRIENDLY_IN_BATTLE', 'ALL_HEROES', 'EACH_HERO', 'MOST_HP', 'MOST_PWR', 'MOST_ENERGY', 'MOST_ASSISTS',
+  // JO1 (2026-11-30).
+  'OTHER', 'ALL_ENEMY_IN_BATTLE', 'ALL_OTHER_IN_BATTLE', 'SELF_OR_FRIENDLY', 'LAST', 'ALL_HIDDEN'];
 export const PLAYER_TARGETS = ['ME', 'OPP'];
 export const STATS = ['PWR', 'DMG', 'KB', 'RNG', 'HP'];
 

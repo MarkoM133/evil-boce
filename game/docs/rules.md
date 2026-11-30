@@ -379,6 +379,31 @@ what it adds to the state; an older record or save simply has none of it.
   `KICK_MAX_DEG`. Decided 2026-11-30: the whole table slows down on every screen, and holding the ball uses the
   kick up even when it is let go unturned.
 
+The same evening the cards got their words (`docs/fx-keywords.md`, "Words that came with JO1"; tests in
+`test_jo1_fx.gd`). What that added to the rules beyond the nine mechanics:
+
+- **A KO may be answered** (`settle_fall`, `ko_reactions`, `play_reaction`, `fall`): a hero at 0 HP whose player
+  holds a `WOULD_KO` card playable for it is "dying" (status; no hit reaches it, the hits still waiting drop it)
+  until its player answers the `KO_REACT` choice. A card played that way skips the phase lock, not the colour, the
+  first tag or the price.
+- **A form that keeps its hero at 0 HP** (`STATUS SELF UNDEAD` on a temporary Evolution with 0 HP): `hero_damage`
+  and `heal` do nothing to it; `_finish_battle` fells a loser that has it (not one in the battle's `spared`, not
+  one with `no_ko`), `ring_out` fells it, and `_drop_temp_evolution` fells it when the form goes. No other
+  Evolution goes on meanwhile.
+- **Statuses read by the rules:** `no_battle` (`_find_battles`, `_joiners`), `no_energy` (`energy_stages`),
+  `no_roll` at the Start phase (`activation_error`, `_apply_start`), `no_ko` and `soft_body` (`hero_damage`),
+  `double_kb` and `soft_body` (`_finish_battle`), `spare_friends` (the runtime's groups). `HeroState.status_from`
+  says who put each status on; `cleanse` takes off the bad ones an opponent put on.
+- **The end of a battle is two steps** (`_finish_battle`, the battle's `after`): what waited for it runs, then a
+  winner that says which way the losers fly is asked, one loser at a time (`kb_dirs`), and only then the
+  knockbacks are dealt. The battle also keeps what each hero took (`took`), and a winner with `hit_all` armed
+  gets one damage decision for every loser it reaches.
+- **Walls** may end with a turn (`WallState.until_turn`) and be soft for a turn (`soften_wall`, `soft_walls`):
+  the match scene marks the wall body, and a ball that hits a marked body stops in its next physics step.
+- **Small ones:** `stays`, `in_a_battle`, `_late_draws`, `_pair_bonus`, `stage_word` (SILENCE, KB_BONUS, KO_DRAW
+  on the card of the stage a hero stands on), a card's own cost floor (`FxRuntime.min_cost`), and a turn's cost
+  change marked NEXT being used up by the first card it fits.
+
 ## Assumptions
 
 Things the GDD does not spell out; each is one line to confirm or veto.
