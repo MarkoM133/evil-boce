@@ -1384,11 +1384,13 @@ export function createEditor(env) {
         // ostane stara kad se promijeni samo renderer (Onigashima: "most Power" kao ikona).
         h('button', { class: 'ghost', type: 'button', title: 'Draw the published picture again with the current card look (no draft needed)',
           disabled: !canPublish() || w.new || !!ed.drafts?.cards?.[w.id], onclick: () => env.guard(redrawPicture) }, 'Redraw picture'));
-      // Remove art (Marko 2026-11-30): a card not in the game yet goes back to "no art". Only the card's link to the
-      // picture goes; the file stays (another card may use it). An edit like any other: Undo, then Save.
-      if (w.new && w.art) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canWrite() || lockBusy(), title: 'The card goes back to no art; the picture file stays',
+      // Remove art (Marko 2026-11-30): the card goes back to "no art". Only the card's link to the picture goes; the file
+      // stays (another card may use it). An edit like any other: Undo, then Save. A published card then waits under
+      // Publish › No art until it has a new picture; the game keeps the published one until then.
+      if (w.art) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canWrite() || lockBusy(), title: 'The card goes back to no art; the picture file stays',
         onclick: () => {
-          if (!confirm(`Remove the art from ${w.name || w.id}? The card goes back to no art (the picture file stays). Save to keep it.`)) return;
+          if (!confirm(w.new ? `Remove the art from ${w.name || w.id}? The card goes back to no art (the picture file stays). Save to keep it.`
+            : `Remove the art from ${w.name || w.id}? It waits under Publish › No art until it has a new picture; the game keeps the published picture until then. Save to keep it.`)) return;
           snap(true);
           delete w.art;
           delete w.artCrop;
@@ -3644,7 +3646,8 @@ export function createEditor(env) {
     const locked = id => ed.locks[id] && lockState(ed.locks[id], who()) === 'other';
     const held = id => wipSetOf(id, id => sets.isWip(id));
     // A new card without art waits (Publish keeps it back), so it is not "ready".
-    const noArt = ({ id, d, base }) => { const c = { ...withDraft(base ?? {}, d), id }; return !!d.new && !c.art && c.type !== 'Core'; };
+    // A published card whose art was taken off (Remove art) waits too, until it has a new picture (Marko 2026-11-30).
+    const noArt = ({ id, d, base }) => { const c = { ...withDraft(base ?? {}, d), id }; return (!!d.new || 'art' in d) && !c.art && c.type !== 'Core'; };
     // Not ready waits under Not ready (Marko 2026-11-15); a Core has no status. Ready is the draft's own
     // (2026-11-29): a change to a published card is not ready until Marko marks it.
     const notDone = ({ d, base }) => (d.type ?? base?.type) !== 'Core' && !draftReady(d);
@@ -3722,7 +3725,7 @@ export function createEditor(env) {
         group('Changes to published cards', 'These cards are in the game as they were published; the change waits here.', draftList2.filter(x => x.base)),
         group('New cards', 'Not in the game yet.', draftList2.filter(x => !x.base))];
     } else if (ed.pubTab === 'art') {
-      body = [h('p', { class: 'muted small' }, 'A new card waits until it has art: open it and add the art (or drag a picture onto it).'),
+      body = [h('p', { class: 'muted small' }, 'A card waits until it has art: open it and add the art (or drag a picture onto it). A published card whose art was removed keeps its old picture in the game until then.'),
         h('div', { class: 'ce-pub-minis' }, artList.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`)))];
     } else if (ed.pubTab === 'lock') {
       body = [h('div', { class: 'ce-pub-minis' }, lockList.map(x => mini(x, `🔒 ${ed.locks[x.id].who} is editing it now. It can be published after they save and close it.`)))];
