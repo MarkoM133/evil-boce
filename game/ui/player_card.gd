@@ -885,7 +885,7 @@ func _fill_picker_filters() -> void:
 		if not colors.has(c.color):
 			colors.append(c.color)
 	if _picker_is_stage():
-		var terrains: Array[String] = ["None", "Ice", "Ramp", "Wind", "Mud", "Fire"]
+		var terrains: Array[String] = ["None", "Ice", "Ramp", "Wind", "Mud", "Fire", "Mirror"]
 		groups.sort_custom(func(x: String, y: String) -> bool: return terrains.find(x) < terrains.find(y))
 	else:
 		var order: PackedStringArray = db.catalog.series_order()

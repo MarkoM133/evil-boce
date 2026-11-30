@@ -31,6 +31,11 @@ func push_at(_pos: Vector3, _hill_only: bool = false) -> Vector2:
 	return Vector2.ZERO
 
 
+## Whether a mirror side lies between the two points (a Mirror stage): a rolling ball may not cross it.
+func mirror_between(_from: Vector3, _to: Vector3) -> bool:
+	return false
+
+
 ## Height of the ground here (a hill), for drawing the ball on top of it.
 func height_at(_pos: Vector3) -> float:
 	return 0.0

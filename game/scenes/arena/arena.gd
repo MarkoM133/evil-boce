@@ -162,6 +162,9 @@ func _refresh_props() -> void:
 				hills[terrain.center_of(a)] = true
 			Terrain.Type.WIND:
 				_add_arrow(a, terrain.dir_of(a))
+	var petals: Dictionary[Vector2i, Vector2i] = TerrainPhysics.mirror_petals(terrain)
+	for c: Vector2i in petals:
+		_add_mirror(c, petals[c])
 	for c: Vector2i in hills:
 		var mi := MeshInstance3D.new()
 		mi.mesh = _hill_mesh(hill_radius(), tuning.hill_height)
@@ -170,6 +173,34 @@ func _refresh_props() -> void:
 		mi.position = hex_center(c)
 		_props.add_child(mi)
 		_add_hill_marks(hex_center(c))
+
+
+## The mirror side of a Mirror stage (Marko 2026-11-30): a bright bar along each edge between the petal hex and a
+## hex outside the stage, so the side that sends balls back is read on the table. A plain mark; the look is open.
+func _add_mirror(center: Vector2i, petal: Vector2i) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.86, 0.9, 1.0)
+	mat.emission_enabled = true
+	mat.emission = Color(0.75, 0.82, 1.0)
+	mat.emission_energy_multiplier = 1.4
+	var from: Vector3 = hex_center(petal)
+	for d: int in 6:
+		var n: Vector2i = petal + Hex.DIRECTIONS[d]
+		if Hex.distance(n, center) <= 1:
+			continue
+		var to: Vector3 = hex_center(n)
+		var mi := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		# A hex edge is as long as the hex's size; the bar stands a little over the ground.
+		box.size = Vector3(map.hex_size * 0.98, 0.34, 0.07)
+		mi.mesh = box
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = (from + to) * 0.5 + Vector3(0, 0.17, 0)
+		# The bar's length lies along the edge, across the line between the two hex centres.
+		mi.rotation.y = -atan2(to.z - from.z, to.x - from.x) + PI / 2.0
+		_props.add_child(mi)
 
 
 func _add_arrow(a: Vector2i, dir: int) -> void:

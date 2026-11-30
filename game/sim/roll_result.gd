@@ -26,6 +26,8 @@ var collisions: PackedStringArray = PackedStringArray()
 var walls_hit: int = 0
 ## Filled in step 2.
 var cores_picked: PackedStringArray = PackedStringArray()
+## Times a mirror side sent the ball back (a Mirror stage).
+var mirrors: int = 0
 var stages_touched: PackedStringArray = PackedStringArray()
 var duration: float = 0.0
 var path: PackedVector3Array = PackedVector3Array()
@@ -67,6 +69,7 @@ func to_dict() -> Dictionary:
 		"collisions": Array(collisions),
 		"walls_hit": walls_hit,
 		"cores_picked": Array(cores_picked),
+		"mirrors": mirrors,
 		"stages_touched": Array(stages_touched),
 		"duration": snappedf(duration, 0.001),
 		"path": pts,
@@ -88,6 +91,7 @@ static func from_dict(d: Dictionary) -> RollResult:
 	r.collisions = JsonUtil.as_strings(d.get("collisions", []))
 	r.walls_hit = JsonUtil.as_int(d.get("walls_hit", 0))
 	r.cores_picked = JsonUtil.as_strings(d.get("cores_picked", []))
+	r.mirrors = JsonUtil.as_int(d.get("mirrors", 0))
 	r.stages_touched = JsonUtil.as_strings(d.get("stages_touched", []))
 	r.duration = JsonUtil.as_float(d.get("duration", 0.0))
 	for p: Variant in JsonUtil.as_array(d.get("path", [])):

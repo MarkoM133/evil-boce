@@ -42,6 +42,35 @@ static func hill_radius(map: HexMap) -> float:
 	return map.spacing() * 1.5
 
 
+## Mirror (Marko 2026-11-30): a ball may not cross between hex `a` and hex `b` when one of them is the mirror
+## petal of a Mirror stage (the hex in the patch's direction from its centre) and the other lies outside that
+## stage. That is one of the stage's six sides, from outside and from inside alike.
+static func mirror_blocks(tm: TerrainMap, a: Vector2i, b: Vector2i) -> bool:
+	if a == b:
+		return false
+	return _mirror_side(tm, a, b) or _mirror_side(tm, b, a)
+
+
+## Whether `petal` is the mirror petal of a Mirror stage that `other` is not part of.
+static func _mirror_side(tm: TerrainMap, petal: Vector2i, other: Vector2i) -> bool:
+	if tm.at(petal) != Terrain.Type.MIRROR:
+		return false
+	var c: Vector2i = tm.center_of(petal)
+	if petal != c + Hex.DIRECTIONS[tm.dir_of(petal)]:
+		return false
+	return not (tm.at(other) == Terrain.Type.MIRROR and tm.center_of(other) == c)
+
+
+## The petal hex of every Mirror stage on the map: centre -> petal.
+static func mirror_petals(tm: TerrainMap) -> Dictionary[Vector2i, Vector2i]:
+	var out: Dictionary[Vector2i, Vector2i] = {}
+	for a: Vector2i in tm.cells:
+		if tm.at(a) == Terrain.Type.MIRROR:
+			var c: Vector2i = tm.center_of(a)
+			out[c] = c + Hex.DIRECTIONS[tm.dir_of(a)]
+	return out
+
+
 ## Unit (x, z) vector of a hex direction.
 static func wind_vector(dir: int) -> Vector2:
 	return Hex.to_world(Hex.DIRECTIONS[posmod(dir, 6)], 1.0).normalized()
@@ -63,6 +92,9 @@ static func roll_path(tm: TerrainMap, map: HexMap, tuning: PhysicsTuning, wt: in
 		if speed <= drop or speed < tuning.stop_speed:
 			break
 		v *= (speed - drop) / speed
+		# A mirror side sends it straight back the way it came.
+		if not ignores and mirror_blocks(tm, map.from_world(p), map.from_world(p + v * dt)):
+			v = -v
 		p += v * dt
 		out.append(p)
 		var inside: bool = map.contains(map.from_world(p))

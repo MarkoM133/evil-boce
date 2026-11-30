@@ -53,8 +53,8 @@ func set_patch(center: Vector2i, t: Terrain.Type, map: HexMap, dir: int = 0) -> 
 			dirs[a] = posmod(dir, 6)
 
 
-## {"q,r": "Ice", ...}; a ramp also names its centre ("Ramp@q,r") and a wind its direction
-## ("Wind>d").
+## {"q,r": "Ice", ...}; a ramp also names its centre ("Ramp@q,r"), a wind its direction
+## ("Wind>d") and a mirror both ("Mirror@q,r>d": the side is the petal hex in direction d from the centre).
 func to_dict() -> Dictionary:
 	var out: Dictionary = {}
 	for a: Vector2i in cells:
@@ -65,6 +65,9 @@ func to_dict() -> Dictionary:
 				v += "@%d,%d" % [c.x, c.y]
 			Terrain.Type.WIND:
 				v += ">%d" % dir_of(a)
+			Terrain.Type.MIRROR:
+				var m: Vector2i = center_of(a)
+				v += "@%d,%d>%d" % [m.x, m.y, dir_of(a)]
 		out["%d,%d" % [a.x, a.y]] = v
 	return out
 

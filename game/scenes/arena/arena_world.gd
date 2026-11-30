@@ -33,6 +33,12 @@ func push_at(pos: Vector3, hill_only: bool = false) -> Vector2:
 	return TerrainPhysics.push(terrain, arena.map, tuning, Vector2(pos.x, pos.z), hill_only)
 
 
+func mirror_between(from: Vector3, to: Vector3) -> bool:
+	if terrain == null or not terrain.has(Terrain.Type.MIRROR):
+		return false
+	return TerrainPhysics.mirror_blocks(terrain, arena.hex_at(from), arena.hex_at(to))
+
+
 func height_at(pos: Vector3) -> float:
 	return arena.height_at(pos)
 

@@ -48,6 +48,7 @@ func add(r: RollResult) -> void:
 	merged.strip_entered = prev.strip_entered if prev.strip_entered >= 0 else r.strip_entered
 	merged.collisions = prev.collisions + r.collisions
 	merged.cores_picked = prev.cores_picked + r.cores_picked
+	merged.mirrors = prev.mirrors + r.mirrors
 	merged.stages_touched = prev.stages_touched + r.stages_touched
 	merged.duration = prev.duration + r.duration
 	merged.path = prev.path + r.path

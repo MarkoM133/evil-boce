@@ -14,6 +14,8 @@ signal roll_finished(ball: BallBody, result: RollResult)
 signal bumped(ball: BallBody, wall: bool, strength: float)
 ## The ball left the table (`reason` as in RollResult.ring_out_reason).
 signal went_out(ball: BallBody, reason: String)
+## A mirror side sent the ball back the way it came (a Mirror stage).
+signal mirrored(ball: BallBody)
 
 enum Motion { RESTING, MOVING, SNAPPING, OUT }
 
@@ -188,7 +190,17 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var most: float = sqrt(2.0 * tuning.deceleration * left)
 		if speed * k > most:
 			k = most / speed
-	state.linear_velocity = Vector3(v.x * k, v.y, v.z * k)
+	var out := Vector3(v.x * k, v.y, v.z * k)
+	# A mirror side (Marko 2026-11-30): the ball would cross it in this step, so it turns round and goes straight
+	# back the way it came, at the speed it has.
+	if motion == Motion.MOVING and not ignores_terrain:
+		var at: Vector3 = state.transform.origin
+		if world.mirror_between(at, at + Vector3(out.x, 0.0, out.z) * state.step):
+			out = Vector3(-out.x, out.y, -out.z)
+			if _result != null:
+				_result.mirrors += 1
+			mirrored.emit.call_deferred(self)
+	state.linear_velocity = out
 
 
 func _physics_process(delta: float) -> void:

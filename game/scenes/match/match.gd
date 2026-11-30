@@ -29,6 +29,10 @@ const BATTLE_CAM_HOLD: float = 1.8
 ## table, he leaves this much later, and the end screen comes this long after he starts leaving.
 const END_LEAVE_AFTER: float = 0.45
 const END_LEAVE_SCREEN: float = 0.8
+## Special cores (no card, no picture): the colour of their chip.
+const SPECIAL_CORE_COLORS: Dictionary[String, Color] = {
+	CoreState.LADYBUG: Color("d8322a"), CoreState.ARROW: Color("e8b53a"),
+}
 const CORE_COLORS: Dictionary[String, Color] = {
 	"Buff": Color("4fb858"), "Major": Color("ffd23f"), "Debuff": Color("9a5bd6"),
 }
@@ -1965,6 +1969,17 @@ func _rebuild_tokens() -> void:
 		token.position = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
 		_tokens.add_child(token)
 		_core_tokens[c.id] = token
+	# Virus Clouds: a see-through purple disc on each of the cloud's seven hexes (a plain mark until its look is picked).
+	for cell: Vector2i in engine.cloud_cells(state):
+		if not state.map().contains(cell):
+			continue
+		var puff: MeshInstance3D = _hex_prism(tuning.hex_size * 0.95, 0.05, Color(0.62, 0.3, 0.85, 0.42), Color(0.7, 0.35, 1.0))
+		var haze: StandardMaterial3D = puff.material_override
+		haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		haze.emission_energy_multiplier = 0.6
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		puff.position = arena.hex_center(cell) + Vector3(0, 0.05, 0)
+		_tokens.add_child(puff)
 	for w: WallState in state.walls:
 		for a: Vector2i in w.hexes:
 			# A wall is solid for the physics too: a physics knockback bounces off it and the sim
@@ -2096,6 +2111,16 @@ func _stage_art(st: StageState) -> Node3D:
 ## A core on the table: a dark hex chip with its picture on top, the face once it is face up,
 ## else its family's back (Power, Damage, Knockback). Without pictures, a chip in its kind's colour.
 func _core_token(c: CoreState) -> Node3D:
+	# A special core has no card and so no picture: a bright chip in its own colour (red Ladybug, gold Arrow).
+	# A plain mark until its look is picked.
+	if not c.special.is_empty():
+		var tint: Color = SPECIAL_CORE_COLORS.get(c.special, Palette.GOLD)
+		var chip: Node3D = _hex_prism(CORE_RADIUS * CORE_LOOK, 0.16, tint, tint.lightened(0.4))
+		var top: Node3D = _hex_prism(CORE_RADIUS * CORE_LOOK * 0.45, 0.06, Color("1b1f20"), tint)
+		top.rotation.y = 0.0
+		top.position.y = 0.11
+		chip.add_child(top)
+		return chip
 	var card: CardDef = db.catalog.get_card(c.card_id)
 	var pic: Texture2D = null
 	if card != null:
@@ -2148,7 +2173,7 @@ func _core_token(c: CoreState) -> Node3D:
 	return holder
 
 
-func _hex_prism(radius: float, height: float, color: Color, rim: Color) -> Node3D:
+func _hex_prism(radius: float, height: float, color: Color, rim: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var m := CylinderMesh.new()
 	m.top_radius = radius
@@ -5253,6 +5278,24 @@ func demo_claims() -> void:
 	mine[1].stay_hero = h.id
 	mine[1].stay_turn = state.turn
 	_sync()
+
+
+## Screenshot helper (2026-11-30): what the Team Bucciarati mechanics put on the table, as plain marks: a Mirror
+## stage with its mirror side, a Ladybug Core and an Arrow Core, and a Virus Cloud.
+func demo_jo1_table() -> void:
+	_demo = true
+	var st: StageState = state.stages[0]
+	st.placed = true
+	st.revealed = true
+	st.wind_dir = 1
+	st.terrain_override = "Mirror"
+	st.center = Hex.offset_to_axial(8, 10)
+	engine.place_special_core(state, CoreState.LADYBUG, Hex.offset_to_axial(12, 9))
+	engine.place_special_core(state, CoreState.ARROW, Hex.offset_to_axial(13, 12))
+	engine.place_cloud(state, 0, Hex.offset_to_axial(15, 9), "")
+	_sync()
+	cam.pitch = deg_to_rad(42.0)
+	cam.focus(arena.hex_center(Hex.offset_to_axial(11, 10)), 20.0)
 
 
 ## Screenshot helper: four stages face up, one of each terrain (Ice, Ramp, Wind, Mud).

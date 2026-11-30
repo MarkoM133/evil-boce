@@ -2220,10 +2220,13 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int) -> void:
 	var start: Vector2i = h.hex
 	var pos: Vector2i = h.hex
 	var left: int = steps
+	var tm: TerrainMap = terrain(s)
+	var mirrors: bool = tm.has(Terrain.Type.MIRROR) and not ignores_terrain(s, h)
 	while left > 0:
 		var next: Vector2i = Hex.neighbor(pos, dir)
 		var off_map: bool = false
-		var blocked: bool = false
+		# A mirror side in the way: the hero stays on this side of it.
+		var blocked: bool = mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)
 		for cell: Vector2i in Hex.spiral(next, 1 if h.big else 0):
 			if not s.map().contains(cell):
 				off_map = true
