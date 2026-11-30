@@ -27,8 +27,9 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
 	"WIN_ALLY", "LOSE_BELOW", "TAG",
-	# Team Bucciarati (2026-11-30): LOSE waits for the battle like WIN ("If you lose this Battle, …").
-	"LOSE"]
+	# Team Bucciarati (2026-11-30): LOSE waits for the battle like WIN ("If you lose this Battle, …"); STAYS: the hero
+	# is its player's activated hero and Stays this turn (with REQUIRE: "Play this card only if your Hero Stays").
+	"LOSE", "STAYS"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
@@ -131,6 +132,15 @@ const VERBS: Dictionary[String, Array] = {
 	"CLEANSE": [true, 0],       # CLEANSE <target>  (bad effects an opponent put on those heroes go: Infected, can't Roll, …)
 	"KO_REACT": [false, 1],     # KO_REACT <hero id>  (that hero would be KO'd: its player may play a WOULD_KO card for it; written by the rules)
 	"DISCARD_PICK": [true, 1],  # DISCARD_PICK <ME|OPP> <n>  (the card's player looks at that player's hand and picks the card that is discarded)
+	"MIN_COST": [false, 1],     # MIN_COST <n>  (this card never costs less than n, whatever discounts say; read when its price is worked out)
+	"CORE_LIMIT": [true, 1],    # CORE_LIMIT <target> <n>  (passive: that hero's own ability may deactivate up to n cores)
+	"JOIN": [true, 0],          # JOIN FRIENDLY [n]  (SELF moves next to a friendly hero; in the same battle this turn each of the two gets +n Power)
+	"JOIN_HEX": [false, 1],     # JOIN_HEX <hero id> [n]  (the hex of a JOIN; written by the runtime)
+	"DRAW_LATER": [true, 1],    # DRAW_LATER <ME|OPP> <n> [NO_BATTLE]  (draws as the End phase starts; NO_BATTLE: only if SELF was in no battle this turn)
+	"SOFT_WALL": [false, 0],    # SOFT_WALL  (a wall the player picks, or a new one until the end of the turn: balls that hit it this turn stop)
+	"SILENCE": [false, 0],      # SILENCE  (stage, passive: in a battle the heroes on it have no ability)
+	"KB_BONUS": [false, 1],     # KB_BONUS <n>  (stage, passive: a battle's knockback on it is n more)
+	"KO_DRAW": [false, 1],      # KO_DRAW <n>  (stage, passive: the player of a hero KO'd on it draws n)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]
@@ -141,7 +151,9 @@ const HERO_TARGETS: Array[String] = ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "A
 	"OTHER", "ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE",
 	# SELF_OR_FRIENDLY = one hero of the player's, SELF or another ("your Hero or a friendly Hero in Range");
 	# LAST = the hero the action before picked ("They also heal 2 HP").
-	"SELF_OR_FRIENDLY", "LAST"]
+	"SELF_OR_FRIENDLY", "LAST",
+	# The player's heroes hidden in a companion.
+	"ALL_HIDDEN"]
 ## Targets that are one hero the player picks (asked for when several fit).
 const PICKED_TARGETS: Array[String] = ["ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY"]
 const PLAYER_TARGETS: Array[String] = ["ME", "OPP"]

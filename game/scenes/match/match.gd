@@ -2207,13 +2207,16 @@ func _rebuild_tokens() -> void:
 			body.collision_mask = 0
 			body.add_to_group("walls")
 			body.set_meta("wall", w.id)
+			# A wall that is soft this turn stops a ball that hits it (BallBody); it is drawn paler.
+			var is_soft: bool = engine.soft_walls(state).has(a)
+			body.set_meta("soft", is_soft)
 			var shape := CollisionShape3D.new()
 			var cyl := CylinderShape3D.new()
 			cyl.radius = tuning.hex_size * 0.92
 			cyl.height = 1.2
 			shape.shape = cyl
 			body.add_child(shape)
-			body.add_child(_hex_prism(tuning.hex_size * 0.92, 1.2, Color("5a5049"), Color("6d625a")))
+			body.add_child(_hex_prism(tuning.hex_size * 0.92, 1.2, Color("c9a7c9") if is_soft else Color("5a5049"), Color("6d625a")))
 			body.position = arena.hex_center(a) + Vector3(0, 0.6, 0)
 			_tokens.add_child(body)
 	# A tied, locked pair: shackles on the ground and dimmed balls (_lock_links, _refresh_targets),

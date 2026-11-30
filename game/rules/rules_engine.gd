@@ -1175,6 +1175,105 @@ func _infection(s: GameState) -> void:
 		hero_damage(s, h, INFECTED_DAMAGE, false, INFECTED)
 
 
+# --- Stay, late draws, pairs, soft walls and stage words (GDD 10, JO1, 2026-11-30) -------
+
+## Whether `h` is its player's activated hero and Stays this turn.
+func stays(s: GameState, h: HeroState) -> bool:
+	return h != null and s.active.get(h.owner, "") == h.id and s.choices.has(h.owner) and not s.choices[h.owner]
+
+
+## Whether `h` is, or was, in a battle this turn (the battles the Battle phase found).
+func in_a_battle(s: GameState, h: HeroState, unresolved_only: bool = false) -> bool:
+	for b: Dictionary in s.battles:
+		if unresolved_only and JsonUtil.as_bool(b.get("resolved", false)):
+			continue
+		if JsonUtil.as_strings(b.get("heroes", [])).has(h.id):
+			return true
+	return false
+
+
+## As the End phase starts: the draws that were put off till then ("In the End Phase, if they weren't in a Battle,
+## draw 2 cards": a turn mod {"kind": "late_draw", "player", "amount", "hero"}; "hero" names the one that must have
+## been in no battle).
+func _late_draws(s: GameState) -> void:
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) != "late_draw":
+			continue
+		var must: HeroState = s.hero(str(m.get("hero", "")))
+		if must != null and in_a_battle(s, must):
+			continue
+		draw(s, s.player(JsonUtil.as_int(m.get("player", 0))), JsonUtil.as_int(m.get("amount", 0)))
+
+
+## As a battle starts: two heroes that moved together this turn (JOIN) and are both in it get the Power the card
+## named, each of them.
+func _pair_bonus(s: GameState, index: int) -> void:
+	if index < 0 or index >= s.battles.size():
+		return
+	var ids: PackedStringArray = JsonUtil.as_strings(s.battles[index].get("heroes", []))
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) != "pair" or JsonUtil.as_bool(m.get("used", false)):
+			continue
+		if not ids.has(str(m.get("a", ""))) or not ids.has(str(m.get("b", ""))):
+			continue
+		m["used"] = true
+		for id: String in [str(m.get("a", "")), str(m.get("b", ""))]:
+			var h: HeroState = s.hero(id)
+			if h != null and not h.is_ko():
+				h.add_bonus(h.phase_bonus, "pwr", JsonUtil.as_int(m.get("pwr", 0)))
+		s.event("pair_bonus", {"heroes": [m.get("a", ""), m.get("b", "")], "pwr": m.get("pwr", 0)})
+
+
+## Soft Wall: the wall on `a` (or a new one put there until the end of the turn) takes the hit this turn: a ball
+## that hits it stops there instead of bouncing.
+func soften_wall(s: GameState, a: Vector2i) -> String:
+	if not s.wall_at(a):
+		if not s.map().contains(a) or s.stage_at(a) != null or not s.is_free(a, false) or s.core_at(a) != null:
+			return "no wall there and no room for one"
+		var w := WallState.new()
+		w.id = "wall:%d" % (s.walls.size() + 1)
+		w.hexes.append(a)
+		w.until_turn = s.turn
+		s.walls.append(w)
+		s.event("wall", {"id": w.id, "hex": Hex.to_json(a), "until": s.turn})
+	s.turn_mods.append({"kind": "soft_wall", "hex": Hex.to_json(a)})
+	s.event("wall_soft", {"hex": Hex.to_json(a)})
+	return ""
+
+
+## The wall hexes that are soft this turn.
+func soft_walls(s: GameState) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "soft_wall":
+			out.append(JsonUtil.as_hex(m.get("hex", null)))
+	return out
+
+
+## Walls put down until the end of this turn are gone.
+func _expire_walls(s: GameState) -> void:
+	for i: int in range(s.walls.size() - 1, -1, -1):
+		var w: WallState = s.walls[i]
+		if w.until_turn >= 0 and s.turn >= w.until_turn:
+			s.event("wall_gone", {"id": w.id})
+			s.walls.remove_at(i)
+
+
+## What a stage's card says with one of the stage words (SILENCE, KB_BONUS, KO_DRAW) for a hero standing on it:
+## the number it names, 1 for a word without one, 0 when the hero is on no such stage.
+func stage_word(s: GameState, h: HeroState, verb: String) -> int:
+	var st: StageState = stage_under(s, h)
+	var card: CardDef = catalog.get_card(st.card_id) if st != null else null
+	var e: FxEffect = _effect_with(card, verb) if card != null else null
+	if e == null:
+		return 0
+	for a: Dictionary in e.actions:
+		if str(a["verb"]) == verb:
+			var args: PackedStringArray = a["args"]
+			return args[0].to_int() if not args.is_empty() else 1
+	return 0
+
+
 # --- bad effects (GDD 10, JO1, 2026-11-30) -----------------------------------------------
 
 ## Statuses that are bad effects when an opponent put them on: they hurt or limit a hero over time.
@@ -1277,6 +1376,9 @@ func ability_off(s: GameState, h: HeroState) -> bool:
 	for c: Dictionary in s.clouds:
 		if str(c.get("hero", "")) == h.id:
 			return true
+	# "In a Battle on this Stage, Heroes' abilities don't work" (SILENCE on the stage's card).
+	if s.phase == GameState.PHASE_BATTLE and h.is_on_map() and in_a_battle(s, h, true) and stage_word(s, h, "SILENCE") > 0:
+		return true
 	return false
 
 
@@ -1780,6 +1882,7 @@ func _set_phase(s: GameState, phase: String) -> void:
 	if phase == GameState.PHASE_END:
 		_burn(s)
 		_infection(s)
+		_late_draws(s)
 		_doom(s)
 		_late_heals(s)
 		_returns(s)
@@ -1995,6 +2098,7 @@ func _next_battle(s: GameState) -> void:
 	s.battle_index += 1
 	if s.battle_index < s.battles.size():
 		_start_card_round(s)
+		_pair_bonus(s, s.battle_index)
 		fx.fire_battle(s)
 
 
@@ -2188,8 +2292,10 @@ func _finish_battle(s: GameState, index: int) -> void:
 		if from == null:
 			continue
 		var way: int = JsonUtil.as_int(dirs[l.id]) if dirs.has(l.id) else Hex.direction_towards(from.hex, l.hex)
-		# "The knockback they take this Battle is doubled" (Soft Body).
-		knockback(s, l, way, kb * (2 if l.has_status("soft_body") else 1), best)
+		# "The knockback they take this Battle is doubled" (Soft Body). "Knockback from a Battle on this Stage is
+		# increased by 1" (KB_BONUS on the card of the stage the loser, or the winner it flies from, stands on).
+		var on_stage: int = maxi(stage_word(s, l, "KB_BONUS"), stage_word(s, from, "KB_BONUS"))
+		knockback(s, l, way, (kb + on_stage) * (2 if l.has_status("soft_body") else 1), best)
 	for h: HeroState in members:
 		h.tie_turns = 0
 		h.locked_with = PackedStringArray()
@@ -2407,6 +2513,10 @@ func hand_damage(s: GameState, p: PlayerState, cards: PackedStringArray, by: Str
 
 
 func knock_out(s: GameState, h: HeroState) -> void:
+	# "When a Hero on this Stage is KO'd, their player draws 2 cards" (KO_DRAW on the stage's card).
+	var ko_draw: int = stage_word(s, h, "KO_DRAW") if h.is_on_map() else 0
+	if ko_draw > 0:
+		draw(s, s.player(h.owner), ko_draw)
 	h.zone = HeroState.ZONE_KO
 	# The body it wore is gone with it; the hero it swapped with is back in its own numbers.
 	end_swap(s, h, "ko")
@@ -2618,6 +2728,7 @@ func _end_phase(s: GameState) -> void:
 		return
 	_expire_temp_evolutions(s)
 	_expire_clouds(s)
+	_expire_walls(s)
 	_drop_tokens(s)
 	s.event("turn_end")
 	s.turn += 1
@@ -3522,6 +3633,14 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 		_:
 			return "%s cards cannot be played" % card.type
 	p.energy -= cost
+	# "The next Evolution you play this turn costs 2 Energy less": a turn's cost change marked NEXT is for one card.
+	for i: int in s.turn_mods.size():
+		var cm: Dictionary = s.turn_mods[i]
+		var cm_args: PackedStringArray = JsonUtil.as_strings(cm.get("args", []))
+		if str(cm.get("kind", "")) == "cost" and JsonUtil.as_int(cm.get("player", -1)) == slot and cm_args.has("NEXT") \
+				and FxRuntime._cost_filter_ok(cm_args, card):
+			s.turn_mods.remove_at(i)
+			break
 	s.turn_plays.append({"player": slot, "card": cid, "hero": target.id if target != null else "", "phase": s.phase,
 		"battle": s.battle_index if s.phase == GameState.PHASE_BATTLE else -1})
 	_run_play_effects(s, slot, target, card)
@@ -3882,7 +4001,8 @@ func card_cost(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 	var mod: int = fx.cost_mod(s, p, card, hero) + fx.own_cost(s, p, card, hero)
 	if card.cost <= 0:
 		return maxi(card.cost + mod, 0)
-	return maxi(card.cost + mod, 1)
+	# A discount never takes a card under 1; a card may name a higher floor of its own (MIN_COST).
+	return maxi(card.cost + mod, maxi(1, fx.min_cost(card)))
 
 
 ## The heroes in the card round's context that this card may go to now (colour and first tag).

@@ -56,6 +56,33 @@ const CARDS: Array = [
 		"stats": {"hp": 0, "dmg": 3, "pwr": 4000, "rng": 2, "kb": 3}, "fx": "WOULD_KO:\nPASSIVE: STATUS SELF UNDEAD"},
 	{"id": "TF-041", "name": "Last Look", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"],
 		"fx": "WOULD_KO: DISCARD_PICK OPP 1; DRAW ME 1"},
+	# The rest.
+	{"id": "TF-050", "name": "Arrowhead", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: COST ME -2 EVOLUTION TURN NEXT"},
+	{"id": "TF-051", "name": "Alpha, Costly", "type": "Evolution", "color": "Red", "cost": 5, "evo": 1, "hero": "Alpha",
+		"stats": {"hp": 12, "dmg": 4, "pwr": 3000, "rng": 3, "kb": 2}, "fx": "PLAY: MIN_COST 4"},
+	{"id": "TF-052", "name": "Gunner", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 8, "dmg": 2, "pwr": 2000, "rng": 4, "kb": 1},
+		"fx": "BATTLE ONCE OPTIONAL: DEACTIVATE_CORE SELF 2 UPTO; BUFF SELF DMG 1 PER COUNT"},
+	{"id": "TF-053", "name": "Revolver", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: CORE_LIMIT EQUIPPED 3"},
+	{"id": "TF-054", "name": "Brooch", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PASSIVE: HEAL_MOD EQUIPPED 1 ABILITY\nPOSTROLL OPTIONAL RANGE: SACRIFICE; LADYBUG"},
+	{"id": "TF-055", "name": "Medic", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 10, "dmg": 3, "pwr": 2000, "rng": 3, "kb": 2},
+		"fx": "POSTROLL ONCE OPTIONAL RANGE: HEAL FRIENDLY 2"},
+	{"id": "TF-056", "name": "Old Friend", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"], "fx": "END: HEAL ALL_HIDDEN 1"},
+	{"id": "TF-057", "name": "Me Too", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: JOIN FRIENDLY 1000"},
+	{"id": "TF-058", "name": "Vigil", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PREROLL: REQUIRE STAYS\nPREROLL: DRAW_LATER ME 2 NO_BATTLE"},
+	{"id": "TF-059", "name": "Soften", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL RANGE: SOFT_WALL"},
+	{"id": "TFS-001", "name": "Harbour", "type": "Stage", "fx": "PASSIVE: BUFF EACH_HERO PWR 2000 STAYS"},
+	{"id": "TFS-002", "name": "Island", "type": "Stage", "fx": "REVEAL: DRAW ME 2"},
+	{"id": "TFS-003", "name": "Ruins", "type": "Stage", "fx": "PASSIVE: SILENCE"},
+	{"id": "TFS-004", "name": "Canals", "type": "Stage", "fx": "PASSIVE: KB_BONUS 1"},
+	{"id": "TFS-005", "name": "Coast", "type": "Stage", "fx": "PASSIVE: KO_DRAW 2"},
+	{"id": "TFS-006", "name": "Capital", "type": "Stage", "fx": "PASSIVE: COST ME -1 EVOLUTION"},
+	{"id": "TF-060", "name": "Brawler", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 10, "dmg": 3, "pwr": 2000, "rng": 3, "kb": 2},
+		"fx": "PASSIVE: BUFF SELF PWR 5000"},
+	{"id": "TF-061", "name": "Haze", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 8, "dmg": 4, "pwr": 3000, "rng": 2, "kb": 1},
+		"fx": "POSTROLL IF ACTIVATED: DAMAGE ALL_OTHER_IN_RANGE 2"},
+	{"id": "TF-062", "name": "Restraint", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: STATUS SELF SPARE_FRIENDS TURN"},
 ]
 
 
@@ -692,3 +719,257 @@ func test_a_hero_that_cannot_be_kod_this_turn_survives_a_lost_battle_at_0_hp() -
 	assert_false(a.is_ko(), "By Your Side comes first")
 	assert_eq(a.hp, 0, "it stays at 0 HP, and the form goes on")
 	assert_eq(a.temp_evo, "TF-040")
+
+
+# --- the rest -------------------------------------------------------------------------------------------
+
+## A revealed stage with that card, its centre on `at`.
+func _stage(s: GameState, card: String, at: Vector2i, revealed: bool = true) -> StageState:
+	var st := StageState.new()
+	st.id = "stage:%s" % card
+	st.card_id = card
+	st.owner = 0
+	st.placed = true
+	st.revealed = revealed
+	st.center = at
+	s.stages.append(st)
+	return st
+
+
+func test_the_next_evolution_costs_less_once_and_a_card_keeps_its_own_floor() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var p: PlayerState = s.player(0)
+	var a: HeroState = s.hero(ALPHA)
+	var plain: CardDef = catalog.get_card("TA-012")
+	var costly: CardDef = catalog.get_card("TF-051")
+	var before: int = engine.card_cost(s, p, plain, a)
+	assert_eq(engine.card_cost(s, p, costly, a), 5)
+	assert_eq(_play(s, 0, "TF-050"), "")
+	assert_eq(engine.card_cost(s, p, plain, a), maxi(before - 2, 1))
+	assert_eq(engine.card_cost(s, p, costly, a), 4, "5 - 2 would be 3: this card never costs less than 4")
+	assert_eq(engine.card_cost(s, p, catalog.get_card("TX-010"), a), 1, "an Action is not an Evolution")
+	# The first Evolution played takes the discount with it.
+	assert_eq(_play(s, 0, "TA-012", ALPHA), "")
+	assert_eq(engine.card_cost(s, p, costly, a), 5)
+
+
+func test_a_card_lets_the_heros_own_ability_deactivate_more_cores() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TF-052")
+	var g: HeroState = s.hero("p0:TF-052")
+	for i: int in 3:
+		var c := CoreState.new()
+		c.id = "core:t%d" % i
+		c.card_id = "CR1-001"
+		c.owner = 0
+		c.place = CoreState.ON_HERO
+		c.holder = g.id
+		s.cores.append(c)
+		g.cores.append(c.id)
+	var own: CardDef = catalog.get_card("TF-052")
+	var ctx: Dictionary = {"player": 0, "hero": g.id, "card": "TF-052", "stage": ""}
+	var ask: Dictionary = engine.fx._needed_choice(s, ctx, own.effects[0], own.effects[0].actions[0], null)
+	assert_eq(JsonUtil.as_array(ask.get("options", [])).size(), 3, "none, 1 or 2")
+	g.equipment.append("TF-053")
+	ask = engine.fx._needed_choice(s, ctx, own.effects[0], own.effects[0].actions[0], null)
+	assert_eq(JsonUtil.as_array(ask.get("options", [])).size(), 4, "up to 3 with the card on")
+	# Another card's effect on the same hero keeps its own number.
+	ctx["card"] = "TX-010"
+	ask = engine.fx._needed_choice(s, ctx, own.effects[0], own.effects[0].actions[0], null)
+	assert_eq(JsonUtil.as_array(ask.get("options", [])).size(), 3)
+
+
+func test_the_heros_own_ability_heals_more_and_the_equipment_gives_itself_up_for_a_ladybug_core() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TF-055")
+	var medic: HeroState = s.hero("p0:TF-055")
+	var b: HeroState = _near(s, BRAVO, medic.id, 0, 2)
+	b.hp = 5
+	medic.equipment.append("TF-054")
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": medic.id, "card": "TF-055", "index": 0})), "")
+	assert_eq(b.hp, 8, "2 from the ability and 1 more from the card")
+	# A heal by another card is not the hero's ability.
+	b.hp = 5
+	engine.fx.run(s, {"player": 0, "hero": medic.id, "card": "TX-010", "stage": ""}, FxEffect.parse_line("POSTROLL: HEAL FRIENDLY 2"))
+	assert_eq(b.hp, 7)
+	# The card goes to the graveyard for a Ladybug Core in range.
+	s.to_act = 0
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": medic.id, "card": "TF-054", "index": 1})), "")
+	var at: Vector2i = medic.hex + Hex.DIRECTIONS[4] * 2
+	assert_eq(_choose(s, 0, Hex.to_json(at)), "")
+	assert_false(medic.equipment.has("TF-054"))
+	assert_true(s.player(0).graveyard.has("TF-054"))
+	assert_eq(s.core_at(at).special, CoreState.LADYBUG)
+
+
+func test_heroes_hidden_in_a_companion_heal_as_the_end_phase_starts() -> void:
+	var s: GameState = _state()
+	var b: HeroState = s.hero(BRAVO)
+	b.zone = HeroState.ZONE_SHELTER
+	b.hp = 5
+	s.hero(ALPHA).hp = 5
+	s.player(0).assists.append("TF-056")
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(b.hp, 6)
+	assert_eq(s.hero(ALPHA).hp, 5, "only the hidden ones")
+
+
+func test_join_moves_the_hero_next_to_a_friend_and_they_fight_stronger_together() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 0, 3)
+	assert_eq(_play(s, 0, "TF-057"), "")
+	var options: Array = JsonUtil.as_array(_ask(s).get("options", []))
+	assert_eq(options.size(), 6, "the six hexes round the friend")
+	var to: Vector2i = b.hex + Hex.DIRECTIONS[2]
+	assert_eq(_choose(s, 0, Hex.to_json(to)), "")
+	assert_eq(a.hex, to)
+	# Both in the same battle: +1000 each as it starts. Alone in it: nothing.
+	_near(s, ECHO, ALPHA, 1)
+	s.phase = GameState.PHASE_BATTLE
+	s.battles = [{"heroes": [ALPHA, BRAVO, ECHO], "resolved": false}]
+	s.battle_index = -1
+	engine._next_battle(s)
+	assert_eq(engine.stat(s, a, "pwr"), 3000)
+	assert_eq(engine.stat(s, b, "pwr"), 4000)
+	var t: GameState = _state()
+	var b2: HeroState = _near(t, BRAVO, ALPHA, 0, 3)
+	assert_eq(_play(t, 0, "TF-057"), "")
+	_choose(t, 0, Hex.to_json(b2.hex + Hex.DIRECTIONS[2]))
+	_near(t, ECHO, ALPHA, 1)
+	t.phase = GameState.PHASE_BATTLE
+	t.battles = [{"heroes": [ALPHA, ECHO], "resolved": false}]
+	t.battle_index = -1
+	engine._next_battle(t)
+	assert_eq(engine.stat(t, t.hero(ALPHA), "pwr"), 2000)
+
+
+func test_a_card_only_for_a_hero_that_stays_draws_late_if_it_was_in_no_battle() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.choices = {0: true, 1: true}
+	assert_ne(_play(s, 0, "TF-058"), "", "the hero Rolls this turn")
+	assert_true(s.player(0).hand.has("TF-058"))
+	s.choices = {0: false, 1: true}
+	assert_eq(_play(s, 0, "TF-058"), "")
+	var hand: int = s.player(0).hand.size()
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(s.player(0).hand.size(), hand + 2)
+	# In a battle that turn: no draw.
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	t.choices = {0: false, 1: true}
+	assert_eq(_play(t, 0, "TF-058"), "")
+	var hand2: int = t.player(0).hand.size()
+	t.battles = [{"heroes": [ALPHA, ECHO], "resolved": true}]
+	engine._set_phase(t, GameState.PHASE_END)
+	assert_eq(t.player(0).hand.size(), hand2)
+
+
+func test_soft_wall_marks_a_wall_or_puts_one_down_for_the_turn() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var a: HeroState = s.hero(ALPHA)
+	var old := WallState.new()
+	old.id = "wall:1"
+	old.hexes.append(a.hex + Hex.DIRECTIONS[0] * 2)
+	s.walls.append(old)
+	assert_eq(_play(s, 0, "TF-059"), "")
+	var options: Array = JsonUtil.as_array(_ask(s).get("options", []))
+	assert_true(options.has(Hex.to_json(old.hexes[0])), "a wall in range")
+	var spot: Vector2i = a.hex + Hex.DIRECTIONS[3] * 2
+	assert_true(options.has(Hex.to_json(spot)), "or an empty hex in range")
+	assert_eq(_choose(s, 0, Hex.to_json(old.hexes[0])), "")
+	assert_eq(engine.soft_walls(s), [old.hexes[0]] as Array[Vector2i])
+	assert_eq(s.walls.size(), 1, "the wall that was there, no new one")
+	# A new one lasts the turn.
+	assert_eq(_play(s, 0, "TF-059"), "")
+	assert_eq(_choose(s, 0, Hex.to_json(spot)), "")
+	assert_eq(s.walls.size(), 2)
+	assert_true(s.wall_at(spot))
+	assert_true(engine.soft_walls(s).has(spot))
+	engine._end_phase(s)
+	assert_eq(s.walls.size(), 1, "gone with the turn; the old wall stays")
+	assert_true(s.wall_at(old.hexes[0]))
+
+
+func test_a_stage_gives_power_to_a_hero_that_stays_on_it() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	_stage(s, "TFS-001", a.hex)
+	s.choices = {0: true, 1: true}
+	assert_eq(engine.stat(s, a, "pwr"), 2000, "it Rolls")
+	s.choices = {0: false, 1: true}
+	assert_eq(engine.stat(s, a, "pwr"), 4000)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 0)
+	assert_eq(engine.stat(s, b, "pwr"), 3000, "a hero that was not activated did not Stay")
+
+
+func test_a_stage_lets_whoever_revealed_it_draw() -> void:
+	var s: GameState = _state()
+	var e: HeroState = s.hero(ECHO)
+	var st: StageState = _stage(s, "TFS-002", e.hex, false)
+	var hand: int = s.player(1).hand.size()
+	engine.reveal_stage(s, st, e)
+	assert_eq(s.player(1).hand.size(), hand + 2)
+
+
+func test_on_a_stage_of_silence_abilities_do_not_work_in_a_battle() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TF-060")
+	var brawler: HeroState = s.hero("p0:TF-060")
+	_stage(s, "TFS-003", brawler.hex)
+	assert_eq(engine.stat(s, brawler, "pwr"), 7000, "outside a battle its ability works")
+	_near(s, ECHO, brawler.id, 0)
+	s.phase = GameState.PHASE_BATTLE
+	s.battles = [{"heroes": [brawler.id, ECHO], "resolved": false}]
+	s.battle_index = 0
+	assert_eq(engine.stat(s, brawler, "pwr"), 2000, "in a battle on that stage it does not")
+	# A hero in the same battle that does not stand on the stage keeps its ability.
+	brawler.hex += Hex.DIRECTIONS[3] * 3
+	assert_eq(engine.stat(s, brawler, "pwr"), 7000)
+
+
+func test_on_a_stage_of_knockback_a_battle_knocks_one_further() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	var e: HeroState = s.hero(ECHO)
+	var at: Vector2i = e.hex
+	_stage(s, "TFS-004", at)
+	s.hero(ALPHA).phase_bonus["pwr"] = 5000
+	_fight(s)
+	assert_eq(Hex.distance(e.hex, at), 3, "Alpha's Knockback of 2, and 1")
+
+
+func test_a_hero_kod_on_a_stage_lets_its_player_draw() -> void:
+	var s: GameState = _state()
+	var e: HeroState = s.hero(ECHO)
+	_stage(s, "TFS-005", e.hex)
+	var hand: int = s.player(1).hand.size()
+	engine.hero_damage(s, e, 99, true, ALPHA)
+	assert_true(e.is_ko())
+	assert_eq(s.player(1).hand.size(), hand + 2)
+	assert_eq(s.player(0).hand.size(), 5, "its own player, not the other")
+
+
+func test_on_a_stage_evolutions_for_the_heroes_on_it_cost_less() -> void:
+	var s: GameState = _state()
+	var p: PlayerState = s.player(0)
+	var a: HeroState = s.hero(ALPHA)
+	var costly: CardDef = catalog.get_card("TF-051")
+	assert_eq(engine.card_cost(s, p, costly, a), 5)
+	_stage(s, "TFS-006", a.hex)
+	assert_eq(engine.card_cost(s, p, costly, a), 4)
+	assert_eq(engine.card_cost(s, p, catalog.get_card("TX-010"), a), 1, "only Evolutions")
+	a.hex += Hex.DIRECTIONS[0] * 4
+	assert_eq(engine.card_cost(s, p, costly, a), 5, "off the stage: the full price")
+
+
+func test_a_hero_that_spares_its_friends_hurts_only_the_other_side_with_its_own_ability() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL, "TF-061")
+	var haze: String = "p0:TF-061"
+	_near(s, BRAVO, haze, 0, 2)
+	_near(s, ECHO, haze, 3, 2)
+	assert_eq(_play(s, 0, "TF-062"), "")
+	engine._set_phase(s, GameState.PHASE_POSTROLL)
+	assert_eq(s.hero(ECHO).hp, 8, "the opponent in range is hit")
+	assert_eq(s.hero(BRAVO).hp, 12, "its friend is spared")
+	# Without the card everyone in range is hit.
+	var t: GameState = _state(GameState.PHASE_PREROLL, "TF-061")
+	_near(t, BRAVO, haze, 0, 2)
+	engine._set_phase(t, GameState.PHASE_POSTROLL)
+	assert_eq(t.hero(BRAVO).hp, 10)

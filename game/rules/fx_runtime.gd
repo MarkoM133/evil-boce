@@ -584,7 +584,12 @@ func heal_mod(s: GameState, ctx: Dictionary, h: HeroState) -> int:
 					continue
 				var args: PackedStringArray = a["args"]
 				var owner: HeroState = src["hero"]
-				if args.has("BY"):
+				if args.has("ABILITY"):
+					# "The equipped Hero's ability heals 1 additional HP": the healer is that hero, by its own card.
+					var own: CardDef = engine.stat_card(owner) if owner != null else null
+					if own != null and str(ctx.get("hero", "")) == owner.id and str(ctx.get("card", "")) == own.id:
+						total += args[0].to_int()
+				elif args.has("BY"):
 					if played and owner != null and str(ctx.get("hero", "")) == owner.id:
 						total += args[0].to_int()
 				elif _passive_applies(s, src, str(a["target"]), h):
@@ -766,6 +771,8 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 		"ACTIVATED":
 			var hero_id: String = str(ctx.get("hero", ""))
 			return not hero_id.is_empty() and s.active.get(JsonUtil.as_int(ctx.get("player", -1)), "") == hero_id
+		"STAYS":
+			return engine.stays(s, s.hero(str(ctx.get("hero", ""))))
 		"OPP_EQUIPPED":
 			# In a battle only the heroes in it count, else every enemy on the map.
 			var team: int = s.team_of(JsonUtil.as_int(ctx.get("player", 0)))
@@ -884,6 +891,9 @@ func passive_stat(s: GameState, h: HeroState, key: String) -> int:
 					continue
 				if not _passive_applies(s, src, str(a["target"]), h):
 					continue
+				# "A Hero on this Stage that Stays this turn gets …".
+				if args.has("STAYS") and not engine.stays(s, h):
+					continue
 				total += args[1].to_int() * _per(s, src, h, args)
 	return total
 
@@ -937,6 +947,12 @@ func cost_mod(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nul
 				if str(a["verb"]) != "COST":
 					continue
 				var args: PackedStringArray = a["args"]
+				var on: StageState = src["stage"]
+				if on != null:
+					# A stage: cards played for a hero that stands on it ("Evolutions played for Heroes on this Stage cost …").
+					if hero != null and hero.is_on_map() and on.covers(hero.hex) and _cost_filter_ok(args, card):
+						total += args[0].to_int()
+					continue
 				var mine: bool = JsonUtil.as_int(src["player"]) == p.slot
 				if (str(a["target"]) == "ME") != mine:
 					continue
@@ -1238,6 +1254,23 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		return {"player": who, "kind": "hero", "options": ids, "prompt": prompt}
 	match verb:
 		# Team Bucciarati (2026-11-30).
+		"JOIN":
+			var hosts: Array = _hero_options(s, ctx, e, target, verb).filter(func(id: Variant) -> bool: return not _join_hexes(s, me, s.hero(str(id))).is_empty())
+			if me == null or hosts.is_empty():
+				return {"error": "no friendly hero to move next to"}
+			if hosts.size() > 1:
+				return {"player": player, "kind": "hero", "options": hosts, "prompt": "Move next to whom"}
+		"JOIN_HEX":
+			var beside: Array = _join_hexes(s, me, s.hero(args[0]))
+			if beside.is_empty():
+				return {"error": "no free space next to that hero"}
+			if beside.size() > 1:
+				return {"player": player, "kind": "hex", "options": beside, "prompt": "Where to"}
+		"SOFT_WALL":
+			var soft: Array = _soft_wall_options(s, ctx, e)
+			if soft.is_empty():
+				return {"error": "no wall in reach and no room for one"}
+			return {"player": player, "kind": "hex", "options": soft, "prompt": "Which wall, or where a new one goes"}
 		"KO_REACT":
 			var falling: HeroState = s.hero(args[0])
 			if falling == null or falling.is_ko():
@@ -1355,8 +1388,8 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if args.has("PICK") and mine.size() > 1:
 				return {"player": JsonUtil.as_int(shown.get("winner", -1)), "kind": "hero", "options": mine, "prompt": "Who gets +%s %s?" % [args[1], args[0]]}
 		"SACRIFICE":
-			if not s.player(player).assists.has(str(ctx.get("card", ""))):
-				return {"error": "that Assist is not in play"}
+			if not s.player(player).assists.has(str(ctx.get("card", ""))) and (me == null or not me.equipment.has(str(ctx.get("card", "")))):
+				return {"error": "that card is not in play"}
 		"PAY":
 			if s.player(player).energy < args[0].to_int():
 				return {"error": "not enough energy (%d, costs %s)" % [s.player(player).energy, args[0]]}
@@ -1478,7 +1511,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		"DEACTIVATE_CORE":
 			if args.has("UPTO"):
 				# "up to n": the player picks how many (0 is allowed).
-				var most: int = mini(args[0].to_int(), me.cores.size() if me != null else 0)
+				var most: int = mini(maxi(args[0].to_int(), _core_limit(s, ctx, me)), me.cores.size() if me != null else 0)
 				var labels: Array = ["None"]
 				for k: int in range(1, most + 1):
 					labels.append("%d core%s" % [k, "" if k == 1 else "s"])
@@ -1556,6 +1589,35 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					dirs[args[0]] = JsonUtil.as_int(answer) - 1
 				s.battles[fought]["kb_dirs"] = dirs
 			return ""
+		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW":
+			return ""
+		"JOIN":
+			var hosts: Array = _hero_options(s, ctx, e, target, verb).filter(func(id: Variant) -> bool: return not _join_hexes(s, me, s.hero(str(id))).is_empty())
+			var host: String = str(answer) if answer != null else (str(hosts[0]) if not hosts.is_empty() else "")
+			if not hosts.has(host):
+				return "no friendly hero to move next to"
+			var join_steps: Array[Dictionary] = [{"verb": "JOIN_HEX", "target": "", "args": PackedStringArray([host, args[0] if not args.is_empty() else "0"])}]
+			return _hand_on(s, ctx, e, a, join_steps)
+		"JOIN_HEX":
+			var friend: HeroState = s.hero(args[0])
+			var beside: Array = _join_hexes(s, me, friend)
+			var to: Variant = answer if answer != null else (beside[0] if not beside.is_empty() else null)
+			if to == null:
+				return "no free space next to that hero"
+			_put_hero(s, me, JsonUtil.as_hex(to), s.team_of(player))
+			var both: int = args[1].to_int() if args.size() > 1 else 0
+			if both != 0:
+				s.turn_mods.append({"kind": "pair", "a": me.id, "b": friend.id, "pwr": both})
+			return ""
+		"DRAW_LATER":
+			var late: int = player if target == "ME" else engine.other_slot(s, player)
+			s.turn_mods.append({"kind": "late_draw", "player": late, "amount": args[0].to_int(),
+				"hero": me.id if me != null and args.has("NO_BATTLE") else ""})
+			return ""
+		"SOFT_WALL":
+			if answer == null:
+				return "pick a wall, or a hex for one"
+			return engine.soften_wall(s, JsonUtil.as_hex(answer))
 		"KO_REACT":
 			var falling: HeroState = s.hero(args[0])
 			if falling == null or falling.is_ko():
@@ -1804,8 +1866,14 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					dh.add_bonus(dh.phase_bonus, args[0].to_lower(), args[1].to_int())
 					s.event("duel_buff", {"stage": ctx.get("stage", ""), "hero": dh.id, "stat": args[0].to_lower(), "amount": args[1].to_int()})
 		"SACRIFICE":
-			if not engine.discard_assist(s, player, str(ctx.get("card", "")), "sacrificed"):
-				return "that Assist is not in play"
+			# "You may put this card into the graveyard": an Assist, or the Equipment on the hero.
+			var gone_card: String = str(ctx.get("card", ""))
+			if me != null and me.equipment.has(gone_card):
+				me.equipment.remove_at(me.equipment.find(gone_card))
+				s.player(me.owner).graveyard.append(gone_card)
+				s.event("equipment_removed", {"card": gone_card, "hero": me.id, "why": "sacrificed"})
+			elif not engine.discard_assist(s, player, gone_card, "sacrificed"):
+				return "that card is not in play"
 		"PREVENT":
 			s.turn_mods.append({"kind": "prevent", "hero": args[0], "max": args[1].to_int()})
 		"HEAL_LATER":
@@ -2132,7 +2200,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if me == null:
 				return "no hero"
 			if args.has("UPTO"):
-				var k: int = mini(JsonUtil.as_int(answer, 0), me.cores.size())
+				var k: int = mini(mini(JsonUtil.as_int(answer, 0), maxi(args[0].to_int(), _core_limit(s, ctx, me))), me.cores.size())
 				for _i: int in k:
 					engine.deactivate_core(s, me, me.cores[0])
 				ctx["count"] = k
@@ -2370,6 +2438,10 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 					var h: HeroState = s.hero(id)
 					if h != null and not h.is_ko() and s.team_of(h.owner) == s.team_of(player):
 						out.append(h)
+		"ALL_HIDDEN":
+			for h: HeroState in s.heroes:
+				if h.is_hidden() and s.team_of(h.owner) == s.team_of(player):
+					out.append(h)
 		"ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE":
 			# The heroes of the battle the context names, else the one being fought: the other side's, or everyone
 			# but SELF ("each Opponent's Hero in this Battle", "each other Hero in this Battle, friendly or not").
@@ -2420,6 +2492,12 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 			for h: HeroState in pool:
 				if richest >= 0 and h.owner == richest:
 					out.append(h)
+	# "This turn, your Hero's ability doesn't affect friendly Heroes" (STATUS SELF SPARE_FRIENDS TURN): the hero's own
+	# card leaves its own side alone.
+	if me != null and me.has_status("spare_friends") and target != "SELF" and target != "EQUIPPED":
+		var own_card: CardDef = engine.stat_card(me)
+		if own_card != null and str(ctx.get("card", "")) == own_card.id:
+			out = out.filter(func(h: HeroState) -> bool: return not s.same_team(h, me))
 	# WITH {Tag} and HP <n> narrow a group (one hero picked by the player was narrowed as it was offered).
 	if not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY", "LAST", "PAID", "CARD_HERO"].has(target):
 		out = out.filter(func(h: HeroState) -> bool: return _narrowed(s, ctx, h))
@@ -2504,6 +2582,57 @@ func _move_options(s: GameState, h: HeroState, steps: int) -> Array:
 				next.append(n)
 				out.append(Hex.to_json(n))
 		frontier = next
+	return out
+
+
+## MIN_COST on the card itself: the least it ever costs (0: the usual floor).
+func min_cost(card: CardDef) -> int:
+	var least: int = 0
+	for e: FxEffect in card.effects:
+		for a: Dictionary in e.actions:
+			if str(a["verb"]) == "MIN_COST":
+				var args: PackedStringArray = a["args"]
+				least = maxi(least, args[0].to_int())
+	return least
+
+
+## CORE_LIMIT: how many cores this hero's own ability may deactivate when a passive in play says more ("The equipped
+## Hero's ability can deactivate up to 3 Cores"); 0 when the effect is not the hero's own, or nothing says so.
+func _core_limit(s: GameState, ctx: Dictionary, me: HeroState) -> int:
+	var own: CardDef = engine.stat_card(me) if me != null else null
+	if own == null or str(ctx.get("card", "")) != own.id:
+		return 0
+	var most: int = 0
+	for src: Dictionary in sources(s):
+		var card: CardDef = src["card"]
+		for e: FxEffect in card.effects_when("PASSIVE"):
+			for a: Dictionary in e.actions:
+				if str(a["verb"]) == "CORE_LIMIT" and _passive_applies(s, src, str(a["target"]), me) and cond_ok(s, _ctx_of(src), e):
+					var args: PackedStringArray = a["args"]
+					most = maxi(most, args[0].to_int())
+	return most
+
+
+## Free hexes next to `friend` that `me` could stand on (JOIN).
+func _join_hexes(s: GameState, me: HeroState, friend: HeroState) -> Array:
+	var out: Array = []
+	if me == null or friend == null or not friend.is_on_map():
+		return out
+	var gap: int = 1 + (1 if me.big else 0) + (1 if friend.big else 0)
+	for a: Vector2i in Hex.ring(friend.hex, gap):
+		if a != me.hex and s.is_free(a, me.big, me):
+			out.append(Hex.to_json(a))
+	return out
+
+
+## Hexes a SOFT_WALL may name: a wall hex, or a hex a wall may be put on; with RANGE those SELF reaches.
+func _soft_wall_options(s: GameState, ctx: Dictionary, e: FxEffect) -> Array:
+	var out: Array = _wall_options(s, ctx, e)
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	for w: WallState in s.walls:
+		for a: Vector2i in w.hexes:
+			if not e.range or (me != null and engine.reaches_hex(s, me, a)):
+				out.append(Hex.to_json(a))
 	return out
 
 

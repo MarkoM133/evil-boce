@@ -4,6 +4,8 @@ extends RefCounted
 
 var id: String = ""
 var hexes: Array[Vector2i] = []
+## The turn at whose end the wall goes (-1: it stays for the match). A Soft Wall's own wall lasts the turn.
+var until_turn: int = -1
 
 
 func covers(a: Vector2i) -> bool:
@@ -14,12 +16,16 @@ func to_dict() -> Dictionary:
 	var list: Array = []
 	for a: Vector2i in hexes:
 		list.append(Hex.to_json(a))
-	return {"id": id, "hexes": list}
+	var d: Dictionary = {"id": id, "hexes": list}
+	if until_turn >= 0:
+		d["until"] = until_turn
+	return d
 
 
 static func from_dict(d: Dictionary) -> WallState:
 	var w := WallState.new()
 	w.id = str(d.get("id", ""))
+	w.until_turn = JsonUtil.as_int(d.get("until", -1), -1)
 	for v: Variant in JsonUtil.as_array(d.get("hexes", [])):
 		w.hexes.append(JsonUtil.as_hex(v))
 	return w

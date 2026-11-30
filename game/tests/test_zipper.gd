@@ -323,3 +323,45 @@ func test_a_kicked_ball_turns_and_keeps_its_speed_once() -> void:
 	assert_true(seen[0].kicked)
 	assert_almost_eq(seen[0].kick_deg, 30.0, 0.01)
 	assert_lt(ball.global_position.z, -tuning.hex_spacing(), "it ended off the line it was thrown along")
+
+
+# --- a soft wall on the table (GDD 10, JO1: "balls that hit it stop instead of bouncing") ----------------
+
+func _wall(at: Vector3, soft: bool) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = BallBody.LAYER_GROUND
+	body.collision_mask = 0
+	body.add_to_group("walls")
+	body.set_meta("wall", "w")
+	body.set_meta("soft", soft)
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = tuning.hex_size * 0.92
+	cyl.height = 1.2
+	shape.shape = cyl
+	body.add_child(shape)
+	add_child_autofree(body)
+	body.global_position = at + Vector3(0, 0.6, 0)
+
+
+func test_a_ball_that_hits_a_soft_wall_stops_there_and_a_plain_wall_sends_it_back() -> void:
+	_ground()
+	var world := ZipWorld.new(tuning)
+	var gap: float = tuning.hex_spacing() * 6.0
+	# A plain wall: the ball bounces back a good way.
+	var plain: BallBody = _ball(world, "plain", Vector3(0, 0, 0))
+	_wall(Vector3(gap, 0, 0), false)
+	await wait_physics_frames(5)
+	var r: RollResult = await _throw(plain, Vector3(1, 0, 0), 0.9)
+	assert_not_null(r)
+	var back: float = gap - plain.global_position.x
+	assert_gt(back, tuning.hex_spacing() * 2.5, "it came back off the wall")
+	# A soft one: it stops where it hit.
+	var soft: BallBody = _ball(world, "soft", Vector3(0, 0, 40))
+	_wall(Vector3(gap, 0, 40), true)
+	await wait_physics_frames(5)
+	var r2: RollResult = await _throw(soft, Vector3(1, 0, 0), 0.9)
+	assert_not_null(r2)
+	assert_lt(gap - soft.global_position.x, tuning.hex_spacing() * 1.6, "it stopped at the wall")
+	if r2 != null:
+		assert_eq(r2.walls_hit, 1)

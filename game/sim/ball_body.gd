@@ -55,6 +55,8 @@ var pace: float = 1.0
 var _pace_due: bool = false
 ## A kick waiting for the next physics step: the degrees to turn by (NAN: none).
 var _kick_due: float = NAN
+## The ball hit a soft wall (a wall body with the meta "soft"): it stops where it is in the next physics step.
+var _stop_due: bool = false
 ## Velocity one and two physics steps back: by the time a contact is reported the step that
 ## made it is already solved, so the speed before the hit is the older one.
 var _prev_velocity: Vector3 = Vector3.ZERO
@@ -211,6 +213,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				state.transform = t
 				_jumped = true
 	var v: Vector3 = state.linear_velocity
+	if _stop_due:
+		_stop_due = false
+		state.linear_velocity = Vector3(0.0, minf(v.y, 0.0), 0.0)
+		return
 	if not is_nan(_kick_due):
 		var turned: Vector2 = Vector2(v.x, v.z).rotated(-deg_to_rad(_kick_due))
 		_kick_due = NAN
@@ -397,3 +403,6 @@ func _on_body_entered(body: Node) -> void:
 			bumped.emit(self, true, hit)
 			_walls_seen.append(key)
 			_result.walls_hit += 1
+		# A soft wall (Soft Wall, GDD 10): the ball stops where it hit instead of bouncing.
+		if body.has_meta("soft") and body.get_meta("soft"):
+			_stop_due = true
