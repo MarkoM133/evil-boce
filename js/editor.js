@@ -1384,6 +1384,19 @@ export function createEditor(env) {
         // ostane stara kad se promijeni samo renderer (Onigashima: "most Power" kao ikona).
         h('button', { class: 'ghost', type: 'button', title: 'Draw the published picture again with the current card look (no draft needed)',
           disabled: !canPublish() || w.new || !!ed.drafts?.cards?.[w.id], onclick: () => env.guard(redrawPicture) }, 'Redraw picture'));
+      // Remove art (Marko 2026-11-30): a card not in the game yet goes back to "no art". Only the card's link to the
+      // picture goes; the file stays (another card may use it). An edit like any other: Undo, then Save.
+      if (w.new && w.art) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canWrite() || lockBusy(), title: 'The card goes back to no art; the picture file stays',
+        onclick: () => {
+          if (!confirm(`Remove the art from ${w.name || w.id}? The card goes back to no art (the picture file stays). Save to keep it.`)) return;
+          snap(true);
+          delete w.art;
+          delete w.artCrop;
+          ed.art = ed.artFor = null;
+          changed();
+          env.render();
+          env.toast('Art removed. Save to keep it.');
+        } }, 'Remove art'));
       if (w.new && !w.token && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
         title: canPublish() ? 'Give this card another code in its set; the unpublished cards in between move one place' : 'Moving a card needs the shared folder open on a computer',
         onclick: () => env.guard(moveCard) }, 'Move to another code…'));
@@ -3305,7 +3318,10 @@ export function createEditor(env) {
     const w = ed.work;
     if (ed.dirty && !confirm('Discard the unsaved changes to this card?')) return;
     const copy = cardOf(w);
-    for (const k of ['image', 'imageHash', 'imageRot', 'imageRotHash', 'sprite', 'spriteHash', 'rev', 'deleted', 'fx', 'fxStatus', 'fxRead', 'aliases', 'updated', 'who', 'new']) delete copy[k];
+    // A new card always starts with no art (Marko 2026-11-30): copies took the art of the card they came from and
+    // stood as if they had their own.
+    for (const k of ['image', 'imageHash', 'imageRot', 'imageRotHash', 'sprite', 'spriteHash', 'rev', 'deleted', 'fx', 'fxStatus', 'fxRead', 'aliases', 'updated', 'who', 'new',
+      'art', 'artCrop', 'status']) delete copy[k];
     startCard(w.token ? nextTokenId(makerOf(w.id)) : nextId(setOf(w.id)), { ...copy, name: `${w.name ?? ''} (copy)` });
   }
 
