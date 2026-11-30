@@ -1454,6 +1454,7 @@ func _sync() -> void:
 		# A hero that ignores terrain (its card says so): the sim rolls its ball as on plain ground.
 		if _bodies.has(h.id):
 			_bodies[h.id].ignores_terrain = engine.ignores_terrain(state, h)
+			_bodies[h.id].pace = engine.pace(state, h)
 	_rebuild_tokens()
 	# The bands first: they say which battle the table still shows (MatchHud.shown_battle).
 	hud.scan_log()

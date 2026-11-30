@@ -47,6 +47,12 @@ var _snap_tween: Tween
 var planted: bool = false
 ## A ball that ignores terrain (set by whoever runs the game): Ice, Mud and Wind do nothing to it, a hill still does.
 var ignores_terrain: bool = false
+## Half speed (GDD 10, JO1): the ball's pace, set by whoever runs the game. Under 1 it is thrown that much slower,
+## starts that much slower when a hit wakes it, and slows down that much less: at 0.5 it goes half as far in the
+## same time.
+var pace: float = 1.0
+## A hit woke the ball: its first speed is cut to its pace in the next physics step.
+var _pace_due: bool = false
 ## Velocity one and two physics steps back: by the time a contact is reported the step that
 ## made it is already solved, so the speed before the hit is the older one.
 var _prev_velocity: Vector3 = Vector3.ZERO
@@ -144,7 +150,7 @@ func launch(dir: Vector3, power: float) -> void:
 	planted = false
 	_begin(true, p)
 	sleeping = false
-	linear_velocity = flat * tuning.launch_speed(wt) * pow(p, tuning.power_exponent)
+	linear_velocity = flat * tuning.launch_speed(wt) * pow(p, tuning.power_exponent) * pace
 
 
 func is_grounded() -> bool:
@@ -193,6 +199,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				state.transform = t
 				_jumped = true
 	var v: Vector3 = state.linear_velocity
+	if _pace_due:
+		_pace_due = false
+		v = Vector3(v.x * pace, v.y, v.z * pace)
 	# The table is flat: nothing should push a ball upwards. Hills and wind are pushes along
 	# the ground, and only on rolling balls, so a ball at rest stays put.
 	v.y = minf(v.y, 0.0)
@@ -204,13 +213,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if speed <= 0.0:
 		state.linear_velocity = v
 		return
-	var drop: float = tuning.deceleration * (1.0 if ignores_terrain else world.friction_factor_at(state.transform.origin)) * state.step
+	var drop: float = tuning.deceleration * pace * (1.0 if ignores_terrain else world.friction_factor_at(state.transform.origin)) * state.step
 	var k: float = maxf(0.0, speed - drop) / speed
 	if planted and motion == Motion.MOVING:
 		# Only as fast as still stops within the planted distance from where it was bumped.
 		var gone: float = Vector2(state.transform.origin.x - _wake_pos.x, state.transform.origin.z - _wake_pos.z).length()
 		var left: float = maxf(0.0, tuning.planted_max_hexes * tuning.hex_spacing() - gone)
-		var most: float = sqrt(2.0 * tuning.deceleration * left)
+		var most: float = sqrt(2.0 * tuning.deceleration * pace * left)
 		if speed * k > most:
 			k = most / speed
 	var out := Vector3(v.x * k, v.y, v.z * k)
@@ -236,6 +245,7 @@ func _physics_process(delta: float) -> void:
 	match motion:
 		Motion.RESTING:
 			if horizontal_speed() > tuning.wake_speed:
+				_pace_due = pace < 1.0
 				_begin(false, 0.0)
 		Motion.MOVING:
 			if step.length_squared() > 0.0:

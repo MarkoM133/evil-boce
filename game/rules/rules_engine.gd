@@ -1223,6 +1223,32 @@ func _expire_clouds(s: GameState) -> void:
 			s.clouds.remove_at(i)
 
 
+# --- Half speed (GDD 10, JO1, 2026-11-30) ------------------------------------------------
+
+## "Their ball moves at half speed": at half the speed and half the slow-down it goes half as far.
+const HALF_PACE: float = 0.5
+
+
+## This turn hero `h`'s ball moves at half speed: every move of it, a roll and a knockback alike, goes half as far
+## (Marko 2026-11-30). A turn mod {"kind": "half_speed", "hero"}; once is enough.
+func slow_hero(s: GameState, h: HeroState) -> void:
+	if h == null or h.is_ko() or pace(s, h) < 1.0:
+		return
+	s.turn_mods.append({"kind": "half_speed", "hero": h.id})
+	s.event("slowed", {"hero": h.id})
+
+
+## The pace of a hero's ball this turn: 1, or HALF_PACE while it moves at half speed. The match scene gives it to
+## the ball (BallBody.pace) and the bot previews its throws with it.
+func pace(s: GameState, h: HeroState) -> float:
+	if h == null:
+		return 1.0
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "half_speed" and str(m.get("hero", "")) == h.id:
+			return HALF_PACE
+	return 1.0
+
+
 # --- Zipper (GDD 10, JO1, 2026-11-30) ----------------------------------------------------
 
 ## "" when a Zipper may be put on `a`: an empty hex of the map (the start zones are not part of it), not on a stage.
@@ -2264,7 +2290,8 @@ func knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: int = 
 		s.event("knockback_launched", {"hero": h.id, "dir": dir, "steps": steps})
 		return
 	var was: StageState = begin_move(s, h)
-	_grid_knockback(s, h, dir, steps)
+	# At half speed it goes half as far (the table does this in its physics; on the grid: half the steps, rounded up).
+	_grid_knockback(s, h, dir, steps if pace(s, h) >= 1.0 else (steps + 1) / 2)
 	end_move(s, h, was, by_team)
 
 

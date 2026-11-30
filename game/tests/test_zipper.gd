@@ -229,3 +229,45 @@ func test_a_ball_that_starts_on_a_zipper_does_not_go_through_it() -> void:
 		return
 	assert_eq(r.zips, 0, "only a ball that rolls onto it")
 	assert_gt(ball.global_position.x, world.center(entry).x)
+
+
+# --- half speed on the table (GDD 10, JO1: "their ball moves at half speed") ---------------------------
+
+func test_a_real_ball_at_half_pace_goes_half_as_far_thrown_or_hit() -> void:
+	_ground()
+	var world := ZipWorld.new(tuning)
+	var whole: BallBody = _ball(world, "whole", world.center(Vector2i(0, 0)))
+	var half: BallBody = _ball(world, "half", world.center(Vector2i(0, 12)))
+	half.pace = 0.5
+	await wait_physics_frames(5)
+	var from_whole: Vector3 = whole.global_position
+	var from_half: Vector3 = half.global_position
+	var r: RollResult = await _throw(whole, Vector3(1, 0, 0), 0.7)
+	var slow: RollResult = await _throw(half, Vector3(1, 0, 0), 0.7)
+	assert_not_null(r)
+	assert_not_null(slow)
+	var far: float = (whole.global_position - from_whole).length()
+	assert_almost_eq((half.global_position - from_half).length(), far * 0.5, tuning.hex_spacing() * 0.7, "thrown: half the way")
+	if r != null and slow != null:
+		assert_almost_eq(slow.duration, r.duration, r.duration * 0.25, "in about the same time: it is slower, not stopped sooner")
+	# Hit by another ball: the same hit carries a slowed ball half as far.
+	var d_plain: float = await _hit_distance(world, Vector2i(0, 24), 1.0)
+	var d_slow: float = await _hit_distance(world, Vector2i(0, 36), 0.5)
+	assert_gt(d_plain, tuning.hex_spacing(), "the hit moved it")
+	assert_almost_eq(d_slow, d_plain * 0.5, d_plain * 0.3)
+
+
+## A ball at pace `pace` rests on `at`; another is thrown straight into it. How far the resting one went.
+func _hit_distance(world: ZipWorld, at: Vector2i, pace: float) -> float:
+	var target: BallBody = _ball(world, "target%d" % at.y, world.center(at))
+	target.pace = pace
+	var hitter: BallBody = _ball(world, "hitter%d" % at.y, world.center(at + Vector2i(-3, 0)))
+	await wait_physics_frames(5)
+	var from: Vector3 = target.global_position
+	var dir: Vector3 = (from - hitter.global_position).normalized()
+	await _throw(hitter, dir, 0.8)
+	for _i: int in 600:
+		if target.motion == BallBody.Motion.RESTING:
+			break
+		await wait_physics_frames(1)
+	return (target.global_position - from).length()

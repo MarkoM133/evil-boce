@@ -541,3 +541,41 @@ func test_clouds_survive_a_save() -> void:
 	assert_eq(t.clouds.size(), 1)
 	assert_true(engine.ability_off(t, t.hero(ALPHA)))
 	assert_eq(engine.cloud_cells(t), engine.cloud_cells(s))
+
+
+# --- Half speed -----------------------------------------------------------------------------------
+
+func test_a_slowed_hero_moves_at_half_pace_until_the_turn_ends() -> void:
+	var s: GameState = _state()
+	var e: HeroState = s.hero(ECHO)
+	assert_eq(engine.pace(s, e), 1.0)
+	engine.slow_hero(s, e)
+	engine.slow_hero(s, e)
+	assert_eq(engine.pace(s, e), RulesEngine.HALF_PACE)
+	assert_eq(_events(s, "slowed").size(), 1, "once is enough")
+	assert_eq(engine.pace(s, s.hero(ALPHA)), 1.0, "only that hero")
+	# It is a turn mod: gone with the turn.
+	assert_eq(s.turn_mods.filter(func(m: Dictionary) -> bool: return str(m.get("kind", "")) == "half_speed").size(), 1)
+
+
+func test_the_throw_preview_of_a_slowed_ball_goes_half_as_far() -> void:
+	var tuning: PhysicsTuning = PhysicsTuning.load_default()
+	var map := HexMap.new(23, tuning.hex_size)
+	var from: Vector2 = map.to_world(map.center_cell())
+	for power: float in [0.2, 0.35, 0.5]:
+		var whole: PackedVector2Array = TerrainPhysics.roll_path(TerrainMap.new(), map, tuning, 2, from, Vector2(1, 0), power)
+		var half: PackedVector2Array = TerrainPhysics.roll_path(TerrainMap.new(), map, tuning, 2, from, Vector2(1, 0), power, 1.0 / 60.0, false, RulesEngine.HALF_PACE)
+		var far: float = from.distance_to(whole[whole.size() - 1])
+		assert_almost_eq(from.distance_to(half[half.size() - 1]), far * 0.5, far * 0.04, "half the way at power %s" % power)
+
+
+func test_a_slowed_hero_is_knocked_half_as_far_on_the_grid() -> void:
+	var s: GameState = _state()
+	s.settings.knockback = "grid"
+	var e: HeroState = s.hero(ECHO)
+	var at: Vector2i = e.hex
+	engine.slow_hero(s, e)
+	engine.knockback(s, e, 2, 4)
+	assert_eq(Hex.distance(e.hex, at), 2)
+	engine.knockback(s, e, 2, 3)
+	assert_eq(Hex.distance(e.hex, at), 4, "3 steps: 2, rounded up")

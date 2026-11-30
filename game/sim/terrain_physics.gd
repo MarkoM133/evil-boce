@@ -77,18 +77,18 @@ static func wind_vector(dir: int) -> Vector2:
 
 
 ## Where a lone ball thrown from `from` along `dir` at `power` (0..1) goes, ignoring other balls:
-## the same slow-down and pushes as BallBody, stepped at `dt`. Returns the points it passes
+## the same slow-down and pushes as BallBody, stepped at `dt`; `pace` under 1 is a ball at half speed. Returns the points it passes
 ## (the last one is where it stops) and stops early once it leaves the map after entering it.
 static func roll_path(tm: TerrainMap, map: HexMap, tuning: PhysicsTuning, wt: int, from: Vector2,
-		dir: Vector2, power: float, dt: float = 1.0 / 60.0, ignores: bool = false) -> PackedVector2Array:
+		dir: Vector2, power: float, dt: float = 1.0 / 60.0, ignores: bool = false, pace: float = 1.0) -> PackedVector2Array:
 	var out := PackedVector2Array([from])
 	var p: Vector2 = from
-	var v: Vector2 = dir.normalized() * tuning.launch_speed(wt) * pow(clampf(power, 0.0, 1.0), tuning.power_exponent)
+	var v: Vector2 = dir.normalized() * tuning.launch_speed(wt) * pow(clampf(power, 0.0, 1.0), tuning.power_exponent) * pace
 	var entered: bool = map.contains(map.from_world(from))
-	for _i: int in 1200:
+	for _i: int in 2400:
 		v += push(tm, map, tuning, p, ignores) * dt
 		var speed: float = v.length()
-		var drop: float = tuning.deceleration * (1.0 if ignores else friction(tm, tuning, map.from_world(p))) * dt
+		var drop: float = tuning.deceleration * pace * (1.0 if ignores else friction(tm, tuning, map.from_world(p))) * dt
 		if speed <= drop or speed < tuning.stop_speed:
 			break
 		v *= (speed - drop) / speed
