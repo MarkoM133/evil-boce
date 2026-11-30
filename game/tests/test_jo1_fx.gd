@@ -640,6 +640,8 @@ func test_a_form_with_0_hp_saves_the_hero_and_keeps_it_at_0() -> void:
 	var s: GameState = _state()
 	var a: HeroState = s.hero(ALPHA)
 	s.player(0).hand = PackedStringArray(["TF-040"])
+	assert_ne(_play_from_hand(s, 0, "TF-040"), "", "not put on a healthy hero: only as it would fall")
+	assert_eq(a.temp_evo, "")
 	engine.hero_damage(s, a, 99, true, ECHO)
 	assert_eq(_choose(s, 0, 1), "")
 	assert_false(a.is_ko())

@@ -3443,7 +3443,9 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 		var falling_card: CardDef = catalog.get_card(forced.card_id) if forced != null else null
 		if falling_card == null or not card.plays_for_color(falling_card.color):
 			return "needs a %s hero" % card.color
-	elif phase_lock == "WOULD_KO":
+	elif not card.effects_when("WOULD_KO").is_empty():
+		# A card that answers a KO is played at no other time, an Evolution too (Marko 2026-11-30: Borrowed Time is
+		# not put on a healthy hero).
 		return "playable only when your hero would be KO'd"
 	elif not phase_lock.is_empty() and phase_lock != s.phase.to_upper():
 		return "playable in the %s phase" % phase_lock.to_lower()

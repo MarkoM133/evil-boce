@@ -20,8 +20,8 @@ extends RefCounted
 ##        hold; otherwise it is skipped. Both share the WHEN of the one before.
 
 ## WOULD_KO (Team Bucciarati, 2026-11-30): a card in the hand with such a line may be played, in any phase, as the
-## hero it is played for would be KO'd ("When X would be KO'd, you may play this card from your hand"). On an Action
-## the line's actions are what the card does; on an Evolution the bare line only says when it may also be played.
+## hero it is played for would be KO'd ("When X would be KO'd, you may play this card from your hand"), and at no
+## other time. On an Action the line's actions are what the card does; on an Evolution the line is bare.
 const WHENS: Array[String] = ["PLAY", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:

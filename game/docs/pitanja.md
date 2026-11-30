@@ -35,16 +35,13 @@ Nijedna karta ovo još ne zove: fx riječi dolaze s fx-om JO1 karata.
 
 ## Team Bucciarati: fx karata, što je engine pretpostavio (2026-11-30, navečer)
 
-fx riječi su ugrađene i prijedlozi upisani na nacrte (čekaju Confirm fx). Odlučeno isti dan: Restrained Rage je Preroll karta (Fugova sposobnost opali na početku Postrolla); YEE-HAW! daje svakom gubitniku kojeg Mista doseže svoj udarac; Team combo sa statom daje stat svim igračevim herojima u toj bitci; heroj sa Zipper Hideout je potpuno izvan bitaka; udarac se smije staviti na heroja sa Soft Body (i tada propadne); Imitation kopira sve što karta radi, i dio "If you win this Battle"; na Pompejima sposobnost ne radi herojima koji stoje na stageu. Ovo nije bilo dogovoreno:
+fx riječi su ugrađene i prijedlozi upisani na nacrte (čekaju Confirm fx). Odlučeno isti dan: Restrained Rage je Preroll karta (Fugova sposobnost opali na početku Postrolla); YEE-HAW! daje svakom gubitniku kojeg Mista doseže svoj udarac; Team combo sa statom daje stat svim igračevim herojima u toj bitci; heroj sa Zipper Hideout je potpuno izvan bitaka; udarac se smije staviti na heroja sa Soft Body (i tada propadne); Imitation kopira sve što karta radi, i dio "If you win this Battle"; na Pompejima sposobnost ne radi herojima koji stoje na stageu; Have a Dream ne daje Power heroju za kojeg je odigrana; popis bad effects za Sunlight je potvrđen; Replay uzima brojke u trenutku igranja; Borrowed Time se igra samo kao odgovor na KO. Ovo nije bilo dogovoreno:
 
 - **WAAAAANNABEEEE!:** smjer se bira iz popisa (uobičajeni smjer ili jedan od šest: Right, Down-right, Down-left, Left, Up-left, Up-right, gledano s bliže strane stola). Strelice na stolu su posao za izgled.
 - **"Can't Roll next turn":** vrijedi i ostatak ovog turna (nakon bitke više nema rolla, pa se ne vidi). Heroj kojem je to stavljeno, a ispadne u startnu zonu, idući turn se ne može aktivirati.
-- **Moody Blues Replay:** uzima brojke kakve su u trenutku igranja; ako se onaj drugi heroj kasnije promijeni, Abbacchio ostaje na uzetima.
-- **Reakcija na KO:** pita se samo ako igrač ima kartu koju može platiti; nudi se jedna po jedna. Death Mask ne spašava heroja. Borrowed Time se smije odigrati i izvan reakcije, kao obična evolucija (nema smisla, ali nije zabranjeno).
+- **Reakcija na KO:** pita se samo ako igrač ima kartu koju može platiti; nudi se jedna po jedna. Death Mask ne spašava heroja.
 - **Borrowed Time:** dok traje, na Bucciaratija ne ide nijedna druga Evolution.
-- **Sunlight:** bad effects su Infected, can't Roll, can't claim, can't put Energy, can't be in a Battle, Stun, "KO'd during the End Phase" i pola brzine, i to samo ako ih je stavio protivnik. Yellow bonus gleda heroja za kojeg je karta odigrana, a liječi onoga kojeg je očistila.
 - **Venice:** +1 Knockback kad gubitnik ili pobjednik koji ga udara stoji na stageu.
 - **Naples:** bonus ima samo aktivirani heroj koji je odabrao Stay.
 - **I'll Go Too!:** +1000 dobiju kad bitka počne, ako su oba u njoj.
 - **Ladybug Brooch:** "ability heals 1 additional HP" vrijedi samo za liječenje Giornove vlastite karte (ili evolucije), ne za druge karte odigrane za njega.
-- **I, Giorno Giovanna, Have a Dream:** "All friendly Heroes in Range" ne uključuje heroja za kojeg je karta odigrana (tako igra čita i ostale karte).

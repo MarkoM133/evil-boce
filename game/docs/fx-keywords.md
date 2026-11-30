@@ -292,8 +292,9 @@ sentences: the cards carry their fx.
 **A new WHEN: `WOULD_KO`.** A card in the hand with such a line may be played as the hero it is played for would
 be KO'd, in any phase, paid at once; the colour and the first tag still have to fit. Its player is asked (let the
 hero fall, or play one of the cards), and no hit reaches the hero meanwhile. On an Action the line's actions are
-what the card does (`WOULD_KO: DISCARD_PICK OPP 1; DRAW ME 1`), and the card is played at no other time; the hero
-still falls. On an Evolution the bare line `WOULD_KO:` only adds that moment to when it may be played.
+what the card does (`WOULD_KO: DISCARD_PICK OPP 1; DRAW ME 1`); the hero still falls. On an Evolution the line is
+bare (`WOULD_KO:`). Either way the card is played at no other time (decided 2026-11-30: Borrowed Time is not put
+on a healthy hero).
 
 **Conditions:** `LOSE` waits for the battle like `WIN` ("If you lose this Battle, …"). `STAYS`: the hero is its
 player's activated hero and Stays this turn; with REQUIRE it is "Play this card only if your Hero Stays this turn."
