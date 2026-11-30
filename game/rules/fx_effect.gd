@@ -19,7 +19,10 @@ extends RefCounted
 ## INSTEAD: the effect replaces the one right before it on the card when its own BONUS / IF
 ##        hold; otherwise it is skipped. Both share the WHEN of the one before.
 
-const WHENS: Array[String] = ["PLAY", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED"]
+## WOULD_KO (Team Bucciarati, 2026-11-30): a card in the hand with such a line may be played, in any phase, as the
+## hero it is played for would be KO'd ("When X would be KO'd, you may play this card from your hand"). On an Action
+## the line's actions are what the card does; on an Evolution the bare line only says when it may also be played.
+const WHENS: Array[String] = ["PLAY", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
@@ -126,6 +129,8 @@ const VERBS: Dictionary[String, Array] = {
 	"COPY_STATS": [true, 0],    # COPY_STATS <target> [TURN]  (SELF has that hero's DMG, Power, Range and Knockback this turn)
 	"COPY_LAST": [false, 0],    # COPY_LAST  (the effects of the last Battle Phase card an opponent played in this battle run for SELF)
 	"CLEANSE": [true, 0],       # CLEANSE <target>  (bad effects an opponent put on those heroes go: Infected, can't Roll, …)
+	"KO_REACT": [false, 1],     # KO_REACT <hero id>  (that hero would be KO'd: its player may play a WOULD_KO card for it; written by the rules)
+	"DISCARD_PICK": [true, 1],  # DISCARD_PICK <ME|OPP> <n>  (the card's player looks at that player's hand and picks the card that is discarded)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]

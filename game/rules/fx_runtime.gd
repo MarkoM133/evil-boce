@@ -1238,6 +1238,24 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		return {"player": who, "kind": "hero", "options": ids, "prompt": prompt}
 	match verb:
 		# Team Bucciarati (2026-11-30).
+		"KO_REACT":
+			var falling: HeroState = s.hero(args[0])
+			if falling == null or falling.is_ko():
+				return {}
+			var answers: Array = engine.ko_reactions(s, falling)
+			if answers.is_empty():
+				return {}
+			ctx["react"] = answers
+			var names: Array = ["Let %s fall" % engine.hero_name(falling)]
+			for cid: Variant in answers:
+				var rc: CardDef = engine.catalog.get_card(str(cid))
+				names.append("Play %s" % (rc.name if rc != null else str(cid)))
+			return {"player": falling.owner, "kind": "option", "hero": falling.id, "options": names,
+				"prompt": "%s would be KO'd" % engine.hero_name(falling)}
+		"DISCARD_PICK":
+			var seen: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
+			if seen.hand.size() > 1:
+				return {"player": player, "kind": "card", "options": Array(seen.hand), "prompt": "Which card do they discard"}
 		"KB_DIR":
 			var flying: HeroState = s.hero(args[0])
 			if flying == null or not flying.is_on_map():
@@ -1537,6 +1555,33 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				if JsonUtil.as_int(answer) > 0:
 					dirs[args[0]] = JsonUtil.as_int(answer) - 1
 				s.battles[fought]["kb_dirs"] = dirs
+			return ""
+		"KO_REACT":
+			var falling: HeroState = s.hero(args[0])
+			if falling == null or falling.is_ko():
+				return ""
+			var answers: Array = JsonUtil.as_array(ctx.get("react", []))
+			var picked: int = JsonUtil.as_int(answer, 0) if answer != null else 0
+			var by: String = args[1] if args.size() > 1 and args[1] != "-" else ""
+			if picked <= 0 or picked > answers.size():
+				engine.fall(s, falling, by)
+				return ""
+			var why: String = engine.play_reaction(s, falling.owner, str(answers[picked - 1]), falling)
+			if not why.is_empty():
+				return why
+			# Saved (a form that stays at 0 HP), or the card did its thing and the hero falls; another such card
+			# in the hand is offered first.
+			engine.settle_fall(s, falling, by)
+			return ""
+		"DISCARD_PICK":
+			var seen: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
+			for _n: int in maxi(args[0].to_int(), 1):
+				if seen.hand.is_empty():
+					break
+				var gone: String = str(answer) if answer != null and seen.hand.has(str(answer)) else seen.hand[0]
+				seen.hand.remove_at(seen.hand.find(gone))
+				seen.graveyard.append(gone)
+				s.event("discard", {"player": seen.slot, "card": gone, "picked_by": player})
 			return ""
 		"COPY_STATS":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
@@ -2468,6 +2513,13 @@ func _play_bonus(s: GameState, ctx: Dictionary) -> bool:
 	var plain := FxEffect.new()
 	plain.bonus = true
 	return bonus_ok(s, ctx, plain)
+
+
+## A hero would be KO'd and its player holds a card it may answer with: asks (a "choose" decision of options: let it
+## fall, or play one of the cards). `by` is who dealt the hit.
+func ask_ko_reaction(s: GameState, h: HeroState, by: String) -> void:
+	var e: FxEffect = FxEffect.parse_line("WOULD_KO: KO_REACT %s %s" % [h.id, by if not by.is_empty() and not by.contains(" ") else "-"])
+	run(s, {"player": h.owner, "hero": h.id, "card": "", "stage": ""}, e)
 
 
 ## HIT_ALL: does this winner's hit land on every loser it reaches? Not while it has exactly the DMG the line names.

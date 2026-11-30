@@ -51,6 +51,11 @@ const CARDS: Array = [
 		"fx": "BATTLE: BUFF SELF PWR 3000; DRAW ME 1"},
 	{"id": "TF-032", "name": "Feedback", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "BATTLE: STATUS ALL_FRIENDLY_IN_BATTLE NO_INFECT TURN"},
+	# A hero that would be KO'd.
+	{"id": "TF-040", "name": "Alpha, Borrowed", "type": "Evolution", "color": "Red", "cost": 3, "evo": 1, "hero": "Alpha", "tempTurns": 2,
+		"stats": {"hp": 0, "dmg": 3, "pwr": 4000, "rng": 2, "kb": 3}, "fx": "WOULD_KO:\nPASSIVE: STATUS SELF UNDEAD"},
+	{"id": "TF-041", "name": "Last Look", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"],
+		"fx": "WOULD_KO: DISCARD_PICK OPP 1; DRAW ME 1"},
 ]
 
 
@@ -546,3 +551,144 @@ func test_heroes_kept_from_infection_do_not_become_infected() -> void:
 	assert_eq(_play(s, 0, "TF-032", ALPHA), "")
 	assert_false(engine.infect(s, s.hero(BRAVO), 1))
 	assert_true(engine.infect(s, s.hero(ECHO), 0))
+
+
+# --- a hero that would be KO'd ------------------------------------------------------------------------
+
+func test_a_would_ko_action_is_offered_as_the_hero_falls_and_the_hero_still_falls() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).hand = PackedStringArray(["TF-041", "TX-010"])
+	s.player(1).hand = PackedStringArray(["TX-010", "TF-031"])
+	assert_ne(_play_from_hand(s, 0, "TF-041"), "", "not played at any other time")
+	engine.hero_damage(s, a, 99, true, ECHO)
+	assert_false(a.is_ko(), "the KO waits for its player's answer")
+	assert_eq(a.hp, 0)
+	var ask: Dictionary = _ask(s)
+	assert_eq(JsonUtil.as_int(ask.get("player", -1)), 0)
+	assert_eq(JsonUtil.as_array(ask.get("options", [])).size(), 2, "let it fall, or play the card")
+	engine.hero_damage(s, a, 5, true, ECHO)
+	assert_eq(a.hp, 0, "no hit reaches it meanwhile")
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(s.player(0).energy, 8, "paid at once")
+	assert_true(a.is_ko(), "the card does its thing and the hero falls")
+	# It looks at the opponent's hand and picks the card that goes.
+	var pick: Dictionary = _ask(s)
+	assert_eq(JsonUtil.as_int(pick.get("player", -1)), 0, "the card's player picks")
+	assert_eq(JsonUtil.as_array(pick.get("options", [])), ["TX-010", "TF-031"], "from the opponent's hand, seen")
+	assert_eq(_choose(s, 0, "TF-031"), "")
+	assert_eq(s.player(1).hand, PackedStringArray(["TX-010"]))
+	assert_true(s.player(1).graveyard.has("TF-031"))
+	assert_eq(s.player(0).hand.size(), 2, "TX-010 and the card drawn")
+
+
+func _play_from_hand(s: GameState, slot: int, card: String) -> String:
+	s.to_act = slot
+	return engine.apply(s, Move.make(Move.PLAY_CARD, slot, {"card": card}))
+
+
+func test_letting_the_hero_fall_is_an_answer_too_and_no_card_means_no_question() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).hand = PackedStringArray(["TF-041"])
+	engine.hero_damage(s, a, 99, true, ECHO)
+	assert_eq(_choose(s, 0, 0), "")
+	assert_true(a.is_ko())
+	assert_true(s.player(0).hand.has("TF-041"), "the card stays in the hand")
+	# Not enough energy, or another colour: nothing to ask.
+	var t: GameState = _state()
+	t.player(0).hand = PackedStringArray(["TF-041"])
+	t.player(0).energy = 1
+	engine.hero_damage(t, t.hero(ALPHA), 99, true, ECHO)
+	assert_true(t.hero(ALPHA).is_ko())
+	assert_true(t.pending.is_empty())
+	var u: GameState = _state()
+	u.player(0).hand = PackedStringArray(["TF-041"])
+	var b: HeroState = _near(u, BRAVO, ALPHA, 0, 4)
+	engine.hero_damage(u, b, 99, true, ECHO)
+	assert_true(b.is_ko(), "a Red card does not answer for the Blue hero")
+
+
+func test_a_form_with_0_hp_saves_the_hero_and_keeps_it_at_0() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).hand = PackedStringArray(["TF-040"])
+	engine.hero_damage(s, a, 99, true, ECHO)
+	assert_eq(_choose(s, 0, 1), "")
+	assert_false(a.is_ko())
+	assert_eq(a.temp_evo, "TF-040")
+	assert_eq(a.hp, 0)
+	assert_eq(engine.max_hp(s, a), 0)
+	assert_eq(engine.stat(s, a, "pwr"), 4000)
+	assert_true(s.pending.is_empty())
+	# Damage outside a battle does nothing, and it cannot heal.
+	engine.hero_damage(s, a, 5, true, ECHO)
+	engine.infect(s, a, 1)
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_false(a.is_ko())
+	engine.heal(s, a, 3)
+	assert_eq(a.hp, 0)
+	assert_ne(_play(s, 0, "TA-012", ALPHA), "", "no other Evolution goes on meanwhile")
+
+
+func test_a_hero_at_0_hp_falls_when_it_loses_a_battle_leaves_the_map_or_the_form_ends() -> void:
+	# Loses a battle.
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).hand = PackedStringArray(["TF-040"])
+	engine.hero_damage(s, a, 99, true, ECHO)
+	_choose(s, 0, 1)
+	_battle(s, PackedStringArray([FOXTROT]))
+	_fight(s)
+	assert_true(a.is_ko(), "4000 Power against 4500: lost")
+	# Leaves the map.
+	var t: GameState = _state()
+	var a2: HeroState = t.hero(ALPHA)
+	t.player(0).hand = PackedStringArray(["TF-040"])
+	engine.hero_damage(t, a2, 99, true, ECHO)
+	_choose(t, 0, 1)
+	engine.ring_out(t, a2, "edge")
+	assert_true(a2.is_ko())
+	assert_true(t.pending.is_empty(), "no ring-out cost for a hero that is gone")
+	# The form ends: Temporary 2 lasts until the end of the next turn.
+	var u: GameState = _state()
+	var a3: HeroState = u.hero(ALPHA)
+	u.player(0).hand = PackedStringArray(["TF-040"])
+	engine.hero_damage(u, a3, 99, true, ECHO)
+	_choose(u, 0, 1)
+	engine._end_phase(u)
+	assert_false(a3.is_ko(), "still on borrowed time")
+	engine._end_phase(u)
+	assert_true(a3.is_ko())
+
+
+func test_the_battle_the_form_was_played_in_does_not_count_and_the_next_lost_one_does() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.hp = 2
+	s.player(0).hand = PackedStringArray(["TF-040"])
+	_battle(s, PackedStringArray([FOXTROT]))
+	_fight(s, 1)
+	assert_false(a.is_ko(), "the hit of the lost battle would have KO'd it: the form answers it, and that battle is forgiven")
+	assert_eq(a.temp_evo, "TF-040")
+	assert_eq(a.hp, 0)
+	# The same turn cannot hold another battle for it; the next turn's lost battle fells it.
+	s.hero(ECHO).zone = HeroState.ZONE_MAP
+	_battle(s, PackedStringArray([FOXTROT]))
+	s.hero(FOXTROT).zone = HeroState.ZONE_MAP
+	_fight(s)
+	assert_true(a.is_ko())
+
+
+func test_a_hero_that_cannot_be_kod_this_turn_survives_a_lost_battle_at_0_hp() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).hand = PackedStringArray(["TF-040"])
+	engine.hero_damage(s, a, 99, true, ECHO)
+	_choose(s, 0, 1)
+	_battle(s, PackedStringArray([FOXTROT]))
+	assert_eq(_play(s, 0, "TF-022", ALPHA), "")
+	_fight(s)
+	assert_false(a.is_ko(), "By Your Side comes first")
+	assert_eq(a.hp, 0, "it stays at 0 HP, and the form goes on")
+	assert_eq(a.temp_evo, "TF-040")

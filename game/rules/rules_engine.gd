@@ -2015,7 +2015,7 @@ func _drop_dead_targets(s: GameState) -> void:
 		var ring_out: bool = JsonUtil.as_bool(d.get("ring_out", false))
 		for id: String in JsonUtil.as_strings(d.get("targets", [])):
 			var h: HeroState = s.hero(id)
-			if h != null and (h.is_on_map() or (ring_out and not h.is_ko())):
+			if h != null and not h.has_status("dying") and (h.is_on_map() or (ring_out and not h.is_ko())):
 				alive.append(id)
 			else:
 				gone.append(id)
@@ -2168,6 +2168,13 @@ func _finish_battle(s: GameState, index: int) -> void:
 				if str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KB_DIR"):
 					return
 	b["resolved"] = true
+	# "If he loses a Battle … he is KO'd": a loser kept at 0 HP by its form. Not in the battle the form was played
+	# in, and not while it cannot be KO'd this turn (By Your Side comes first, Marko 2026-11-30).
+	var spared_here: Array = JsonUtil.as_array(b.get("spared", []))
+	for l: HeroState in losers:
+		if not l.is_ko() and has_status(s, l, "undead") and not spared_here.has(l.id) and not l.has_status("no_ko"):
+			l.hp = 0
+			fall(s, l, "")
 	# "After the Battle, they are ringed out": a full ring-out, before any knockback.
 	_ring_out_fled(s, members)
 	var kb: int = 0
@@ -2260,6 +2267,14 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if h.has_status("stone"):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "stone"})
 		return
+	# A hero waiting for its player's answer to a KO takes no more.
+	if h.has_status("dying"):
+		return
+	# A form that stays at 0 HP (Borrowed Time): no hit moves it. It falls when it loses a battle, leaves the map
+	# or the form ends (Marko 2026-11-30: damage outside a battle does nothing to it).
+	if has_status(s, h, "undead"):
+		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "undead"})
+		return
 	# "Your Hero takes no DMG in this Battle" (Soft Body): while the battles are fought.
 	if h.has_status("soft_body") and s.phase == GameState.PHASE_BATTLE:
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "soft_body"})
@@ -2299,13 +2314,68 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 		return
 	if h.hp <= 0:
 		h.hp = 0
-		var was: StageState = begin_move(s, h)
-		knock_out(s, h)
-		var source: HeroState = s.hero(by)
-		end_move(s, h, was, s.team_of(source.owner) if source != null else -1)
+		settle_fall(s, h, by)
+
+
+# --- a hero that would be KO'd (GDD 10, JO1, 2026-11-30) ---------------------------------
+
+## The cards in the hand of `h`'s player that may answer its KO: one WOULD_KO line, and playable for `h` now (its
+## colour, its first tag, the energy). Each card once.
+func ko_reactions(s: GameState, h: HeroState) -> Array:
+	var out: Array = []
+	var p: PlayerState = s.player(h.owner)
+	if p == null:
+		return out
+	for cid: String in p.hand:
+		var card: CardDef = catalog.get_card(cid)
+		if out.has(cid) or card == null or card.effects_when("WOULD_KO").is_empty():
+			continue
+		var copy: GameState = GameState.from_dict(s.to_dict())
+		if play_reaction(copy, h.owner, cid, copy.hero(h.id)).is_empty():
+			out.append(cid)
+	return out
+
+
+## Plays a WOULD_KO card for the hero that would be KO'd: in any phase, paid at once; the colour and the first tag
+## still have to fit.
+func play_reaction(s: GameState, slot: int, cid: String, h: HeroState) -> String:
+	return _play(s, slot, cid, h.id, false, h, "", "", true)
+
+
+## `h` is at 0 HP. With a card its player may answer with, the KO waits for that answer (the hero is "dying": no hit
+## reaches it meanwhile); a hero whose form keeps it at 0 HP is saved; otherwise it falls.
+func settle_fall(s: GameState, h: HeroState, by: String) -> void:
+	if h == null or h.is_ko():
+		return
+	if has_status(s, h, "undead"):
+		h.statuses.erase("dying")
+		h.hp = 0
+		s.event("saved", {"hero": h.id, "by": "undead"})
+		return
+	if not ko_reactions(s, h).is_empty():
+		h.statuses["dying"] = -1
+		fx.ask_ko_reaction(s, h, by)
+		return
+	fall(s, h, by)
+
+
+## The KO itself; `by` dealt the hit (its team is whose doing the hero's leaving its stage is).
+func fall(s: GameState, h: HeroState, by: String) -> void:
+	if h == null or h.is_ko():
+		return
+	h.statuses.erase("dying")
+	var was: StageState = begin_move(s, h)
+	knock_out(s, h)
+	var source: HeroState = s.hero(by)
+	end_move(s, h, was, s.team_of(source.owner) if source != null else -1)
+	_drop_dead_targets(s)
+	_check_win(s)
 
 
 func heal(s: GameState, h: HeroState, amount: int) -> void:
+	# A form that stays at 0 HP cannot heal.
+	if has_status(s, h, "undead"):
+		return
 	h.hp = mini(h.hp + amount, max_hp(s, h))
 	# "Healing removes it" (Infected, GDD 10, JO1).
 	if amount > 0 and h.statuses.has(INFECTED):
@@ -2365,6 +2435,14 @@ func knock_out(s: GameState, h: HeroState) -> void:
 
 
 func ring_out(s: GameState, h: HeroState, reason: String) -> void:
+	# "If he … leaves the map … he is KO'd": a hero kept at 0 HP by its form.
+	if has_status(s, h, "undead"):
+		s.event("ring_out", {"hero": h.id, "reason": reason})
+		h.hp = 0
+		h.statuses.erase("dying")
+		knock_out(s, h)
+		_check_win(s)
+		return
 	h.zone = HeroState.ZONE_STRIP
 	var p: PlayerState = s.player(h.owner)
 	for cid: String in h.equipment:
@@ -2561,6 +2639,7 @@ func _drop_temp_evolution(s: GameState, h: HeroState, why: String) -> void:
 		return
 	end_swap(s, h, "evolution")
 	var cid: String = h.temp_evo
+	var held: bool = has_status(s, h, "undead")
 	var damage: int = max_hp(s, h) - h.hp
 	h.temp_evo = ""
 	h.temp_until = 0
@@ -2569,6 +2648,10 @@ func _drop_temp_evolution(s: GameState, h: HeroState, why: String) -> void:
 	s.event("evolution_removed", {"card": cid, "hero": h.id, "temporary": true, "why": why})
 	_resize(s, h)
 	_drop_unfit_equipment(s, h)
+	# "… or when this card ends, he is KO'd": the form that kept it at 0 HP is gone.
+	if held:
+		h.hp = 0
+		fall(s, h, "")
 
 
 ## Claims (GDD 6): activated hero stayed on the stage; two heroes on it without a battle;
@@ -3231,7 +3314,7 @@ func free_play_error(s: GameState, slot: int, cid: String, on: HeroState) -> Str
 
 ## `wearer`: for an Equipment that goes on another friendly hero (EQUIP_OTHER), the hero that takes it.
 func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, forced: HeroState,
-		replace: String = "", wearer: String = "") -> String:
+		replace: String = "", wearer: String = "", reaction: bool = false) -> String:
 	var p: PlayerState = s.player(slot)
 	# A token (GDD 10, 2026-11-14) is played like a card from the hand, from beside it.
 	if not p.hand.has(cid) and not p.tokens.has(cid):
@@ -3242,7 +3325,16 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 	if not card.is_ready():
 		return "card effects are not ready yet"
 	var phase_lock: String = _play_phase(card)
-	if not phase_lock.is_empty() and phase_lock != s.phase.to_upper():
+	# A WOULD_KO card answers a KO in any phase; an Action that is only that is played at no other time.
+	if reaction:
+		if card.effects_when("WOULD_KO").is_empty():
+			return "that card does not answer a KO"
+		var falling_card: CardDef = catalog.get_card(forced.card_id) if forced != null else null
+		if falling_card == null or not card.plays_for_color(falling_card.color):
+			return "needs a %s hero" % card.color
+	elif phase_lock == "WOULD_KO":
+		return "playable only when your hero would be KO'd"
+	elif not phase_lock.is_empty() and phase_lock != s.phase.to_upper():
 		return "playable in the %s phase" % phase_lock.to_lower()
 	var same_colour: Array[HeroState] = []
 	if forced != null:
@@ -3342,6 +3434,9 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			var hero_card: CardDef = catalog.get_card(target.card_id)
 			if hero_card == null or hero_card.name != card.hero:
 				return "this evolution is for %s" % card.hero
+			# A hero kept at 0 HP by its form falls when that form ends: no other Evolution goes on meanwhile.
+			if has_status(s, target, "undead"):
+				return "this hero is held at 0 HP by its form"
 			# A temporary evolution goes on any level (GDD 10, 2026-11-15); one that stays goes level by level,
 			# counted without the temporary one that may sit on top.
 			if card.temp_turns <= 0 and card.evo != target.evolutions.size() + 1:
@@ -3365,9 +3460,14 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			if card.temp_turns > 0:
 				target.temp_evo = cid
 				target.temp_until = s.turn + card.temp_turns - 1
-				# The form itself never kills: 1 HP at least.
-				target.hp = maxi(max_hp(s, target) - damage, 1)
+				# The form itself never kills: 1 HP at least. A form with 0 HP (Borrowed Time) keeps the hero at 0.
+				target.hp = maxi(max_hp(s, target) - damage, 1 if max_hp(s, target) > 0 else 0)
 				s.event("evolved", {"card": cid, "hero": target.id, "level": target.evolutions.size(), "temporary": true, "until": target.temp_until})
+				# Played in the battle the hero has just lost, it saves it from that one: the next lost battle counts.
+				if has_status(s, target, "undead") and s.phase == GameState.PHASE_BATTLE and s.battle_index >= 0 and s.battle_index < s.battles.size():
+					var spared: Array = JsonUtil.as_array(s.battles[s.battle_index].get("spared", []))
+					spared.append(target.id)
+					s.battles[s.battle_index]["spared"] = spared
 			else:
 				target.evolutions.append(cid)
 				target.hp = maxi(max_hp(s, target) - damage, 0)
