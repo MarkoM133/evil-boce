@@ -24,7 +24,8 @@ const TYPE_TEXTS = { Character: 'Hero', Hero: 'Hero', Action: 'Action', Assist: 
 
 // Teren stagea: zaseban redak "Terrain: Ice" u tekstu stage karte (vodič za tekst karata).
 // Fire (Marko 2026-11-22): no change to the physics; in the End phase each Hero on the Stage takes 1 DMG.
-export const TERRAINS = ['Ice', 'Mud', 'Ramp', 'Wind', 'Fire', 'None'];
+// Mirror (Marko 2026-11-30): one random side of the Stage sends a ball back the way it came.
+export const TERRAINS = ['Ice', 'Mud', 'Ramp', 'Wind', 'Fire', 'Mirror', 'None'];
 const TERRAIN_RE = /\bTerrain:\s*([A-Za-z]+)/;
 
 // Novi layout: okvir nosi slovo boje frakcije (ista boja kao stara tinta p_frame_11).

@@ -30,8 +30,12 @@ export function cardText(text) {
 
 export function cardBlock(c, cards = []) {
   const head = [`**${c.id} ${c.name}**`, c.type];
+  if (c.token) head.push('Token');
+  if (c.subtype) head.push(c.subtype);
+  if (isCombo(c) && c.comboKind) head.push(c.comboKind === 'team' ? 'Team' : 'Solo');
   if (c.color) head.push(colorOf(c));
   if (c.type === 'Evolution') head.push(`razina ${c.evo ?? 1}`, `baza ${c.hero ?? '?'}`);
+  if (c.tempTurns) head.push(`Temporary ${c.tempTurns}`);
   if (c.cost != null && c.type !== 'Hero') head.push(`cost ${c.cost}`);
   const rows = [`- ${head.join(' · ')}`];
   if (c.type === 'Hero' || c.type === 'Evolution') rows.push(`  Statsi: ${statLine(c.stats)}${c.wt ? ` · WT ${c.wt}` : ''}`);
@@ -131,7 +135,59 @@ export function balanceSection(db, sets = []) {
   return out.join('\n');
 }
 
-export function buildPack({ db, sets, gameVersion, manual, now = new Date() }) {
+// Nacrti iz Card Studija (Marko 2026-11-30): karte koje još nisu objavljene, da ih dizajnerski chat vidi prije Objave.
+// Vraća bazu s nacrtima preko objavljenih karata, nove karte i objavljene karte kojima nacrt mijenja nešto za igru.
+const DRAFT_SHOWN = ['name', 'type', 'token', 'subtype', 'color', 'bonusColors', 'cost', 'stats', 'bonus', 'evo', 'hero', 'tempTurns', 'wt', 'traits', 'aliases', 'abilityNames', 'text', 'terrain', 'ingredients', 'extraCost', 'comboKind'];
+const DRAFT_META = ['who', 'updated', 'status', 'new'];
+export function draftView(db, drafts = {}) {
+  const over = (c, d) => { const n = { ...c }; for (const [k, v] of Object.entries(d)) { if (DRAFT_META.includes(k)) continue; if (v == null) delete n[k]; else n[k] = v; } return n; };
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const ready = d => d?.status === 'done';
+  const fresh = [];
+  const changed = [];
+  const cards = db.cards.map(c => {
+    const d = drafts[c.id];
+    if (!d || c.deleted) return c;
+    const n = over(c, d);
+    const fields = DRAFT_SHOWN.filter(k => !same(n[k], c[k]));
+    if (n.deleted && !c.deleted) fields.push('deleted');
+    if (fields.length) changed.push({ card: n, fields, ready: ready(d) });
+    return n;
+  });
+  const ids = new Set(db.cards.map(c => c.id));
+  for (const [id, d] of Object.entries(drafts)) {
+    if (ids.has(id) || d.deleted) continue;
+    const n = over({ id }, d);
+    fresh.push({ card: n, ready: ready(d) });
+    cards.push(n);
+  }
+  return { db: { ...db, cards }, fresh, changed };
+}
+
+// Odjeljak s nacrtima: nove karte po setu (Stage i Combo po setu u kojem su uvedeni), pa izmjene objavljenih.
+export function draftSection(db, drafts, sets = []) {
+  const v = draftView(db, drafts);
+  if (!v.fresh.length && !v.changed.length) return '';
+  const all = v.db.cards.filter(c => !c.deleted);
+  const setName = code => sets.find(s => s.code === code)?.name ?? code;
+  const home = c => (['Stage', 'Combo'].includes(c.type) ? (c.introducedIn || setOf(c)) : setOf(c));
+  const byId = (a, b) => a.card.id.localeCompare(b.card.id, undefined, { numeric: true });
+  const mark = x => (x.ready ? ' · *Ready*' : '');
+  const out = ['## 2a. Nacrti u Card Studiju (nisu objavljeni)', '', 'Karte i izmjene koje čekaju Objavu: nisu u igri i mogu se još mijenjati. Bez oznake su Not ready; *Ready* znači da ih je Marko potvrdio za iduću Objavu. Brojke za balans (odjeljak 3) ih ne broje.', ''];
+  const codes = [...new Set(v.fresh.map(x => home(x.card)))].sort((a, b) => (sets.findIndex(s => s.code === a) - sets.findIndex(s => s.code === b)) || a.localeCompare(b));
+  for (const code of codes) {
+    const list = v.fresh.filter(x => home(x.card) === code).sort(byId);
+    out.push(`### Novo u setu ${code}: ${setName(code)} (${list.length})`, '', ...list.map(x => cardBlock(x.card, all).replace(/^(- .*)$/m, `$1${mark(x)}`)), '');
+  }
+  if (v.changed.length) {
+    out.push(`### Izmjene objavljenih karata (${v.changed.length})`, '', 'Karta kakva bi bila nakon Objave; redak Mijenja kaže koja se polja razlikuju od objavljene.', '');
+    for (const x of v.changed.sort(byId)) out.push(x.fields.includes('deleted') ? `- **${x.card.id} ${x.card.name}** · briše se${mark(x)}` : `${cardBlock(x.card, all).replace(/^(- .*)$/m, `$1${mark(x)}`)}\n  Mijenja: ${x.fields.join(', ')}`);
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+export function buildPack({ db, sets, gameVersion, manual, drafts = null, now = new Date() }) {
   const live = db.cards.filter(c => !c.deleted);
   const setName = code => sets.find(s => s.code === code)?.name ?? code;
   const parts = [
@@ -162,6 +218,8 @@ export function buildPack({ db, sets, gameVersion, manual, now = new Date() }) {
   if (combos.length) parts.push(`### Combo karte (${combos.length})`, '', 'Dvije karte (Action ili Assist) odigrane za dva tvoja heroja u istom battleu (dvije iste karte smije i jedan heroj): obje se razriješe, pa igrač smije platiti dodatnu energiju (+X) i Combo karta dođe povrh njih, za oba heroja. Ne idu u deck ni u pakete.', '', ...combos.map(c => cardBlock(c, live)), '');
   const cores = live.filter(c => c.type === 'Core').sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   parts.push(`### Coreovi (${cores.length})`, '', ...cores.map(c => `- **${c.id} ${c.name}** · ${c.traits?.[0] ?? '?'}${bonusLine(c.bonus) ? ` · ${bonusLine(c.bonus)}` : ''}`), '');
+  const waiting = drafts ? draftSection(db, drafts, sets) : '';
+  if (waiting) parts.push(waiting);
   parts.push('## 3. Brojke za balans', '', balanceSection(db, sets), '');
   return parts.join('\n');
 }
@@ -184,7 +242,8 @@ function main() {
   const gameVersion = /config\/version="([^"]+)"/.exec(godot)?.[1] ?? '?';
   const out = path.join(ROOT, 'docs', 'private', 'dizajn-paket.md');
   const manual = fs.existsSync(out) ? manualPart(fs.readFileSync(out, 'utf8')) : '';
-  fs.writeFileSync(out, buildPack({ db, sets, gameVersion, manual }));
+  const drafts = read('data/editor/drafts.json', { cards: {} }).cards ?? {};
+  fs.writeFileSync(out, buildPack({ db, sets, gameVersion, manual, drafts }));
   console.log(`${path.relative(ROOT, out)}: cards v${db.version}, ${db.cards.filter(c => !c.deleted).length} cards, game ${gameVersion}`);
 }
 

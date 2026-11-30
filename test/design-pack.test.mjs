@@ -48,3 +48,27 @@ test('the hand-written rules survive a rebuild', () => {
   assert.ok(again.includes('Ručni sažetak pravila.'));
   assert.equal(manualPart('no markers here'), '');
 });
+
+test('drafts from Card Studio get their own section: new cards by set, changes to published cards, and no section without drafts', () => {
+  const drafts = {
+    'XX1-006': { name: 'Borrowed', type: 'Evolution', color: 'Red', hero: 'Hero A', evo: 1, cost: 3, tempTurns: 2, stats: { hp: 0, dmg: 3, pwr: 4000, rng: 2, kb: 3 }, traits: ['Crew'], text: 'Hero A stays at 0 HP.', new: true, status: 'draft', who: 'Marko' },
+    'XX1-007': { name: 'Spark', type: 'Action', token: true, color: 'Red', cost: 0, traits: ['A'], text: 'Battle Phase: Your Hero gets +1 DMG.', new: true, status: 'done' },
+    'Stage-002': { name: 'Ruins', type: 'Stage', text: 'Abilities do not work.\nTerrain: Mirror', terrain: 'Mirror', introducedIn: 'XX1', new: true, status: 'draft' },
+    'XX1-003': { cost: 2, status: 'draft', who: 'Marko' },
+    'XX1-005': { art: 'art/XX1-005.png', who: 'Marko' },
+    'XX1-008': { name: 'Dropped', type: 'Action', new: true, deleted: true },
+  };
+  const md = buildPack({ db, sets, gameVersion: '1', manual: 'x', drafts });
+  const part = md.slice(md.indexOf('## 2a. Nacrti'), md.indexOf('## 3. Brojke'));
+  assert.match(part, /### Novo u setu XX1: Test Set \(3\)/, 'the new Stage counts with the set it was introduced in');
+  assert.match(part, /\*\*XX1-006 Borrowed\*\* · Evolution · Red · razina 1 · baza Hero A · Temporary 2 · cost 3\n/);
+  assert.match(part, /\*\*XX1-007 Spark\*\* · Action · Token · Red · cost 0 · \*Ready\*/);
+  assert.match(part, /\*\*Stage-002 Ruins\*\* · Stage\n {2}Teren: Mirror/);
+  assert.match(part, /### Izmjene objavljenih karata \(1\)/, 'a draft that only changes the look is not a change for the chat');
+  assert.match(part, /\*\*XX1-003 Cut\*\* · Action · Red · cost 2\n[^]*?Mijenja: cost/);
+  assert.doesNotMatch(part, /Dropped|Shout/);
+  // The published part and the balance numbers stay as published.
+  assert.match(md.slice(0, md.indexOf('## 2a. Nacrti')), /\*\*XX1-003 Cut\*\* · Action · Red · cost 1/);
+  assert.doesNotMatch(buildPack({ db, sets, gameVersion: '1', manual: 'x', drafts: {} }), /## 2a\. Nacrti/);
+  assert.doesNotMatch(buildPack({ db, sets, gameVersion: '1', manual: 'x' }), /## 2a\. Nacrti/);
+});

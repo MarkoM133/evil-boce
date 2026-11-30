@@ -586,6 +586,10 @@ test('teren stagea: redak "Terrain:" iz teksta, inače ostaje ručno odabran; ne
   assert.equal(kept.db.cards.find(c => c.id === 'Stage-009').terrain, 'Mud');
   const fromText = await reimport(manual.db, 'When revealed. Terrain: ice');
   assert.equal(fromText.db.cards.find(c => c.id === 'Stage-009').terrain, 'Ice');
+  // Mirror (2026-11-30) is a terrain like the others.
+  const mirror = await reimport(manual.db, 'In a Battle on this Stage, abilities do not work. Terrain: mirror');
+  assert.equal(mirror.db.cards.find(c => c.id === 'Stage-009').terrain, 'Mirror');
+  assert.ok(!mirror.a.warnings.some(w => /unknown terrain/.test(w.msg)));
   const bad = await reimport(manual.db, 'Terrain: Lava');
   assert.ok(bad.a.warnings.some(w => /unknown terrain "Lava"/.test(w.msg)));
   assert.equal(bad.db.cards.find(c => c.id === 'Stage-009').terrain, 'Mud');
