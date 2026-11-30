@@ -2151,7 +2151,7 @@ func _needs_input(slot: int) -> bool:
 		GameState.PHASE_START:
 			return not state.active.has(slot)
 		GameState.PHASE_ROLL:
-			return state.choices.get(slot, false) and not state.aims.has(slot) and state.active_hero(slot) != null
+			return engine.must_aim(state, slot)
 	return false
 
 

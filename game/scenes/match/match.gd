@@ -2256,12 +2256,41 @@ func _draw_marks() -> void:
 	if state.phase == GameState.PHASE_BATTLE or state.phase == GameState.PHASE_POSTROLL:
 		any = _battle_arrows() or any
 	any = _lock_links() or any
+	any = _peeked_aims() or any
 	if not any:
 		_marks.surface_add_vertex(Vector3.ZERO)
 		_marks.surface_add_vertex(Vector3.ZERO)
 		_marks.surface_add_vertex(Vector3.ZERO)
 	_marks.surface_end()
 	_draw_claim_marks()
+
+
+## Seeing the aim (GDD 10, JO1): while a local player sees the other side's aims this turn, each aim that is in
+## is drawn from its ball as a line as long as the throw would go on plain ground. A plain mark.
+func _peeked_aims() -> bool:
+	if state.phase != GameState.PHASE_ROLL or state.awaiting_roll or state.rolled:
+		return false
+	var viewer: int = -1
+	for slot: int in hud.local_slots:
+		if engine.sees_aims(state, slot):
+			viewer = slot
+	if viewer < 0:
+		return false
+	var drew: bool = false
+	for slot: int in state.aims:
+		var aim: Dictionary = state.aims[slot]
+		var h: HeroState = state.active_hero(slot)
+		var dir: Array = JsonUtil.as_array(aim.get("dir", []))
+		if h == null or dir.size() != 2 or state.team_of(slot) == state.team_of(viewer) or not _bodies.has(h.id):
+			continue
+		var b: BallBody = _bodies[h.id]
+		var way := Vector3(JsonUtil.as_float(dir[0]), 0.0, JsonUtil.as_float(dir[1])).normalized()
+		var far: float = tuning.full_power_hexes(b.wt) * tuning.hex_spacing() * b.pace \
+				* pow(pow(clampf(JsonUtil.as_float(aim.get("power", 1.0), 1.0), 0.0, 1.0), tuning.power_exponent), 2.0)
+		var from: Vector3 = Vector3(b.global_position.x, 0.06, b.global_position.z)
+		MeshKit.ribbon(_marks, PackedVector3Array([from, from + way * far]), 0.16, Color(Palette.team(state.team_of(slot)), 0.9))
+		drew = true
+	return drew
 
 
 ## The outer edge of `cells`; `dashed` draws every edge as half a dash.
@@ -3434,7 +3463,7 @@ func _try_aim(id: String) -> bool:
 	var h: HeroState = state.hero(id)
 	if h == null or not hud.local_slots.has(h.owner) or state.active.get(h.owner, "") != id:
 		return false
-	if not state.choices.get(h.owner, false) or state.aims.has(h.owner):
+	if not engine.must_aim(state, h.owner):
 		return false
 	_sling.start(_bodies[id])
 	_refresh_target_fx()
@@ -4656,7 +4685,7 @@ func _refresh_target_fx() -> void:
 	if state.phase == GameState.PHASE_ROLL and not state.awaiting_roll and not _runner.is_running() and not _sling.is_aiming():
 		for slot: int in hud.local_slots:
 			var a: HeroState = state.active_hero(slot)
-			if a != null and state.choices.get(slot, false) and not state.aims.has(slot):
+			if a != null and engine.must_aim(state, slot):
 				lit.append(a.id)
 	for hid: String in lit:
 		if _bodies.has(hid) and not hud.target_heroes.has(hid):

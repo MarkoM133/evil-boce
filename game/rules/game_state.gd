@@ -80,6 +80,9 @@ var turn_mods: Array[Dictionary] = []
 var specials_made: int = 0
 ## Where every hero was as this turn began: hero id -> {"zone", "hex"} (Rewind, GDD 10, JO1).
 var turn_snapshot: Dictionary[String, Dictionary] = {}
+## Players who played "you see where your Opponent's Heroes aim" this turn (GDD 10, JO1); RulesEngine.sees_aims says
+## who really does (two opposing ones cancel).
+var aim_peek: PackedInt32Array = PackedInt32Array()
 ## Zipper pairs on the map: {"player": slot, "hero": who placed them, "a": hex, "b": hex} (GDD 10, JO1).
 var zippers: Array[Dictionary] = []
 ## Virus Clouds on the map: {"player": slot, "hero": who placed it, "hex": centre, "until": last turn} (GDD 10, JO1).
@@ -310,6 +313,7 @@ func reset_turn_data() -> void:
 	abilities_used = PackedStringArray()
 	deferred.clear()
 	turn_mods.clear()
+	aim_peek = PackedInt32Array()
 	turn_plays.clear()
 	energy_banked = false
 
@@ -389,6 +393,7 @@ func to_dict() -> Dictionary:
 		"turn_snapshot": turn_snapshot.duplicate(true),
 		"clouds": clouds.duplicate(true),
 		"zippers": zippers.duplicate(true),
+		"aim_peek": Array(aim_peek),
 		"stage_buffs": stage_buffs.duplicate(true),
 		"energy_banked": energy_banked,
 		"setup_turn": setup_turn,
@@ -486,6 +491,8 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.clouds.append(JsonUtil.as_dict(x))
 	for x: Variant in JsonUtil.as_array(d.get("zippers", [])):
 		s.zippers.append(JsonUtil.as_dict(x))
+	for x: Variant in JsonUtil.as_array(d.get("aim_peek", [])):
+		s.aim_peek.append(JsonUtil.as_int(x))
 	s.energy_banked = JsonUtil.as_bool(d.get("energy_banked", false))
 	s.setup_turn = JsonUtil.as_int(d.get("setup_turn", 0))
 	s.winner = JsonUtil.as_int(d.get("winner", -1), -1)

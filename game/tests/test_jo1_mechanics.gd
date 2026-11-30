@@ -579,3 +579,75 @@ func test_a_slowed_hero_is_knocked_half_as_far_on_the_grid() -> void:
 	assert_eq(Hex.distance(e.hex, at), 2)
 	engine.knockback(s, e, 2, 3)
 	assert_eq(Hex.distance(e.hex, at), 4, "3 steps: 2, rounded up")
+
+
+# --- Seeing the aim ---------------------------------------------------------------------------------
+
+## Both activated heroes roll and nobody has aimed.
+func _roll_phase() -> GameState:
+	var s: GameState = _state()
+	s.choices = {0: true, 1: true}
+	s.phase = GameState.PHASE_ROLL
+	s.aims.clear()
+	return s
+
+
+func _aim(s: GameState, slot: int) -> String:
+	return engine.apply(s, Move.make(Move.AIM, slot, {"dir": [0.0, 1.0], "power": 0.4}))
+
+
+func test_a_player_that_sees_the_aims_aims_after_the_opponent() -> void:
+	var s: GameState = _roll_phase()
+	engine.reveal_aims(s, 0)
+	assert_true(engine.sees_aims(s, 0))
+	assert_false(engine.sees_aims(s, 1))
+	assert_false(engine.must_aim(s, 0), "it waits")
+	assert_true(engine.must_aim(s, 1))
+	assert_ne(_aim(s, 0), "", "the opponent aims first")
+	assert_eq(_aim(s, 1), "")
+	assert_false(s.awaiting_roll, "nothing is thrown before the last aim")
+	assert_true(engine.must_aim(s, 0), "now it aims, seeing the other aim")
+	assert_eq(_aim(s, 0), "")
+	assert_true(s.awaiting_roll, "all aims in: the balls fly")
+
+
+func test_an_opponent_that_stays_leaves_nothing_to_wait_for() -> void:
+	var s: GameState = _roll_phase()
+	s.choices = {0: true, 1: false}
+	engine.reveal_aims(s, 0)
+	assert_true(engine.must_aim(s, 0))
+	assert_eq(_aim(s, 0), "")
+
+
+func test_two_opposing_players_that_both_see_cancel_each_other() -> void:
+	var s: GameState = _roll_phase()
+	engine.reveal_aims(s, 0)
+	engine.reveal_aims(s, 1)
+	assert_false(engine.sees_aims(s, 0))
+	assert_false(engine.sees_aims(s, 1))
+	assert_true(engine.must_aim(s, 0), "nobody waits for anybody")
+	assert_true(engine.must_aim(s, 1))
+	assert_true(JsonUtil.as_bool(JsonUtil.as_dict(_events(s, "aims_peek")[1]).get("cancelled", false)))
+
+
+func test_over_the_net_only_the_seat_that_sees_gets_the_other_aim() -> void:
+	var s: GameState = _roll_phase()
+	engine.reveal_aims(s, 0)
+	_aim(s, 1)
+	var seen: Dictionary = JsonUtil.as_dict(NetProtocol.redact(s.to_dict(), 0, catalog).get("aims", {}))
+	assert_eq(JsonUtil.as_array(JsonUtil.as_dict(seen.get("1", {})).get("dir", [])).size(), 2, "seat 0 sees where seat 1 aims")
+	# Seat 1 never sees seat 0's aim, and without the card nobody sees anything.
+	_aim(s, 0)
+	var other: Dictionary = JsonUtil.as_dict(NetProtocol.redact(s.to_dict(), 1, catalog).get("aims", {}))
+	assert_true(JsonUtil.as_dict(other.get("0", {})).is_empty())
+	var t: GameState = _roll_phase()
+	_aim(t, 1)
+	var plain: Dictionary = JsonUtil.as_dict(NetProtocol.redact(t.to_dict(), 0, catalog).get("aims", {}))
+	assert_true(JsonUtil.as_dict(plain.get("1", {})).is_empty())
+	# Cancelled: hidden again.
+	var u: GameState = _roll_phase()
+	engine.reveal_aims(u, 0)
+	engine.reveal_aims(u, 1)
+	_aim(u, 1)
+	var both: Dictionary = JsonUtil.as_dict(NetProtocol.redact(u.to_dict(), 0, catalog).get("aims", {}))
+	assert_true(JsonUtil.as_dict(both.get("1", {})).is_empty())

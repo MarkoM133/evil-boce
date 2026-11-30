@@ -54,6 +54,24 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 	return JsonUtil.as_dict(JSON.parse_string(bytes.get_string_from_utf8()))
 
 
+## RulesEngine.sees_aims on a state dict: the seat played the card this turn and no seat of another team did.
+static func _sees_aims(d: Dictionary, players: Dictionary, slot: int) -> bool:
+	var peek: Array = JsonUtil.as_array(d.get("aim_peek", []))
+	var teams: Dictionary[int, int] = {}
+	for key: Variant in players:
+		var p: Dictionary = JsonUtil.as_dict(players[key])
+		var sl: int = JsonUtil.as_int(p.get("slot", -1))
+		teams[sl] = JsonUtil.as_int(p.get("team", sl), sl)
+	var mine: bool = false
+	for x: Variant in peek:
+		var who: int = JsonUtil.as_int(x)
+		if who == slot:
+			mine = true
+		elif teams.get(who, who) != teams.get(slot, slot):
+			return false
+	return mine
+
+
 ## The state as player `slot` may see it (GDD 11: of the opponent you see hand size, energy,
 ## deck size and the graveyard; aims are secret; face-down cores stay unknown).
 ## `catalog` gives a hidden core's family, so its back still shows (the other side sees it too).
@@ -70,8 +88,10 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 		players[key] = p
 	d["players"] = players
 	var aims: Dictionary = JsonUtil.as_dict(d.get("aims", {}))
+	# A seat that sees the others' aims this turn (GDD 10, JO1) gets them; everyone else only its own.
+	var sees: bool = _sees_aims(d, players, slot)
 	for key: Variant in aims:
-		if str(key).to_int() != slot:
+		if str(key).to_int() != slot and not sees:
 			aims[key] = {}
 	d["aims"] = aims
 	# Start: the others' hero and Roll / Stay stay secret until everyone has picked (GDD 8);

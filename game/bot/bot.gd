@@ -66,7 +66,7 @@ func next_move(engine: RulesEngine, s: GameState, slot: int, positions: Dictiona
 					m.data["roll"] = _wants_roll(engine, s, h)
 				return m
 		GameState.PHASE_ROLL:
-			if s.choices.get(slot, false) and not s.aims.has(slot) and s.active_hero(slot) != null:
+			if engine.must_aim(s, slot):
 				return _aim(engine, s, s.active_hero(slot), positions, tuning)
 		GameState.PHASE_PREROLL, GameState.PHASE_POSTROLL, GameState.PHASE_BATTLE:
 			return _card_round(engine, s, slot)

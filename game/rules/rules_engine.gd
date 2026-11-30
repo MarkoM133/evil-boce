@@ -511,6 +511,9 @@ func _apply_roll_phase(s: GameState, m: Move) -> String:
 			return "you are not rolling"
 		if s.aims.has(m.player):
 			return "already aimed"
+		# A player that sees the others' aims aims after them.
+		if aim_wait(s, m.player):
+			return "the opponent aims first"
 		# A missed roll (the timer ran out, GDD 8): the hero is not thrown and stays where it is.
 		if JsonUtil.as_bool(m.data.get("skip", false)):
 			s.aims[m.player] = {"skip": true}
@@ -1221,6 +1224,43 @@ func _expire_clouds(s: GameState) -> void:
 		if s.turn >= JsonUtil.as_int(s.clouds[i].get("until", 0)):
 			s.event("cloud_gone", {"player": s.clouds[i].get("player", -1), "hex": s.clouds[i].get("hex", null), "why": "expired"})
 			s.clouds.remove_at(i)
+
+
+# --- Seeing the aim (GDD 10, JO1, 2026-11-30) --------------------------------------------
+
+## This turn player `slot` sees where the opponent's heroes aim before launching.
+func reveal_aims(s: GameState, slot: int) -> void:
+	if s.aim_peek.has(slot):
+		return
+	s.aim_peek.append(slot)
+	s.event("aims_peek", {"player": slot, "cancelled": not sees_aims(s, slot)})
+
+
+## Whether player `slot` sees the other side's aims this turn: it played the card, and nobody on another team did.
+## Two opposing ones cancel and nobody sees anything (Marko 2026-11-30).
+func sees_aims(s: GameState, slot: int) -> bool:
+	if not s.aim_peek.has(slot):
+		return false
+	for other: int in s.aim_peek:
+		if s.team_of(other) != s.team_of(slot):
+			return false
+	return true
+
+
+## A player that sees the aims aims last: true while a hero of another team still has to aim.
+func aim_wait(s: GameState, slot: int) -> bool:
+	if not sees_aims(s, slot):
+		return false
+	for h: HeroState in _rollers(s):
+		if s.team_of(h.owner) != s.team_of(slot) and not s.aims.has(h.owner):
+			return true
+	return false
+
+
+## Whether player `slot` has to aim now: its hero rolls, it has not aimed, and it is not waiting for the others' aims.
+func must_aim(s: GameState, slot: int) -> bool:
+	return s.phase == GameState.PHASE_ROLL and s.choices.get(slot, false) and not s.aims.has(slot) \
+			and s.active_hero(slot) != null and not aim_wait(s, slot)
 
 
 # --- Half speed (GDD 10, JO1, 2026-11-30) ------------------------------------------------
