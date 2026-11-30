@@ -80,6 +80,8 @@ var turn_mods: Array[Dictionary] = []
 var specials_made: int = 0
 ## Where every hero was as this turn began: hero id -> {"zone", "hex"} (Rewind, GDD 10, JO1).
 var turn_snapshot: Dictionary[String, Dictionary] = {}
+## Zipper pairs on the map: {"player": slot, "hero": who placed them, "a": hex, "b": hex} (GDD 10, JO1).
+var zippers: Array[Dictionary] = []
 ## Virus Clouds on the map: {"player": slot, "hero": who placed it, "hex": centre, "until": last turn} (GDD 10, JO1).
 var clouds: Array[Dictionary] = []
 ## Stage reveal bonuses: {"stage", "hero", "stat", "amount"}; they count while the hero stays
@@ -386,6 +388,7 @@ func to_dict() -> Dictionary:
 		"specials_made": specials_made,
 		"turn_snapshot": turn_snapshot.duplicate(true),
 		"clouds": clouds.duplicate(true),
+		"zippers": zippers.duplicate(true),
 		"stage_buffs": stage_buffs.duplicate(true),
 		"energy_banked": energy_banked,
 		"setup_turn": setup_turn,
@@ -481,6 +484,8 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.turn_snapshot[str(k)] = JsonUtil.as_dict(began[k])
 	for x: Variant in JsonUtil.as_array(d.get("clouds", [])):
 		s.clouds.append(JsonUtil.as_dict(x))
+	for x: Variant in JsonUtil.as_array(d.get("zippers", [])):
+		s.zippers.append(JsonUtil.as_dict(x))
 	s.energy_banked = JsonUtil.as_bool(d.get("energy_banked", false))
 	s.setup_turn = JsonUtil.as_int(d.get("setup_turn", 0))
 	s.winner = JsonUtil.as_int(d.get("winner", -1), -1)

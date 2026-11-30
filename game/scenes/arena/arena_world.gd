@@ -9,6 +9,8 @@ var terrain: TerrainMap
 var bodies: Array[BallBody] = []
 ## Extra hexes nothing may stop on (walls).
 var blocked: Dictionary[Vector2i, bool] = {}
+## Zipper hexes and the hex each leads to (RulesEngine.zipper_links).
+var zippers: Dictionary[Vector2i, Vector2i] = {}
 
 
 func _init(tuning_: PhysicsTuning, arena_: Arena, terrain_: TerrainMap) -> void:
@@ -31,6 +33,26 @@ func friction_factor_at(pos: Vector3) -> float:
 
 func push_at(pos: Vector3, hill_only: bool = false) -> Vector2:
 	return TerrainPhysics.push(terrain, arena.map, tuning, Vector2(pos.x, pos.z), hill_only)
+
+
+func on_zipper(pos: Vector3) -> bool:
+	return not zippers.is_empty() and arena.area_at(pos) == Area.MAP and zippers.has(arena.hex_at(pos))
+
+
+func zipper_exit(pos: Vector3, ball: BallBody) -> Variant:
+	if not on_zipper(pos):
+		return null
+	var here: Vector2i = arena.hex_at(pos)
+	var to: Vector3 = pos - arena.hex_center(here) + arena.hex_center(zippers[here])
+	to.y = pos.y
+	# A ball in the way at the other end: the Zipper lets nothing through (a ball cannot come out inside another).
+	for b: BallBody in bodies:
+		if b == ball or not b.in_play() or arena.area_at(b.global_position) != Area.MAP:
+			continue
+		var gap: float = Vector2(b.global_position.x - to.x, b.global_position.z - to.z).length()
+		if gap < b.radius() + ball.radius() + 0.05:
+			return null
+	return to
 
 
 func mirror_between(from: Vector3, to: Vector3) -> bool:

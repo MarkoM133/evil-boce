@@ -1,0 +1,231 @@
+extends GutTest
+## Zipper (GDD 10, JO1, 2026-11-30): two marks on empty hexes are a portal for every ball. A ball that enters one
+## comes out of the other, keeping its speed and direction. One pair per player; they stay until the hero that
+## placed them is KO'd; not on a stage.
+
+## A flat endless table with one pair of Zippers.
+class ZipWorld:
+	extends BallWorld
+	var links: Dictionary[Vector2i, Vector2i] = {}
+	var others: Array[BallBody] = []
+
+	func center(a: Vector2i) -> Vector3:
+		var p: Vector2 = Hex.to_world(a, tuning.hex_size)
+		return Vector3(p.x, 0.0, p.y)
+
+	func on_zipper(pos: Vector3) -> bool:
+		return links.has(hex_at(pos))
+
+	func zipper_exit(pos: Vector3, ball: BallBody) -> Variant:
+		if not on_zipper(pos):
+			return null
+		var here: Vector2i = hex_at(pos)
+		var to: Vector3 = pos - center(here) + center(links[here])
+		to.y = pos.y
+		for b: BallBody in others:
+			if b != ball and Vector2(b.global_position.x - to.x, b.global_position.z - to.z).length() < b.radius() + ball.radius() + 0.05:
+				return null
+		return to
+
+
+var catalog: CardCatalog
+var engine: RulesEngine
+var tuning: PhysicsTuning
+
+const ALPHA: String = "p0:TA-001"
+const ECHO: String = "p1:TB-001"
+
+
+func before_all() -> void:
+	catalog = CardCatalog.from_json_text(FileAccess.get_file_as_string("res://tests/fixtures/cards.json"))
+	engine = RulesEngine.new(catalog)
+	tuning = PhysicsTuning.load_default()
+
+
+func _state(knockback: String = "grid") -> GameState:
+	var settings := MatchSettings.new()
+	settings.manual_setup = false
+	settings.knockback = knockback
+	var cards: Dictionary = {"TX-010": 40}
+	var s: GameState = engine.start_match(settings, [
+		{"heroes": ["TA-001", "TA-002", "TA-003"], "cards": cards, "stages": [], "cores": []},
+		{"heroes": ["TB-001", "TB-002", "TB-003"], "cards": cards, "stages": [], "cores": []},
+	], 3)
+	var a: HeroState = s.hero(ALPHA)
+	a.zone = HeroState.ZONE_MAP
+	a.hex = Hex.offset_to_axial(8, 10)
+	var e: HeroState = s.hero(ECHO)
+	e.zone = HeroState.ZONE_MAP
+	e.hex = Hex.offset_to_axial(8, 2)
+	return s
+
+
+func _events(s: GameState, type: String) -> Array:
+	return s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == type)
+
+
+# --- the rules ------------------------------------------------------------------------------------
+
+func test_a_pair_goes_on_two_empty_hexes_off_the_stages() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var one: Vector2i = a.hex + Hex.DIRECTIONS[0] * 2
+	var two: Vector2i = a.hex + Hex.DIRECTIONS[3] * 4
+	assert_ne(engine.place_zippers(s, 0, a.id, one, one), "", "two different hexes")
+	assert_ne(engine.place_zippers(s, 0, a.id, a.hex, two), "", "a hero stands there")
+	assert_ne(engine.place_zippers(s, 0, a.id, one, Vector2i(-40, -40)), "", "off the map (and the start zones are off it)")
+	var st := StageState.new()
+	st.id = "stage:test"
+	st.placed = true
+	st.center = a.hex + Hex.DIRECTIONS[1] * 5
+	s.stages.append(st)
+	assert_ne(engine.place_zippers(s, 0, a.id, one, st.center + Hex.DIRECTIONS[0]), "", "not on a stage")
+	assert_eq(s.zippers.size(), 0)
+	assert_eq(engine.place_zippers(s, 0, a.id, one, two), "")
+	assert_eq(engine.zipper_links(s), {one: two, two: one})
+
+
+func test_one_pair_per_player_and_they_go_when_their_hero_is_kod() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var e: HeroState = s.hero(ECHO)
+	engine.place_zippers(s, 0, a.id, a.hex + Hex.DIRECTIONS[0] * 2, a.hex + Hex.DIRECTIONS[3] * 4)
+	engine.place_zippers(s, 1, e.id, e.hex + Hex.DIRECTIONS[0] * 2, e.hex + Hex.DIRECTIONS[3] * 2)
+	assert_eq(s.zippers.size(), 2)
+	var fresh: Vector2i = a.hex + Hex.DIRECTIONS[1] * 3
+	engine.place_zippers(s, 0, a.id, fresh, a.hex + Hex.DIRECTIONS[4] * 3)
+	assert_eq(s.zippers.size(), 2, "a new pair replaces that player's old one")
+	assert_true(engine.zipper_links(s).has(fresh))
+	assert_false(engine.zipper_links(s).has(a.hex + Hex.DIRECTIONS[0] * 2))
+	# They survive a save.
+	var t: GameState = GameState.from_dict(s.to_dict())
+	assert_eq(engine.zipper_links(t), engine.zipper_links(s))
+	# Until the hero that placed them is KO'd.
+	engine.hero_damage(s, a, 99, true)
+	assert_true(a.is_ko())
+	assert_eq(s.zippers.size(), 1)
+	assert_eq(str(s.zippers[0].get("hero", "")), e.id)
+	assert_eq(str(JsonUtil.as_dict(_events(s, "zippers_gone")[-1]).get("why", "")), "ko")
+
+
+func test_a_grid_knockback_goes_through_a_zipper() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var start: Vector2i = a.hex
+	var entry: Vector2i = start + Hex.DIRECTIONS[0] * 2
+	var exit: Vector2i = start + Hex.DIRECTIONS[3] * 5
+	engine.place_zippers(s, 1, ECHO, entry, exit)
+	engine.knockback(s, a, 0, 4)
+	# One step, onto the Zipper and out of the other one, then two more the same way.
+	assert_eq(a.hex, exit + Hex.DIRECTIONS[0] * 2)
+	# With a hero standing on the other end it is just a hex.
+	a.hex = start
+	var block: HeroState = s.hero("p0:TA-002")
+	block.zone = HeroState.ZONE_MAP
+	block.hex = exit
+	engine.knockback(s, a, 0, 4)
+	assert_eq(a.hex, start + Hex.DIRECTIONS[0] * 4)
+
+
+# --- the table --------------------------------------------------------------------------------------
+
+func _ground() -> void:
+	var ground := StaticBody3D.new()
+	ground.collision_layer = BallBody.LAYER_GROUND
+	var gmat := PhysicsMaterial.new()
+	gmat.friction = 0.0
+	gmat.bounce = 1.0
+	gmat.absorbent = true
+	ground.physics_material_override = gmat
+	var gshape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(800, 1, 800)
+	gshape.shape = box
+	gshape.position = Vector3(0, -0.5, 0)
+	ground.add_child(gshape)
+	add_child_autofree(ground)
+
+
+func _ball(world: ZipWorld, id: String, at: Vector3) -> BallBody:
+	var ball := BallBody.new()
+	add_child_autofree(ball)
+	ball.setup(id, 2, world)
+	ball.place(at)
+	world.others.append(ball)
+	return ball
+
+
+## Throws `ball` along `dir` and waits for its roll to end.
+func _throw(ball: BallBody, dir: Vector3, power: float) -> RollResult:
+	var seen: Array[RollResult] = []
+	var on_done: Callable = func(_b: BallBody, r: RollResult) -> void: seen.append(r)
+	ball.roll_finished.connect(on_done)
+	ball.launch(dir, power)
+	for _i: int in 900:
+		if not seen.is_empty():
+			break
+		await wait_physics_frames(1)
+	ball.roll_finished.disconnect(on_done)
+	return seen[0] if not seen.is_empty() else null
+
+
+func test_a_ball_that_rolls_onto_a_zipper_comes_out_of_the_other_one_the_same_way() -> void:
+	_ground()
+	var world := ZipWorld.new(tuning)
+	var entry := Vector2i(4, 0)
+	var exit := Vector2i(-6, 12)
+	world.links = {entry: exit, exit: entry}
+	var dir3: Vector3 = (world.center(entry) - world.center(Vector2i.ZERO)).normalized()
+	var ball: BallBody = _ball(world, "a", world.center(Vector2i.ZERO))
+	await wait_physics_frames(5)
+	var r: RollResult = await _throw(ball, dir3, 0.55)
+	assert_not_null(r)
+	if r == null:
+		return
+	assert_eq(r.zips, 1, "through the Zipper once")
+	var off: Vector3 = ball.global_position - world.center(exit)
+	off.y = 0.0
+	assert_gt(off.dot(dir3), tuning.hex_spacing(), "it rolled on from the other Zipper")
+	assert_almost_eq(off.cross(dir3).length(), 0.0, tuning.hex_spacing() * 0.6, "the same way it was going")
+	# What a throw of that strength covers is covered: nothing is lost or won in the Zipper.
+	var plain: BallBody = _ball(ZipWorld.new(tuning), "plain", world.center(Vector2i(30, 30)))
+	await wait_physics_frames(5)
+	var from: Vector3 = plain.global_position
+	await _throw(plain, dir3, 0.55)
+	var whole: float = (plain.global_position - from).length()
+	var split: float = (world.center(entry) - world.center(Vector2i.ZERO)).length() + off.dot(dir3)
+	assert_almost_eq(split, whole, tuning.hex_spacing() * 1.2)
+
+
+func test_a_ball_at_the_other_end_keeps_the_zipper_shut() -> void:
+	_ground()
+	var world := ZipWorld.new(tuning)
+	var entry := Vector2i(4, 0)
+	var exit := Vector2i(-6, 12)
+	world.links = {entry: exit, exit: entry}
+	var dir3: Vector3 = (world.center(entry) - world.center(Vector2i.ZERO)).normalized()
+	var ball: BallBody = _ball(world, "a", world.center(Vector2i.ZERO))
+	_ball(world, "sitter", world.center(exit))
+	await wait_physics_frames(5)
+	var r: RollResult = await _throw(ball, dir3, 0.55)
+	assert_not_null(r)
+	if r == null:
+		return
+	assert_eq(r.zips, 0)
+	assert_gt((ball.global_position - world.center(entry)).dot(dir3), 0.0, "it rolled over the Zipper as over any hex")
+
+
+func test_a_ball_that_starts_on_a_zipper_does_not_go_through_it() -> void:
+	_ground()
+	var world := ZipWorld.new(tuning)
+	var entry := Vector2i(4, 0)
+	var exit := Vector2i(-6, 12)
+	world.links = {entry: exit, exit: entry}
+	var ball: BallBody = _ball(world, "a", world.center(entry))
+	await wait_physics_frames(5)
+	var r: RollResult = await _throw(ball, Vector3(1, 0, 0), 0.3)
+	assert_not_null(r)
+	if r == null:
+		return
+	assert_eq(r.zips, 0, "only a ball that rolls onto it")
+	assert_gt(ball.global_position.x, world.center(entry).x)

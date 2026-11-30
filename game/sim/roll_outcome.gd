@@ -49,6 +49,7 @@ func add(r: RollResult) -> void:
 	merged.collisions = prev.collisions + r.collisions
 	merged.cores_picked = prev.cores_picked + r.cores_picked
 	merged.mirrors = prev.mirrors + r.mirrors
+	merged.zips = prev.zips + r.zips
 	merged.stages_touched = prev.stages_touched + r.stages_touched
 	merged.duration = prev.duration + r.duration
 	merged.path = prev.path + r.path

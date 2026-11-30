@@ -31,6 +31,17 @@ func push_at(_pos: Vector3, _hill_only: bool = false) -> Vector2:
 	return Vector2.ZERO
 
 
+## Where a ball at `pos` comes out when it has rolled onto a Zipper (the same spot on the other Zipper's hex), or
+## null: no Zipper there, or the other one is taken by a ball that would be in the way.
+func zipper_exit(_pos: Vector3, _ball: BallBody) -> Variant:
+	return null
+
+
+## Whether `pos` lies on a Zipper hex.
+func on_zipper(_pos: Vector3) -> bool:
+	return false
+
+
 ## Whether a mirror side lies between the two points (a Mirror stage): a rolling ball may not cross it.
 func mirror_between(_from: Vector3, _to: Vector3) -> bool:
 	return false

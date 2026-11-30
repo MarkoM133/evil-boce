@@ -1223,6 +1223,57 @@ func _expire_clouds(s: GameState) -> void:
 			s.clouds.remove_at(i)
 
 
+# --- Zipper (GDD 10, JO1, 2026-11-30) ----------------------------------------------------
+
+## "" when a Zipper may be put on `a`: an empty hex of the map (the start zones are not part of it), not on a stage.
+func zipper_spot_error(s: GameState, a: Vector2i) -> String:
+	if not s.map().contains(a):
+		return "not on the map"
+	if not s.is_free(a, false) or s.core_at(a) != null:
+		return "hex is taken"
+	if s.stage_at(a) != null:
+		return "not on a stage"
+	return ""
+
+
+## Player `slot`'s pair of Zippers, placed by hero `hero_id` on `a` and `b`: a ball that enters one comes out of the
+## other, keeping its speed and direction. One pair per player: a new pair takes the old one off. They stay until
+## the hero that placed them is KO'd.
+func place_zippers(s: GameState, slot: int, hero_id: String, a: Vector2i, b: Vector2i) -> String:
+	if a == b:
+		return "needs two hexes"
+	for x: Vector2i in [a, b]:
+		var err: String = zipper_spot_error(s, x)
+		if not err.is_empty():
+			return err
+	for i: int in range(s.zippers.size() - 1, -1, -1):
+		if JsonUtil.as_int(s.zippers[i].get("player", -1)) == slot:
+			s.event("zippers_gone", {"player": slot, "why": "replaced"})
+			s.zippers.remove_at(i)
+	s.zippers.append({"player": slot, "hero": hero_id, "a": Hex.to_json(a), "b": Hex.to_json(b)})
+	s.event("zippers_placed", {"player": slot, "hero": hero_id, "a": Hex.to_json(a), "b": Hex.to_json(b)})
+	return ""
+
+
+## Every Zipper hex and the hex its ball comes out of.
+func zipper_links(s: GameState) -> Dictionary[Vector2i, Vector2i]:
+	var out: Dictionary[Vector2i, Vector2i] = {}
+	for z: Dictionary in s.zippers:
+		var a: Vector2i = JsonUtil.as_hex(z.get("a", null))
+		var b: Vector2i = JsonUtil.as_hex(z.get("b", null))
+		out[a] = b
+		out[b] = a
+	return out
+
+
+## The Zippers of a hero that was KO'd go with it.
+func _drop_zippers_of(s: GameState, h: HeroState) -> void:
+	for i: int in range(s.zippers.size() - 1, -1, -1):
+		if str(s.zippers[i].get("hero", "")) == h.id:
+			s.event("zippers_gone", {"player": s.zippers[i].get("player", -1), "why": "ko"})
+			s.zippers.remove_at(i)
+
+
 # --- special cores (GDD 10, JO1, 2026-11-30) -------------------------------------------
 
 ## Heal of a Ladybug Core.
@@ -2081,6 +2132,7 @@ func knock_out(s: GameState, h: HeroState) -> void:
 	h.zone = HeroState.ZONE_KO
 	# The body it wore is gone with it; the hero it swapped with is back in its own numbers.
 	end_swap(s, h, "ko")
+	_drop_zippers_of(s, h)
 	var p: PlayerState = s.player(h.owner)
 	for cid: String in h.equipment:
 		p.graveyard.append(cid)
@@ -2222,8 +2274,12 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int) -> void:
 	var left: int = steps
 	var tm: TerrainMap = terrain(s)
 	var mirrors: bool = tm.has(Terrain.Type.MIRROR) and not ignores_terrain(s, h)
+	var zips: Dictionary[Vector2i, Vector2i] = zipper_links(s)
 	while left > 0:
 		var next: Vector2i = Hex.neighbor(pos, dir)
+		# A step onto a Zipper comes out of the other one (when the hero fits there) and goes on the same way.
+		if zips.has(next) and not (mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)) and s.is_free(zips[next], h.big, h):
+			next = zips[next]
 		var off_map: bool = false
 		# A mirror side in the way: the hero stays on this side of it.
 		var blocked: bool = mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)

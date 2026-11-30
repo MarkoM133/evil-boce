@@ -52,6 +52,11 @@ var ignores_terrain: bool = false
 var _prev_velocity: Vector3 = Vector3.ZERO
 var _last_velocity: Vector3 = Vector3.ZERO
 var _wake_pos: Vector3 = Vector3.ZERO
+## On a Zipper hex it has already come out of (or started on, or could not go through): no going back in until it
+## has left that hex.
+var _zipped: bool = false
+## The ball came out of a Zipper in the last physics step: that jump is no rolling.
+var _jumped: bool = false
 
 
 func setup(id: String, wt_: int, world_: BallWorld) -> void:
@@ -169,6 +174,24 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			break
 	if not _grounded or motion == Motion.SNAPPING:
 		return
+	# A Zipper (GDD 10, JO1): a rolling ball that enters one comes out of the other, same speed, same direction.
+	if motion == Motion.MOVING:
+		if not world.on_zipper(state.transform.origin):
+			_zipped = false
+		elif not _zipped:
+			_zipped = true
+			var exit: Variant = world.zipper_exit(state.transform.origin, self)
+			if exit != null:
+				var to: Vector3 = exit
+				if _result != null:
+					# Both ends go into the path, so whoever plays it back sees where the jump is.
+					_result.path.append(state.transform.origin)
+					_result.path.append(to)
+					_result.zips += 1
+				var t: Transform3D = state.transform
+				t.origin = to
+				state.transform = t
+				_jumped = true
 	var v: Vector3 = state.linear_velocity
 	# The table is flat: nothing should push a ball upwards. Hills and wind are pushes along
 	# the ground, and only on rolling balls, so a ball at rest stays put.
@@ -207,6 +230,9 @@ func _physics_process(delta: float) -> void:
 	var pos: Vector3 = global_position
 	var step: Vector3 = pos - _last_pos
 	_last_pos = pos
+	if _jumped:
+		_jumped = false
+		step = Vector3.ZERO
 	match motion:
 		Motion.RESTING:
 			if horizontal_speed() > tuning.wake_speed:
@@ -231,6 +257,8 @@ func _begin(thrown: bool, power: float) -> void:
 	_result.start_hex = world.hex_at(pos)
 	_result.path.append(pos)
 	_entered_map = world.area_at(pos) == BallWorld.Area.MAP
+	# A ball that starts on a Zipper does not go through it: only one that rolls onto it does.
+	_zipped = world.on_zipper(pos)
 	_last_map_hex = _result.start_hex
 	_slow_frames = 0
 	_frame = 0

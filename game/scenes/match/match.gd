@@ -1441,6 +1441,7 @@ func _sync() -> void:
 	_update_presence()
 	world.terrain = engine.terrain(state)
 	arena.set_terrain(world.terrain)
+	world.zippers = engine.zipper_links(state)
 	_refresh_terrain_fx()
 	_clear_ghosts()
 	world.blocked.clear()
@@ -1969,6 +1970,17 @@ func _rebuild_tokens() -> void:
 		token.position = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
 		_tokens.add_child(token)
 		_core_tokens[c.id] = token
+	# Zippers: a gold ring on each hex of a pair (a plain mark until its look is picked).
+	for zip: Vector2i in engine.zipper_links(state):
+		var ring: MeshInstance3D = _hex_prism(tuning.hex_size * 0.8, 0.04, Color("16130f"), Palette.GOLD)
+		var gold: StandardMaterial3D = ring.material_override
+		gold.emission_energy_multiplier = 1.2
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.position = arena.hex_center(zip) + Vector3(0, 0.04, 0)
+		var teeth: MeshInstance3D = _hex_prism(tuning.hex_size * 0.5, 0.05, Palette.GOLD, Palette.GOLD)
+		teeth.position.y = 0.02
+		ring.add_child(teeth)
+		_tokens.add_child(ring)
 	# Virus Clouds: a see-through purple disc on each of the cloud's seven hexes (a plain mark until its look is picked).
 	for cell: Vector2i in engine.cloud_cells(state):
 		if not state.map().contains(cell):
@@ -2914,6 +2926,10 @@ func _process(delta: float) -> void:
 			if not _bodies.has(id):
 				continue
 			var b: BallBody = _bodies[id]
+			# Through a Zipper on the host: here it is at the other end at once too.
+			if _is_jump(b.global_position, _net_to[id]) and not engine.zipper_links(state).is_empty():
+				b.global_position = _net_to[id]
+				continue
 			var step: Vector3 = b.global_position.lerp(_net_to[id], k)
 			_views[id].roll(step - b.global_position)
 			b.global_position = step
@@ -2994,6 +3010,11 @@ func _show_frame(i: int, animate: bool) -> void:
 		_set_playing(false)
 
 
+## Whether a ball that was at `a` and is at `b` one sample later went through a Zipper (no roll is that fast).
+func _is_jump(a: Vector3, b: Vector3) -> bool:
+	return Vector2(a.x - b.x, a.z - b.z).length() > tuning.hex_spacing() * 2.5
+
+
 ## Moves every ball of the outcome along its recorded path, all at once.
 func _play_roll(o: RollOutcome) -> void:
 	var step: float = float(tuning.path_sample_every) / float(Engine.physics_ticks_per_second) / _replay_speed
@@ -3005,8 +3026,11 @@ func _play_roll(o: RollOutcome) -> void:
 		_views[r.ball_id].close_now()
 		b.freeze = true
 		var t: Tween = create_tween()
+		var before: Vector3 = r.path[0]
 		for p: Vector3 in r.path:
-			t.tween_property(b, "global_position", p, step)
+			# Two points far apart are the two ends of a Zipper: the ball is there at once, it does not slide across.
+			t.tween_property(b, "global_position", p, 0.0 if _is_jump(before, p) else step)
+			before = p
 		longest = maxf(longest, step * r.path.size())
 	await get_tree().create_timer(longest + 0.15).timeout
 
