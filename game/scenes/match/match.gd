@@ -2175,28 +2175,24 @@ func _rebuild_tokens() -> void:
 		token.position = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
 		_tokens.add_child(token)
 		_core_tokens[c.id] = token
-	# Zippers: a gold ring on each hex of a pair (a plain mark until its look is picked).
-	for zip: Vector2i in engine.zipper_links(state):
-		var ring: MeshInstance3D = _hex_prism(tuning.hex_size * 0.8, 0.04, Color("16130f"), Palette.GOLD)
-		var gold: StandardMaterial3D = ring.material_override
-		gold.emission_energy_multiplier = 1.2
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.position = arena.hex_center(zip) + Vector3(0, 0.04, 0)
-		var teeth: MeshInstance3D = _hex_prism(tuning.hex_size * 0.5, 0.05, Palette.GOLD, Palette.GOLD)
-		teeth.position.y = 0.02
-		ring.add_child(teeth)
-		_tokens.add_child(ring)
-	# Virus Clouds: a see-through purple disc on each of the cloud's seven hexes (a plain mark until its look is picked).
-	for cell: Vector2i in engine.cloud_cells(state):
-		if not state.map().contains(cell):
+	# Zippers (Marko's pick C2, Sticky Fingers): silver teeth opened wide over a black hole, the pull in the
+	# colour of the player who placed them.
+	for z: Dictionary in state.zippers:
+		var owner: Color = Palette.team(state.team_of(JsonUtil.as_int(z.get("player", 0))))
+		for key: String in ["a", "b"]:
+			var zh: Vector2i = JsonUtil.as_hex(z.get(key, null))
+			_tokens.add_child(JO1Looks.zipper(arena.map.to_world(zh), tuning.hex_size, owner))
+	# Virus Clouds (pick B1): poison tiles with a bright rim, spores rising, and the turns it has left.
+	for cl: Dictionary in state.clouds:
+		var centre: Vector2i = JsonUtil.as_hex(cl.get("hex", null))
+		var cells: Array[Vector2] = []
+		for cell: Vector2i in [centre] + Hex.neighbors(centre):
+			if state.map().contains(cell):
+				cells.append(arena.map.to_world(cell))
+		if cells.is_empty():
 			continue
-		var puff: MeshInstance3D = _hex_prism(tuning.hex_size * 0.95, 0.05, Color(0.62, 0.3, 0.85, 0.42), Color(0.7, 0.35, 1.0))
-		var haze: StandardMaterial3D = puff.material_override
-		haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		haze.emission_energy_multiplier = 0.6
-		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		puff.position = arena.hex_center(cell) + Vector3(0, 0.05, 0)
-		_tokens.add_child(puff)
+		var left: int = maxi(1, JsonUtil.as_int(cl.get("until", state.turn)) - state.turn + 1)
+		_tokens.add_child(JO1Looks.cloud(cells, tuning.hex_size, left))
 	for w: WallState in state.walls:
 		for a: Vector2i in w.hexes:
 			# A wall is solid for the physics too: a physics knockback bounces off it and the sim
@@ -2216,7 +2212,10 @@ func _rebuild_tokens() -> void:
 			cyl.height = 1.2
 			shape.shape = cyl
 			body.add_child(shape)
-			body.add_child(_hex_prism(tuning.hex_size * 0.92, 1.2, Color("c9a7c9") if is_soft else Color("5a5049"), Color("6d625a")))
+			body.add_child(_hex_prism(tuning.hex_size * 0.92, 1.2, JO1Looks.SOFT_TOP if is_soft else Color("5a5049"), JO1Looks.SOFT_SIDE if is_soft else Color("6d625a")))
+			# Soft this turn (pick A): a padded pink top with a stitched seam and its words.
+			if is_soft:
+				body.add_child(JO1Looks.soft_pad(tuning.hex_size * 0.92, 1.2))
 			body.position = arena.hex_center(a) + Vector3(0, 0.6, 0)
 			_tokens.add_child(body)
 	# A tied, locked pair: shackles on the ground and dimmed balls (_lock_links, _refresh_targets),
@@ -2331,16 +2330,9 @@ func _stage_art(st: StageState) -> Node3D:
 ## A core on the table: a dark hex chip with its picture on top, the face once it is face up,
 ## else its family's back (Power, Damage, Knockback). Without pictures, a chip in its kind's colour.
 func _core_token(c: CoreState) -> Node3D:
-	# A special core has no card and so no picture: a bright chip in its own colour (red Ladybug, gold Arrow).
-	# A plain mark until its look is picked.
-	if not c.special.is_empty():
-		var tint: Color = SPECIAL_CORE_COLORS.get(c.special, Palette.GOLD)
-		var chip: Node3D = _hex_prism(CORE_RADIUS * CORE_LOOK, 0.16, tint, tint.lightened(0.4))
-		var top: Node3D = _hex_prism(CORE_RADIUS * CORE_LOOK * 0.45, 0.06, Color("1b1f20"), tint)
-		top.rotation.y = 0.0
-		top.position.y = 0.11
-		chip.add_child(top)
-		return chip
+	# A special core has no card and so no picture (pick A): the same dark chip as every core, with its sign
+	# on top, the ladybug or the Arrow.
+	var sign: Texture2D = JO1Looks.core_sign(c.special) if not c.special.is_empty() else null
 	var card: CardDef = db.catalog.get_card(c.card_id)
 	var pic: Texture2D = null
 	if card != null:
@@ -2350,6 +2342,8 @@ func _core_token(c: CoreState) -> Node3D:
 			pic = db.core_back(card)
 	elif not c.face_up:
 		pic = db.core_back(null, c.card_id)
+	if sign != null:
+		pic = sign
 	if pic == null:
 		var col: Color = CORE_COLORS.get(card.kind if card != null else "", Palette.MUTED) if c.face_up else Color("2a2622")
 		return _hex_prism(CORE_RADIUS, 0.12, col, Palette.GOLD if not c.face_up else col.lightened(0.3))
@@ -2361,7 +2355,7 @@ func _core_token(c: CoreState) -> Node3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_normal(Vector3.UP)
-	var box: Rect2 = CardDb.CORE_HEX
+	var box: Rect2 = CardDb.CORE_HEX if sign == null else Rect2(0, 0, 1, 1)
 	var mid: Vector2 = box.get_center()
 	var pts: Array[Vector3] = []
 	var uvs: Array[Vector2] = []
@@ -5561,8 +5555,8 @@ func demo_claims() -> void:
 	_sync()
 
 
-## Screenshot helper (2026-11-30): what the Team Bucciarati mechanics put on the table, as plain marks: a Mirror
-## stage with its mirror side, a Ladybug Core and an Arrow Core, and a Virus Cloud.
+## Screenshot helper (2026-11-30): what the Team Bucciarati mechanics put on the table: a Mirror stage with its
+## mirror side, a Ladybug Core and an Arrow Core, a Virus Cloud, a pair of Zippers and a soft wall.
 func demo_jo1_table() -> void:
 	_demo = true
 	var st: StageState = state.stages[0]
@@ -5574,6 +5568,10 @@ func demo_jo1_table() -> void:
 	engine.place_special_core(state, CoreState.LADYBUG, Hex.offset_to_axial(12, 9))
 	engine.place_special_core(state, CoreState.ARROW, Hex.offset_to_axial(13, 12))
 	engine.place_cloud(state, 0, Hex.offset_to_axial(15, 9), "")
+	var zerr: String = engine.place_zippers(state, 0, "", Hex.offset_to_axial(11, 11), Hex.offset_to_axial(16, 12))
+	if not zerr.is_empty():
+		push_warning("demo_jo1_table: zippers: " + zerr)
+	engine.soften_wall(state, Hex.offset_to_axial(11, 8))
 	_sync()
 	cam.pitch = deg_to_rad(42.0)
 	cam.focus(arena.hex_center(Hex.offset_to_axial(11, 10)), 20.0)

@@ -175,32 +175,24 @@ func _refresh_props() -> void:
 		_add_hill_marks(hex_center(c))
 
 
-## The mirror side of a Mirror stage (Marko 2026-11-30): a bright bar along each edge between the petal hex and a
-## hex outside the stage, so the side that sends balls back is read on the table. A plain mark; the look is open.
+## The mirror side of a Mirror stage (Marko 2026-11-30), as he picked it (mockup B, the silver edge): a bright
+## line with a soft glow on the ground along each edge between the petal hex and a hex outside the stage, sparkles
+## along it, and MIRROR over the stage.
 func _add_mirror(center: Vector2i, petal: Vector2i) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.86, 0.9, 1.0)
-	mat.emission_enabled = true
-	mat.emission = Color(0.75, 0.82, 1.0)
-	mat.emission_energy_multiplier = 1.4
-	var from: Vector3 = hex_center(petal)
+	var c2: Vector2 = map.to_world(petal)
+	var edges: Array[PackedVector2Array] = []
 	for d: int in 6:
 		var n: Vector2i = petal + Hex.DIRECTIONS[d]
 		if Hex.distance(n, center) <= 1:
 			continue
-		var to: Vector3 = hex_center(n)
-		var mi := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		# A hex edge is as long as the hex's size; the bar stands a little over the ground.
-		box.size = Vector3(map.hex_size * 0.98, 0.34, 0.07)
-		mi.mesh = box
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position = (from + to) * 0.5 + Vector3(0, 0.17, 0)
-		# The bar's length lies along the edge, across the line between the two hex centres.
-		mi.rotation.y = -atan2(to.z - from.z, to.x - from.x) + PI / 2.0
-		_props.add_child(mi)
+		# Edge (corner d-1, corner d) faces DIRECTIONS[d] (Hex.corner).
+		edges.append(PackedVector2Array([c2 + Hex.corner(d + 5, map.hex_size), c2 + Hex.corner(d, map.hex_size)]))
+	if edges.is_empty():
+		return
+	_props.add_child(JO1Looks.mirror(edges))
+	var t: Node3D = JO1Looks.tag("MIRROR", Color("e9f6ff"), Color("10202e"))
+	t.position = hex_center(center) + Vector3(0, 0.5, 0)
+	_props.add_child(t)
 
 
 func _add_arrow(a: Vector2i, dir: int) -> void:
