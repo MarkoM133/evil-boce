@@ -40,6 +40,9 @@ var _lid: Node3D
 var _figure_pivot: Node3D
 var _figure: Sprite3D
 var _ground_ring: MeshInstance3D
+## Kick (Marko's pick A1): the ground ring turns into the timer, dark under a gold arc that fills from its front.
+var _timer_dark: MeshInstance3D
+var _timer_arc: MeshInstance3D
 ## Evolution level shown (set_evolved) and its aura, null when not evolved.
 var _evo_level: int = 0
 var _aura: Node3D
@@ -111,6 +114,57 @@ func set_figure(figure: Texture2D) -> void:
 		return
 	_figure.texture = figure
 	_fit_figure()
+
+
+## Kick (pick A1, 2026-12-01): the ball's own ground ring is the timer. `frac` 0..1 is how full it is: the ring goes
+## dark and fills with gold from its front (the side towards the camera), and a full ring lets the ball go.
+## A negative `frac` gives the ring back its colour.
+func set_timer(frac: float) -> void:
+	if frac < 0.0:
+		if _timer_dark != null:
+			_timer_dark.visible = false
+			_timer_arc.visible = false
+		return
+	if _timer_dark == null:
+		var dark := StandardMaterial3D.new()
+		dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dark.albedo_color = Color("262626")
+		_timer_dark = MeshInstance3D.new()
+		_timer_dark.mesh = MeshKit.annulus(1.1, 1.32, true, 64)
+		_timer_dark.material_override = dark
+		_timer_dark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_timer_dark.position.y = 0.002
+		_ground_ring.add_child(_timer_dark)
+		var gold := StandardMaterial3D.new()
+		gold.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gold.albedo_color = Palette.GOLD
+		gold.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_timer_arc = MeshInstance3D.new()
+		_timer_arc.mesh = ImmediateMesh.new()
+		_timer_arc.material_override = gold
+		_timer_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_timer_arc.position.y = 0.004
+		_ground_ring.add_child(_timer_arc)
+	_timer_dark.visible = true
+	_timer_arc.visible = true
+	var im: ImmediateMesh = _timer_arc.mesh
+	im.clear_surfaces()
+	var f: float = clampf(frac, 0.0, 1.0)
+	var steps: int = maxi(1, int(64.0 * f))
+	if f <= 0.0:
+		return
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	# The front of the ring is +z; the arc runs round from there.
+	for j: int in steps:
+		var t0: float = PI * 0.5 + TAU * f * float(j) / steps
+		var t1: float = PI * 0.5 + TAU * f * float(j + 1) / steps
+		var i0 := Vector3(cos(t0), 0, sin(t0)) * 1.12
+		var o0 := Vector3(cos(t0), 0, sin(t0)) * 1.3
+		var i1 := Vector3(cos(t1), 0, sin(t1)) * 1.12
+		var o1 := Vector3(cos(t1), 0, sin(t1)) * 1.3
+		for p: Vector3 in [i0, o0, o1, i0, o1, i1]:
+			im.surface_add_vertex(p)
+	im.surface_end()
 
 
 func set_radius(r: float) -> void:

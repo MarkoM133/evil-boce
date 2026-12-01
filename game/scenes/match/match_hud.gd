@@ -201,6 +201,8 @@ const DRAG_START: float = 14.0
 var rolling: bool = false
 ## Watching a recorded match: no prompts, buttons or end screen, only the table and panels.
 var replay: bool = false
+## Kick: the blue tint over the table while it runs slow (kick_tint).
+var _kick_tint: ColorRect
 ## When the game began waiting on a player who is not at this screen (ms), 0 while it is not.
 var _other_since: int = 0
 ## The "your move" chime only after the other side took at least this long (a bot's quick answer is no news).
@@ -355,6 +357,10 @@ var target_heroes: PackedStringArray = PackedStringArray()
 ## seat that picks. Lit on the table and in the rosters, the rest fade; no dialog (Marko 2026-11-01).
 var choice_heroes: PackedStringArray = PackedStringArray()
 var choice_slot: int = -1
+## Which way a loser flies (KB_DIR, Marko's pick B): the loser and the hero that aims it, while that choice waits for
+## this screen. The match draws the wheel round the loser's ball and answers with its click; no dialog.
+var kb_wheel_hero: String = ""
+var kb_wheel_aimer: String = ""
 ## The same for a core on the field (Reveal / Activate a Core…): lit on its hex.
 var choice_cores: PackedStringArray = PackedStringArray()
 ## A card from the hand (Discard, Play a card for free): lit in the hand, the rest dimmed.
@@ -718,6 +724,20 @@ func _room_between_rosters(y: float, height: float) -> float:
 				continue
 			room = minf(room, mid - r.end.x if i == 0 else r.position.x - mid)
 	return 2.0 * maxf(room - TOAST_CLEAR, 0.0)
+
+
+## Kick (pick A1): the table under a blue tint while it runs slow; the HUD stays clear over it.
+func kick_tint(on: bool) -> void:
+	if _kick_tint == null:
+		if not on:
+			return
+		_kick_tint = ColorRect.new()
+		_kick_tint.color = Color(Color("1b3a6b"), 0.22)
+		_kick_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_kick_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(_kick_tint)
+		move_child(_kick_tint, 0)
+	_kick_tint.visible = on
 
 
 func toast(text: String, color: Color = Palette.GOLD, hold: float = 1.5) -> void:
@@ -4130,6 +4150,8 @@ func _refresh_choice() -> void:
 	var cards := PackedStringArray()
 	var hurt := PackedStringArray()
 	var slot: int = -1
+	var wheel: String = ""
+	var aimer: String = ""
 	if not state.pending.is_empty() and not _banner_busy:
 		var d: Dictionary = state.pending[0]
 		var who: int = JsonUtil.as_int(d.get("player", -1), -1)
@@ -4143,6 +4165,9 @@ func _refresh_choice() -> void:
 			# The hand is away while the balls are aimed; the dialog asks then.
 			elif kind == "card" and not (state.phase == GameState.PHASE_ROLL and not state.rolled) and _all_in_hand(who, options):
 				cards = options
+			elif is_kb_dir(d):
+				wheel = str(d.get("hero", ""))
+				aimer = str(JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {})).get("hero", ""))
 			slot = who
 		elif local_slots.has(who) and str(d.get("type", "")) == RulesEngine.DECISION_DAMAGE:
 			hurt = JsonUtil.as_strings(d.get("targets", []))
@@ -4157,13 +4182,22 @@ func _refresh_choice() -> void:
 		var targets: PackedStringArray = JsonUtil.as_strings(state.pending[0].get("targets", [])) if not key.is_empty() else PackedStringArray()
 		damage_target = targets[0] if targets.size() == 1 else ""
 		damage_cards = PackedInt32Array()
-	if heroes != choice_heroes or cores != choice_cores or cards != choice_cards or hurt != damage_heroes or slot != choice_slot:
+	if heroes != choice_heroes or cores != choice_cores or cards != choice_cards or hurt != damage_heroes or slot != choice_slot 			or wheel != kb_wheel_hero:
+		kb_wheel_hero = wheel
+		kb_wheel_aimer = aimer
+		if not wheel.is_empty():
+			toast("CLICK WHICH WAY %s FLIES" % hero_name(state.hero(wheel)).to_upper(), Palette.GOLD, 6.0)
 		choice_heroes = heroes
 		choice_cores = cores
 		choice_cards = cards
 		damage_heroes = hurt
 		choice_slot = slot
 		targeting_changed.emit()
+
+
+## Whether a choice is the one about which way a loser flies (an AIM_KNOCKBACK's KB_DIR).
+static func is_kb_dir(d: Dictionary) -> bool:
+	return str(d.get("kind", "")) == "option" and str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KB_DIR")
 
 
 ## Cores held by a hero have no hex of their own to click: those are asked in the dialog.
@@ -4180,6 +4214,9 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 	var kind: String = str(d.get("kind", ""))
 	# Hexes and heroes are picked on the table (`_refresh_choice`).
 	if kind == "hex" or kind == "hero" or (kind == "core" and not choice_cores.is_empty()) or (kind == "card" and not choice_cards.is_empty()):
+		return
+	# Which way a loser flies is clicked on the wheel round its ball (the match draws it).
+	if is_kb_dir(d):
 		return
 	_small_dialog(Palette.GOLD)
 	var ctx: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {}))

@@ -179,6 +179,17 @@ var _kick_deg: float = 0.0
 var _kick_remote: bool = false
 var _kicked: PackedStringArray = PackedStringArray()
 var _kick_line: MeshInstance3D
+## Which way a loser flies (pick B): the wheel round its ball, the loser it is for, the direction under the mouse
+## (-1 none) and the usual one (away from the winner), which says AUTO.
+var _kb_wheel: MeshInstance3D
+var _kb_wheel_for: String = ""
+var _kb_hover: int = -1
+var _kb_usual: int = 0
+var _kb_auto: Label3D
+const KB_WHEEL_IN: float = 0.78
+const KB_WHEEL_OUT: float = 1.45
+## Seeing the aim: the eye over each ball whose aim is seen, by hero id (_peeked_aims).
+var _aim_eyes: Dictionary[String, Sprite3D] = {}
 ## A guest's guess of where each ball is heading (from the last two positions the host sent), for aiming a kick.
 var _net_dir: Dictionary[String, Vector3] = {}
 var _pick_order: PackedStringArray = PackedStringArray()
@@ -1996,6 +2007,43 @@ func demo_kick_setup() -> void:
 	_apply(Move.make(Move.AIM, 0, {"dir": [0.0, -1.0], "power": 0.75}))
 
 
+## Screenshot helper (2026-12-01): player 2 has aimed and player 1 sees it (CO2 Radar, pick C: the eye and the way).
+func demo_aim_peek() -> void:
+	_demo = true
+	var mine: HeroState = state.heroes_of(0)[0]
+	var theirs: HeroState = state.heroes_of(1)[0]
+	for h: HeroState in state.heroes:
+		h.zone = HeroState.ZONE_STRIP
+	mine.zone = HeroState.ZONE_MAP
+	mine.hex = Hex.offset_to_axial(9, 13)
+	theirs.zone = HeroState.ZONE_MAP
+	theirs.hex = Hex.offset_to_axial(13, 10)
+	state.pending.clear()
+	state.battles.clear()
+	state.phase = GameState.PHASE_ROLL
+	state.active = {0: mine.id, 1: theirs.id}
+	state.choices = {0: true, 1: true}
+	state.aims = {1: {"dir": [-0.8, 0.6], "power": 0.8}}
+	state.awaiting_roll = false
+	state.rolled = false
+	state.aim_peek = PackedInt32Array([0])
+	hud.local_slots = PackedInt32Array([0])
+	_sync()
+	cam.pitch = deg_to_rad(48.0)
+	cam.focus(arena.hex_center(Hex.offset_to_axial(11, 11)), 16.0)
+
+
+## Screenshot helper (2026-12-01): after demo_battle, player 1's hero won with an aimed knockback and picks which
+## way the loser flies (the wheel, pick B).
+func demo_kb_wheel() -> void:
+	var w: HeroState = state.hero(JsonUtil.as_strings(state.battles[0].get("heroes", []))[0])
+	var l: HeroState = state.hero(JsonUtil.as_strings(state.battles[0].get("heroes", []))[1])
+	hud.local_slots = PackedInt32Array([0])
+	engine.fx.ask_knockback_dir(state, {"player": 0, "hero": w.id}, l, 0)
+	_sync()
+	cam.focus(arena.hex_center(l.hex), 12.0)
+
+
 func demo_kick_hold() -> void:
 	var id: String = _kickable(0)
 	print("demo kick: kickable '%s'" % id)
@@ -2063,6 +2111,10 @@ func _begin_kick(id: String, remote: bool) -> void:
 	_kick_remote = remote
 	_kick_since = Time.get_ticks_msec()
 	_kick_deg = 0.0
+	# While the table is slow it is tinted blue, and the words say how to send the ball.
+	hud.kick_tint(true)
+	if not remote:
+		hud.toast("KICK · LET GO TO SEND", Palette.GOLD, float(KICK_HOLD_MS) / 1000.0)
 	# The table itself slows down (on the host, so every screen sees it): a guest's angle has to arrive in time.
 	if net_role != "client":
 		Engine.time_scale = KICK_SLOW
@@ -2109,6 +2161,11 @@ func _update_kick() -> void:
 			if want.length() > 0.05:
 				# Positive is a turn to the ball's left, seen from above (z runs towards the camera).
 				_kick_deg = clampf(-rad_to_deg(Vector2(heading.x, heading.z).angle_to(want)), -RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG)
+	# Marko's pick A1 (2026-12-01): the ball's own ground ring is the timer, filling with gold; a gold fan shows
+	# how far it may turn, a dashed line the way it goes now and a gold arrow the way it will go.
+	var v: BallView = _views.get(_kick_id)
+	if v != null:
+		v.set_timer(float(Time.get_ticks_msec() - _kick_since) / KICK_HOLD_MS)
 	var im: ImmediateMesh = _kick_line.mesh
 	im.clear_surfaces()
 	if heading == Vector3.ZERO:
@@ -2116,10 +2173,147 @@ func _update_kick() -> void:
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var from := Vector3(b.global_position.x, 0.07, b.global_position.z)
 	var reach: float = tuning.hex_spacing() * 4.0
-	for edge: float in [-RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG]:
-		MeshKit.ribbon(im, PackedVector3Array([from, from + heading.rotated(Vector3.UP, deg_to_rad(edge)) * reach]), 0.05, Color(1, 1, 1, 0.35))
-	MeshKit.ribbon(im, PackedVector3Array([from, from + heading.rotated(Vector3.UP, deg_to_rad(_kick_deg)) * reach]), 0.16, Color(Palette.GOLD, 0.95))
+	var steps: int = 24
+	var fan := Color(Palette.GOLD, 0.18)
+	for j: int in steps:
+		var d0: float = lerpf(-RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG, float(j) / steps)
+		var d1: float = lerpf(-RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG, float(j + 1) / steps)
+		for p: Vector3 in [from, from + heading.rotated(Vector3.UP, deg_to_rad(d0)) * reach, from + heading.rotated(Vector3.UP, deg_to_rad(d1)) * reach]:
+			im.surface_set_color(fan)
+			im.surface_add_vertex(p)
+	var rim := PackedVector3Array()
+	for j: int in steps + 1:
+		rim.append(from + heading.rotated(Vector3.UP, deg_to_rad(lerpf(-RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG, float(j) / steps))) * reach)
+	var edge_col := Color(Palette.GOLD, 0.5)
+	MeshKit.ribbon(im, rim, 0.05, edge_col)
+	for e: float in [-RulesEngine.KICK_MAX_DEG, RulesEngine.KICK_MAX_DEG]:
+		MeshKit.ribbon(im, PackedVector3Array([from, from + heading.rotated(Vector3.UP, deg_to_rad(e)) * reach]), 0.05, edge_col)
+	var dash: float = 0.0
+	while dash < reach:
+		MeshKit.ribbon(im, PackedVector3Array([from + heading * dash, from + heading * minf(dash + 0.3, reach)]), 0.06, Color(1, 1, 1, 0.55))
+		dash += 0.6
+	var way: Vector3 = heading.rotated(Vector3.UP, deg_to_rad(_kick_deg))
+	var tip: Vector3 = from + way * reach * 0.95
+	MeshKit.ribbon(im, PackedVector3Array([from, tip - way * 0.45]), 0.16, Palette.GOLD)
+	var side: Vector3 = way.cross(Vector3.UP).normalized()
+	for p: Vector3 in [tip, tip - way * 0.55 + side * 0.3, tip - way * 0.55 - side * 0.3]:
+		im.surface_set_color(Palette.GOLD)
+		im.surface_add_vertex(p)
 	im.surface_end()
+
+
+## Which way a loser flies (KB_DIR, Marko's pick B, 2026-12-01): six parts in a ring round its ball, one per
+## direction; the one under the mouse is gold, the usual way (away from the winner) says AUTO. A click answers.
+func _update_kb_wheel() -> void:
+	var id: String = hud.kb_wheel_hero if hud != null else ""
+	if id.is_empty() or not _bodies.has(id):
+		if _kb_wheel != null:
+			_kb_wheel.visible = false
+			_kb_auto.visible = false
+		_kb_wheel_for = ""
+		_kb_hover = -1
+		return
+	if _kb_wheel == null:
+		_kb_wheel = MeshInstance3D.new()
+		_kb_wheel.mesh = ImmediateMesh.new()
+		_kb_wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.vertex_color_use_as_albedo = true
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.render_priority = 5
+		_kb_wheel.material_override = mat
+		add_child(_kb_wheel)
+		_kb_auto = Label3D.new()
+		_kb_auto.text = "AUTO"
+		_kb_auto.font = UiTheme.display_bold()
+		_kb_auto.font_size = 64
+		_kb_auto.outline_size = 0
+		_kb_auto.modulate = Palette.FG
+		_kb_auto.pixel_size = 0.0045
+		_kb_auto.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_kb_auto.no_depth_test = true
+		_kb_auto.render_priority = 6
+		add_child(_kb_auto)
+	var b: BallBody = _bodies[id]
+	var centre := Vector3(b.global_position.x, 0.08, b.global_position.z)
+	if _kb_wheel_for != id:
+		_kb_wheel_for = id
+		var loser: HeroState = state.hero(id)
+		var aimer: HeroState = state.hero(hud.kb_wheel_aimer)
+		_kb_usual = Hex.direction_towards(aimer.hex, loser.hex) if aimer != null and loser != null and aimer.hex != loser.hex else 0
+	_kb_hover = _kb_dir_under_mouse(centre)
+	_kb_wheel.visible = true
+	_kb_auto.visible = true
+	var im: ImmediateMesh = _kb_wheel.mesh
+	im.clear_surfaces()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r_in: float = KB_WHEEL_IN * tuning.hex_size
+	var r_out: float = KB_WHEEL_OUT * tuning.hex_size
+	for d: int in 6:
+		var mid_ang: float = _kb_dir_angle(d)
+		var a0: float = mid_ang - 0.45
+		var a1: float = mid_ang + 0.45
+		var hot: bool = d == _kb_hover
+		var auto: bool = d == _kb_usual
+		var fill: Color = Color(Palette.GOLD, 0.9) if hot else Color(Color("141414"), 0.6)
+		var steps: int = 8
+		var inner := PackedVector3Array()
+		var outer := PackedVector3Array()
+		for j: int in steps + 1:
+			var a: float = lerpf(a0, a1, float(j) / steps)
+			inner.append(centre + Vector3(cos(a), 0, sin(a)) * r_in)
+			outer.append(centre + Vector3(cos(a), 0, sin(a)) * r_out)
+		for j: int in steps:
+			for p: Vector3 in [inner[j], outer[j], outer[j + 1], inner[j], outer[j + 1], inner[j + 1]]:
+				im.surface_set_color(fill)
+				im.surface_add_vertex(p)
+		var edge: Color = Palette.FG if auto else Palette.GOLD
+		var w: float = 0.07 if auto else 0.035
+		var loop := PackedVector3Array(inner)
+		for j: int in range(steps, -1, -1):
+			loop.append(outer[j])
+		loop.append(inner[0])
+		MeshKit.ribbon(im, loop, w, edge)
+		var mid: Vector3 = centre + Vector3(cos(mid_ang), 0, sin(mid_ang)) * (r_in + r_out) * 0.5
+		if auto:
+			_kb_auto.position = mid + Vector3(0, 0.15, 0)
+			_kb_auto.modulate = Color("111111") if hot else Palette.FG
+		else:
+			var u := Vector3(cos(mid_ang), 0, sin(mid_ang))
+			var side: Vector3 = u.cross(Vector3.UP)
+			var ink: Color = Color("111111") if hot else Palette.FG
+			MeshKit.ribbon(im, PackedVector3Array([mid - u * 0.17, mid + u * 0.05]), 0.06, ink)
+			for p: Vector3 in [mid + u * 0.2, mid + side * 0.12, mid - side * 0.12]:
+				im.surface_set_color(ink)
+				im.surface_add_vertex(p)
+	im.surface_end()
+
+
+## The angle (on the ground, x towards z) of hex direction `d`.
+func _kb_dir_angle(d: int) -> float:
+	var v: Vector2 = Hex.to_world(Hex.DIRECTIONS[d], 1.0)
+	return atan2(v.y, v.x)
+
+
+## The direction whose part of the wheel round `centre` is under the mouse, or -1.
+func _kb_dir_under_mouse(centre: Vector3) -> int:
+	var g: Variant = _ground_under_mouse()
+	if g == null:
+		return -1
+	var at: Vector3 = g
+	var off := Vector2(at.x - centre.x, at.z - centre.z)
+	if off.length() < KB_WHEEL_IN * tuning.hex_size * 0.8 or off.length() > KB_WHEEL_OUT * tuning.hex_size * 1.35:
+		return -1
+	var best: int = -1
+	var gap: float = INF
+	for d: int in 6:
+		var diff: float = absf(angle_difference(atan2(off.y, off.x), _kb_dir_angle(d)))
+		if diff < gap:
+			gap = diff
+			best = d
+	return best
 
 
 ## The held ball is let go: turned by what was asked, at the speed it has. A guest sends its angle to the host.
@@ -2131,6 +2325,9 @@ func _end_kick() -> void:
 	_kicked.append(id)
 	if _kick_line != null:
 		(_kick_line.mesh as ImmediateMesh).clear_surfaces()
+	if _views.has(id):
+		_views[id].set_timer(-1.0)
+	hud.kick_tint(false)
 	if net_role == "client":
 		net_client.send_kick(false, _kick_deg)
 		return
@@ -2466,9 +2663,12 @@ func _draw_marks() -> void:
 	_draw_claim_marks()
 
 
-## Seeing the aim (GDD 10, JO1): while a local player sees the other side's aims this turn, each aim that is in
-## is drawn from its ball as a line as long as the throw would go on plain ground. A plain mark.
+## Seeing the aim (GDD 10, JO1), Marko's pick C (only the way): while a local player sees the other side's aims
+## this turn, an eye stands over each ball whose aim is in, with a short arrow on the ground the way it is aimed.
+## The power is not shown.
 func _peeked_aims() -> bool:
+	for e: Sprite3D in _aim_eyes.values():
+		e.visible = false
 	if state.phase != GameState.PHASE_ROLL or state.awaiting_roll or state.rolled:
 		return false
 	var viewer: int = -1
@@ -2486,12 +2686,40 @@ func _peeked_aims() -> bool:
 			continue
 		var b: BallBody = _bodies[h.id]
 		var way := Vector3(JsonUtil.as_float(dir[0]), 0.0, JsonUtil.as_float(dir[1])).normalized()
-		var far: float = tuning.full_power_hexes(b.wt) * tuning.hex_spacing() * b.pace \
-				* pow(pow(clampf(JsonUtil.as_float(aim.get("power", 1.0), 1.0), 0.0, 1.0), tuning.power_exponent), 2.0)
-		var from: Vector3 = Vector3(b.global_position.x, 0.06, b.global_position.z)
-		MeshKit.ribbon(_marks, PackedVector3Array([from, from + way * far]), 0.16, Color(Palette.team(state.team_of(slot)), 0.9))
+		var col: Color = Palette.team(state.team_of(slot))
+		var r: float = b.radius()
+		var from: Vector3 = Vector3(b.global_position.x, 0.06, b.global_position.z) + way * r * 1.35
+		var tip: Vector3 = from + way * tuning.hex_spacing() * 1.4
+		var side: Vector3 = way.cross(Vector3.UP).normalized()
+		MeshKit.ribbon(_marks, PackedVector3Array([from, tip - way * 0.4]), 0.14, col)
+		for p: Vector3 in [tip, tip - way * 0.5 + side * 0.28, tip - way * 0.5 - side * 0.28]:
+			_marks.surface_set_color(col)
+			_marks.surface_add_vertex(p)
+		var eye: Sprite3D = _aim_eye(h.id, col)
+		eye.visible = true
+		eye.position = Vector3(b.global_position.x, b.global_position.y + r * 2.0, b.global_position.z)
 		drew = true
 	return drew
+
+
+## The eye over a ball whose aim is seen (pick C): white with an iris in the aiming side's colour.
+func _aim_eye(hero_id: String, col: Color) -> Sprite3D:
+	var eye: Sprite3D = _aim_eyes.get(hero_id)
+	if eye == null:
+		eye = Sprite3D.new()
+		eye.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		eye.shaded = false
+		eye.no_depth_test = true
+		eye.render_priority = 10
+		eye.pixel_size = 0.006
+		add_child(eye)
+		_aim_eyes[hero_id] = eye
+	var hex: String = "#" + col.to_html(false)
+	if eye.get_meta("col", "") != hex:
+		eye.set_meta("col", hex)
+		eye.texture = JO1Looks.texture('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="72" viewBox="-30 -18 60 36">'
+			+ '<path d="M-24 0Q0 -20 24 0Q0 20 -24 0Z" fill="#fff" stroke="%s" stroke-width="3.5"/><circle r="8" fill="%s"/><circle r="3.4" fill="#111"/></svg>' % [hex, hex])
+	return eye
 
 
 ## The outer edge of `cells`; `dashed` draws every edge as half a dash.
@@ -3162,6 +3390,7 @@ func _process(delta: float) -> void:
 		_ping_tick = 1.0
 		_update_ping()
 	_update_kick()
+	_update_kb_wheel()
 	if not _net_to.is_empty():
 		var k: float = 1.0 - exp(-delta * 18.0)
 		for id: String in _net_to:
@@ -3654,6 +3883,10 @@ func _on_left(pressed: bool) -> void:
 		# A companion a hero of this screen may hide in now (its gold ring): the click is that ability.
 		var comp_id: String = _companion_under_mouse()
 		if not comp_id.is_empty() and _hide_by_click(comp_id):
+			return
+		# The knockback wheel (pick B): the usual way answers 0 (away from the winner), the others their direction.
+		if not hud.kb_wheel_hero.is_empty() and _kb_hover >= 0:
+			_apply(Move.make(Move.CHOOSE, hud.choice_slot, {"value": 0 if _kb_hover == _kb_usual else _kb_hover + 1}))
 			return
 		var id: String = _hero_under_mouse()
 		if hud.is_targeting() and not id.is_empty() and hud.play_target(id):
