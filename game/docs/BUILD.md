@@ -73,7 +73,7 @@ godot_console --headless --path game -s res://tools/check_scripts.gd
   `demo_choose_hero` (a heal asking for a hero: beams on the heroes it may take, the rest see-through),
   `demo_choose_core`, `demo_choose_card` (a core on the field, a card from the hand),
   `demo_ability_asks` (a hero's ability asks for a card: the gold line above the question names the hero and the ability),
-  `demo_grow_setup` (or `demo_grow_edge_setup`), `demo_grow`, `demo_grow_report` with `--wait=240` (a hero grows to WT 4 beside two others: they are knocked back, off the table from its edge; the report prints where everyone stands),
+  `demo_grow_setup` (then `demo_grow_companion` to stand a companion in the ring as well; `demo_grow_setup` (or `demo_grow_edge_setup`), `demo_grow`, `demo_grow_report` with `--wait=240` (a hero grows to WT 4 beside two others: they are knocked back, off the table from its edge; the report prints where everyone stands),
   `demo_jo1_table` (the Team Bucciarati table looks Marko picked: a Mirror stage with its silver side, a Ladybug and an Arrow Core, a Virus Cloud, a pair of Zippers and a soft wall),
   `demo_aim_peek` (player 1 sees player 2's aim: the eye and the short arrow), `demo_battle,demo_kb_wheel` (the wheel for which way a loser flies), `demo_jo1_statuses` (five lasting effects under a panel: three chips and +2),
   `demo_battle,demo_ko_hold` with `--wait=200` (Bucciarati would be KO'd with Borrowed Time from the drafts in the hand: the announcement stops on the question; `EB_DEMO_KO=play` or `fall` answers 2.5 s later; `EB_DEMO_PICS` may name a folder with `large/JO1-017.png` and `thumbs/JO1-017.png`, since a draft has no picture),

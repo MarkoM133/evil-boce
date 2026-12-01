@@ -119,13 +119,45 @@ func test_a_grid_knockback_goes_through_a_zipper() -> void:
 	a.hex = entry
 	engine.knockback(s, a, 0, 2)
 	assert_eq(a.hex, exit + Hex.DIRECTIONS[0] * 2)
-	# With a hero standing on the other end there is no room to come out: the knockback ends before the Zipper.
+	# A hero standing on the other end is pushed on (Marko 2026-12-01): it starts to move on a Zipper, so it comes
+	# out of this end and goes one hex on; the knocked hero comes out where it stood and stops there.
 	a.hex = start
 	var block: HeroState = s.hero("p0:TA-002")
 	block.zone = HeroState.ZONE_MAP
 	block.hex = exit
 	engine.knockback(s, a, 0, 4)
+	assert_eq(a.hex, exit, "it came out and stopped: it hit someone")
+	assert_eq(block.hex, entry + Hex.DIRECTIONS[0], "pushed through the Zipper and one hex on")
+	# One standing beside the exit, in the way of a hero that goes on: an ordinary stop, nobody is pushed.
+	a.hex = start
+	block.hex = exit + Hex.DIRECTIONS[0]
+	engine.knockback(s, a, 0, 4)
+	assert_eq(a.hex, exit)
+	assert_eq(block.hex, exit + Hex.DIRECTIONS[0])
+
+
+func test_a_grid_knockback_through_a_zipper_cannot_push_a_hero_that_has_no_way_to_go() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var start: Vector2i = a.hex
+	var entry: Vector2i = start + Hex.DIRECTIONS[0] * 2
+	var exit: Vector2i = start + Hex.DIRECTIONS[3] * 5
+	engine.place_zippers(s, 1, ECHO, entry, exit)
+	var block: HeroState = s.hero("p0:TA-002")
+	block.zone = HeroState.ZONE_MAP
+	block.hex = exit
+	# Immune to Knockback: it does not move, and the knockback ends before the Zipper.
+	block.statuses["immune_kb"] = -1
+	engine.knockback(s, a, 0, 4)
 	assert_eq(a.hex, start + Hex.DIRECTIONS[0])
+	assert_eq(block.hex, exit)
+	# Knocked while both stand on the two ends: the one at the other end cannot come out where the knocked hero
+	# stands, so it is pushed one hex on from where it is, and the knocked hero comes out there.
+	block.statuses.erase("immune_kb")
+	a.hex = entry
+	engine.knockback(s, a, 0, 3)
+	assert_eq(block.hex, exit + Hex.DIRECTIONS[0])
+	assert_eq(a.hex, exit, "out of the other end, and stopped there")
 
 
 # --- the table --------------------------------------------------------------------------------------

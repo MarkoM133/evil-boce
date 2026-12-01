@@ -423,6 +423,26 @@ func test_infected_takes_1_dmg_in_the_end_phase_of_this_turn_and_the_next() -> v
 	assert_true(engine.infect(s, e), "once it is over it can be Infected again")
 
 
+func test_infected_hurts_a_hero_hidden_in_a_companion_too() -> void:
+	var s: GameState = _state()
+	var e: HeroState = s.hero(ECHO)
+	assert_true(engine.infect(s, e))
+	var c := CompanionState.new()
+	c.id = "c1"
+	c.owner = e.owner
+	c.hex = e.hex
+	c.inside = e.id
+	s.companions.append(c)
+	e.zone = HeroState.ZONE_SHELTER
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(e.hp, 9, "hidden, and hurt all the same (Marko 2026-12-01)")
+	# One that falls inside is knocked out there.
+	e.hp = 1
+	engine._end_phase(s)
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_true(e.is_ko())
+
+
 func test_healing_removes_infected() -> void:
 	var s: GameState = _state()
 	var e: HeroState = s.hero(ECHO)

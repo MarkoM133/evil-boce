@@ -3111,9 +3111,12 @@ func _hit_all() -> void:
 	var hits: Array[Dictionary] = []
 	for k: Dictionary in state.pending_knockbacks:
 		var h: HeroState = state.hero(str(k.get("hero", "")))
-		if h == null or not _bodies.has(h.id):
-			continue
-		var b: BallBody = _bodies[h.id]
+		# A knocked companion (RulesEngine.knock_companion) is hit the same way.
+		var b: BallBody = _comp_bodies.get(str(k.get("companion", "")))
+		if b == null:
+			if h == null or not _bodies.has(h.id):
+				continue
+			b = _bodies[h.id]
 		var d: Vector2 = Hex.to_world(Hex.DIRECTIONS[posmod(JsonUtil.as_int(k.get("dir", 0)), 6)], 1.0).normalized()
 		var hexes: float = float(JsonUtil.as_int(k.get("steps", 0)))
 		hits.append({"ball": b, "dir": Vector3(d.x, 0, d.y), "power": clampf(hexes / tuning.full_power_hexes(b.wt), 0.0, 1.0)})
@@ -4354,6 +4357,15 @@ func demo_grow_setup() -> void:
 	_sync()
 
 
+## Between demo_grow_setup and demo_grow: a companion (Coco Jumbo, its Assist in play) stands in the ring too.
+func demo_grow_companion() -> void:
+	var h: HeroState = state.heroes_of(0)[0]
+	var id: String = _demo_companion_card()
+	state.player(0).assists.append(id)
+	engine.place_companion(state, 0, id, h.hex + Hex.DIRECTIONS[1])
+	_sync()
+
+
 ## The second step, once the two have hopped to their hexes (some 90 frames after demo_grow_setup).
 func demo_grow() -> void:
 	var h: HeroState = state.heroes_of(0)[0]
@@ -4376,6 +4388,10 @@ func demo_grow_report() -> void:
 	var foe: HeroState = state.heroes_of(1)[0]
 	print("demo grow after: %s %s wt %d big %s body wt %d | %s %s zone %s | %s %s zone %s | waiting %d" % [h.id, h.hex, engine.weight(h), h.big,
 		_bodies[h.id].wt, friend.id, friend.hex, friend.zone, foe.id, foe.hex, foe.zone, state.pending_knockbacks.size()])
+	for c: CompanionState in state.companions:
+		print("   companion %s at %s, %d from the grown hero" % [c.id, c.hex, Hex.distance(c.hex, h.hex)])
+	if state.companions.is_empty():
+		print("   no companion on the table")
 	for e: Dictionary in state.log.slice(-8):
 		print("   ", e.get("type"), " ", e.get("hero", ""), " ", e.get("to", e.get("hex", "")), " ", e.get("by", ""))
 

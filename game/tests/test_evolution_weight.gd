@@ -183,7 +183,7 @@ func test_a_hero_that_grows_beside_a_wall_moves_itself_and_then_pushes() -> void
 	assert_true(Hex.distance(friend.hex, h.hex) >= 2)
 
 
-func test_a_hero_that_grows_pushes_a_companion_out_too() -> void:
+func test_a_hero_that_grows_knocks_a_companion_out_too() -> void:
 	var s: GameState = _state()
 	var h: HeroState = s.hero(ALPHA)
 	var c := CompanionState.new()
@@ -195,7 +195,90 @@ func test_a_hero_that_grows_pushes_a_companion_out_too() -> void:
 	assert_eq(c.hex, h.hex + Hex.DIRECTIONS[1] * 2)
 	var pushed: Array = s.log.filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "companion_moved")
 	assert_eq(pushed.size(), 1)
-	assert_eq(str(pushed[0]["why"]), "pushed")
+	assert_eq(str(pushed[0]["why"]), "knockback", "a real knockback of one hex (Marko 2026-12-01)")
+
+
+func test_a_companion_knocked_back_at_the_tables_edge_is_gone() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	h.hex = Hex.offset_to_axial(1, 10)
+	assert_true(engine._ring_on_table(s, h.hex))
+	var c := CompanionState.new()
+	c.id = "c1"
+	c.owner = 1
+	for d: int in 6:
+		var beside: Vector2i = h.hex + Hex.DIRECTIONS[d]
+		if s.map().contains(beside) and not s.map().contains(beside + Hex.DIRECTIONS[d]):
+			c.hex = beside
+	assert_eq(Hex.distance(c.hex, h.hex), 1)
+	s.companions.append(c)
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	assert_eq(s.companions.size(), 0, "knocked off the table: gone")
+	assert_eq(_events(s, "companion_fell").size(), 1)
+
+
+func test_a_companion_the_grid_stops_short_is_put_clear() -> void:
+	var s: GameState = _state()
+	var h: HeroState = s.hero(ALPHA)
+	var c := CompanionState.new()
+	c.id = "c1"
+	c.owner = 1
+	c.hex = h.hex + Hex.DIRECTIONS[1]
+	s.companions.append(c)
+	# A wall right behind it: the knockback cannot move it, so it goes to the nearest free hex.
+	var wall := WallState.new()
+	wall.id = "w1"
+	wall.hexes = [h.hex + Hex.DIRECTIONS[1] * 2]
+	s.walls.append(wall)
+	assert_eq(_play(s, "TW-014"), "")
+	assert_true(h.big)
+	assert_true(Hex.distance(c.hex, h.hex) >= 2, "clear of the seven hexes")
+
+
+func test_in_the_game_a_companion_in_the_ring_waits_for_the_sim() -> void:
+	var s: GameState = _state()
+	s.settings.knockback = "physics"
+	var h: HeroState = s.hero(ALPHA)
+	var c := CompanionState.new()
+	c.id = "c1"
+	c.owner = 1
+	c.hex = h.hex + Hex.DIRECTIONS[1]
+	# Its Assist is in play, so it stays on the table when the match goes on.
+	c.card_id = "TX-ASSIST"
+	s.player(1).assists.append("TX-ASSIST")
+	s.companions.append(c)
+	assert_eq(_play(s, "TW-014"), "")
+	assert_eq(s.pending_knockbacks.size(), 1)
+	var k: Dictionary = s.pending_knockbacks[0]
+	assert_eq(str(k.get("companion", "")), "c1")
+	assert_eq(JsonUtil.as_int(k.get("steps", 0)), 1)
+	assert_eq(str(k.get("grown", "")), h.id)
+	assert_eq(c.hex, h.hex + Hex.DIRECTIONS[1], "the sim moves it")
+	# The sim left it where it was (something held it): it is put clear then.
+	assert_eq(engine.apply_knockback(s, RollOutcome.new()), "")
+	assert_true(Hex.distance(c.hex, h.hex) >= 2)
+	# ...and one the sim took off the table is gone.
+	var s2: GameState = _state()
+	s2.settings.knockback = "physics"
+	var h2: HeroState = s2.hero(ALPHA)
+	var c2 := CompanionState.new()
+	c2.id = "c1"
+	c2.owner = 1
+	c2.hex = h2.hex + Hex.DIRECTIONS[1]
+	c2.card_id = "TX-ASSIST"
+	s2.player(1).assists.append("TX-ASSIST")
+	s2.companions.append(c2)
+	assert_eq(_play(s2, "TW-014"), "")
+	var out := RollOutcome.new()
+	var r := RollResult.new()
+	r.ball_id = "c1"
+	r.ring_out = true
+	out.results.append(r)
+	assert_eq(engine.apply_knockback(s2, out), "")
+	assert_eq(s2.companions.size(), 0)
+	assert_eq(_events(s2, "companion_fell").size(), 1, "off the table, with its Assist")
+	assert_false(s2.player(1).assists.has("TX-ASSIST"))
 
 
 func test_a_hero_knocked_back_at_the_tables_edge_leaves_the_table() -> void:

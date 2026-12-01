@@ -317,8 +317,12 @@ and after the sim whoever still stands there (`apply_knockback`). The match scen
 only when those knockbacks are over, so it does not shove its neighbours itself. Shrinking never moves anyone.
 Growing picks up no core (Marko 2026-11-29): the cores in its seven hexes stay on the table until the ball moves
 and touches them, as for any hero (thrown, knocked back, or hit by another ball), so an Evolution to WT 4 is not a
-way to take the cores round a hero at once. Assumption: a companion in the way is put on the nearest free hex,
-not knocked (`companion_moved`, `why: "pushed"`; docs/pitanja.md).
+way to take the cores round a hero at once. A companion in the way is knocked back like a hero (Marko 2026-12-01,
+`knock_companion`): in the game its ball is hit through the sim (an entry in `pending_knockbacks` under
+`companion`, event `companion_knocked`) and may leave the table, gone with its Assist then; on the grid it goes
+hex by hex (`companion_moved`, `why: "knockback"`), stopped by a wall, a hero, a core or another companion, and
+taken by the table's edge. One on the grown hero's own hex, one the grid stopped short and one the sim left in the
+seven hexes is put on the nearest free hex (`_companion_clear`: `companion_moved`, `why: "pushed"`).
 
 A record says with `evolution_weights` that its Evolutions' `wt` are weights named: older records wrote
 "wt": 2 on every Evolution, and `MatchRecord.catalog()` drops those.
@@ -346,7 +350,7 @@ what it adds to the state; an older record or save simply has none of it.
   on the hex it had then. A hero standing there now moves to the nearest free hex; a hero that began the turn in
   its start zone goes back there, which is no ring-out.
 - **Infected** (status `infected`, 2 turns): 1 DMG as the End phase starts, this turn and the next (`_infection`,
-  after the Fire burn). `infect` refuses a hero that has it already, or one kept from it by a turn mod
+  after the Fire burn), a hero hidden in a companion too (Marko 2026-12-01). `infect` refuses a hero that has it already, or one kept from it by a turn mod
   `{"kind": "no_infect", "hero"}`. `heal` takes it off.
 - **Virus Cloud** (`GameState.clouds`: player, hero, hex, until): seven hexes until the end of the next turn, one
   per player. A hero that stops in it (`arrive`, after a roll, a knockback or a move) takes 2 DMG for each cloud
@@ -363,7 +367,11 @@ what it adds to the state; an older record or save simply has none of it.
   A ball that starts to move on a Zipper goes through at once, whichever way it is thrown or hit, and a move by
   hexes (`FxRuntime._move_options`) that steps onto a Zipper steps out of the other one (both decided 2026-11-30). A ball standing at the other end is pushed (decided 2026-11-30): the one coming
   through lands just behind it, as far back along its own way as it takes to touch (`BallWorld.zipper_landing`),
-  and the hit that follows is an ordinary one; a grid knockback ends before the Zipper instead. Both ends of the jump are
+  and the hit that follows is an ordinary one. A grid knockback does the same in hexes (Marko 2026-12-01,
+  `_push_through`): each hero standing where the knocked one comes out is knocked 1 hex on the same way (one
+  standing on the Zipper itself comes out of the other end first, as every hero knocked on a Zipper does), and the
+  knocked hero stops where it came out; with a wall or the table's edge there, a hero that cannot be knocked, or
+  no room made, the knockback ends on this side. Both ends of the jump are
   points of the roll's path, and the replay and the guest draw two points more than 2.5 hexes apart as a jump.
 - **Half speed** (turn mod `{"kind": "half_speed", "hero"}`; `pace(s, h)`): the match scene hands the pace to the
   ball. A ball at pace 0.5 is thrown at half the speed, starts at half the speed when a hit wakes it, and slows
@@ -528,7 +536,7 @@ Things the GDD does not spell out; each is one line to confirm or veto.
    move's `hex` picks which and must be one of them; without it, the first. Fallen with a hero inside:
    `ring_out(hero, "companion")`, the usual 1 DMG or a card, back to the start zone. Its Assist gone any
    other way: the hero comes out on the companion's hex, unhurt. `WANDER` runs with the Assist's END effects,
-   before the turn ends. Events: `companion`, `companion_moved` (why: wander | pushed), `companion_gone`
+   before the turn ends. Events: `companion`, `companion_moved` (why: wander | pushed | knockback), `companion_knocked`, `companion_gone`
    (why: assist | replaced | fell), `companion_fell`, `sheltered`, `left_shelter`.
    Assumptions: a hero locked in a tie cannot hide; a hidden hero keeps its cores, equipment, evolutions and
    statuses (they tick as ever) and cannot be damaged or healed by cards (it is no target); the companion

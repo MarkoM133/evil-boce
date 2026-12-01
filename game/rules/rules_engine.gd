@@ -862,8 +862,13 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 	# Heroes that grew to seven hexes and knocked their neighbours out of them (_push_out_of).
 	var grown := PackedStringArray()
 	for k: Dictionary in s.pending_knockbacks:
-		asked[str(k.get("hero", ""))] = JsonUtil.as_int(k.get("steps", 0))
-		movers[str(k.get("hero", ""))] = JsonUtil.as_int(k.get("by_team", -1), -1)
+		# A knocked companion (knock_companion) is a ball of the sim too: whose doing its hits are is kept; where
+		# it stopped comes with the results below.
+		if not str(k.get("companion", "")).is_empty():
+			movers[str(k["companion"])] = JsonUtil.as_int(k.get("by_team", -1), -1)
+		else:
+			asked[str(k.get("hero", ""))] = JsonUtil.as_int(k.get("steps", 0))
+			movers[str(k.get("hero", ""))] = JsonUtil.as_int(k.get("by_team", -1), -1)
 		if not str(k.get("grown", "")).is_empty() and not grown.has(str(k["grown"])):
 			grown.append(str(k["grown"]))
 	s.pending_knockbacks.clear()
@@ -897,6 +902,9 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 		for other: HeroState in s.heroes:
 			if other != g and other.is_on_map() and not _clear_of(other, g):
 				_put_clear(s, g, other)
+		for c: CompanionState in s.companions:
+			if Hex.distance(c.hex, g.hex) <= 1:
+				_companion_clear(s, g, c)
 	_unstack_companions(s)
 	s.event("knockback_done", {"heroes": asked.keys()})
 	_check_win(s)
@@ -1169,7 +1177,8 @@ func infect(s: GameState, h: HeroState, by: int = -1) -> bool:
 ## As the End phase starts, each Infected hero takes 1 DMG; a hero hidden in a companion takes none.
 func _infection(s: GameState) -> void:
 	for h: HeroState in s.heroes:
-		if h.is_ko() or h.is_hidden() or not h.statuses.has(INFECTED):
+		# It hurts a hero hidden in a companion too (Marko 2026-12-01).
+		if h.is_ko() or not h.statuses.has(INFECTED):
 			continue
 		s.event("infection", {"hero": h.id})
 		hero_damage(s, h, INFECTED_DAMAGE, false, INFECTED)
@@ -2661,26 +2670,41 @@ func knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: int = 
 		return
 	var was: StageState = begin_move(s, h)
 	# At half speed it goes half as far (the table does this in its physics; on the grid: half the steps, rounded up).
-	_grid_knockback(s, h, dir, steps if pace(s, h) >= 1.0 else (steps + 1) / 2)
+	_grid_knockback(s, h, dir, steps if pace(s, h) >= 1.0 else (steps + 1) / 2, by_team)
 	end_move(s, h, was, by_team)
 
 
-func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int) -> void:
+## `pushed`: this hero is being pushed on by one that came out of a Zipper (_push_through): such a push never
+## pushes anyone through a Zipper in its turn.
+func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: int = -1, pushed: bool = false) -> void:
 	var start: Vector2i = h.hex
 	var pos: Vector2i = h.hex
 	var left: int = steps
 	var tm: TerrainMap = terrain(s)
 	var mirrors: bool = tm.has(Terrain.Type.MIRROR) and not ignores_terrain(s, h)
 	var zips: Dictionary[Vector2i, Vector2i] = zipper_links(s)
-	# Knocked while standing on a Zipper: it comes out of the other one first (when it fits there), as on the table.
-	if zips.has(pos) and s.is_free(zips[pos], h.big, h):
-		pos = zips[pos]
+	# Knocked while standing on a Zipper: it comes out of the other one first, as on the table. Whoever stands there
+	# is pushed on and the knocked hero stops where it came out (Marko 2026-12-01); with no way to push, it goes
+	# from where it stands.
+	if zips.has(pos):
+		if s.is_free(zips[pos], h.big, h):
+			pos = zips[pos]
+		elif not pushed and _push_through(s, h, zips[pos], dir, by_team):
+			pos = zips[pos]
+			left = 0
+			steps = 0
 	while left > 0:
 		var next: Vector2i = Hex.neighbor(pos, dir)
-		# A step onto a Zipper comes out of the other one and goes on the same way. With no room there (a hero, a
-		# wall) the knockback ends on this side: on the table the ball would come out and hit what stands there.
+		# A step onto a Zipper comes out of the other one and goes on the same way. A hero standing there is pushed
+		# on, as a ball that comes out pushes the ball standing there (Marko 2026-12-01), and the knocked hero stops
+		# where it came out. With no way to push (a wall there, a hero that cannot be knocked or has no room to
+		# go) the knockback ends on this side.
 		if zips.has(next) and not (mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)):
 			if not s.is_free(zips[next], h.big, h):
+				if pushed or not _push_through(s, h, zips[next], dir, by_team):
+					break
+				pos = zips[next]
+				left -= 1
 				break
 			next = zips[next]
 		var off_map: bool = false
@@ -2703,6 +2727,30 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int) -> void:
 	h.hex = pos
 	s.event("knockback", {"hero": h.id, "from": Hex.to_json(start), "to": Hex.to_json(pos), "steps": steps - left})
 	arrive(s, h)
+
+
+## `h` is knocked through a Zipper and comes out on `out`, where someone stands: each hero in its way there is
+## knocked 1 hex on the same way, `by_team`'s doing (one standing on the Zipper itself comes out of the other end
+## first, as every hero knocked on a Zipper does). False, with nobody moved, when a wall or the table's edge is in
+## the way or one of them cannot be knocked; false too when they could not make room.
+func _push_through(s: GameState, h: HeroState, out: Vector2i, dir: int, by_team: int) -> bool:
+	var standing: Array[HeroState] = []
+	for cell: Vector2i in Hex.spiral(out, 1 if h.big else 0):
+		if not s.map().contains(cell) or s.wall_at(cell):
+			return false
+		var o: HeroState = s.hero_at(cell, h)
+		if o != null and not standing.has(o):
+			standing.append(o)
+	if standing.is_empty():
+		return false
+	for o: HeroState in standing:
+		if has_status(s, o, "immune_kb"):
+			return false
+	for o: HeroState in standing:
+		var stood: StageState = begin_move(s, o)
+		_grid_knockback(s, o, dir, 1, by_team, true)
+		end_move(s, o, stood, by_team)
+	return s.is_free(out, h.big, h)
 
 
 # =====================================================================================
@@ -3212,7 +3260,8 @@ func _nearest_ring_on_table(s: GameState, h: HeroState) -> Vector2i:
 ## others and leave the table; hex by hex on the grid, where a wall or a hero stops it. One that cannot be knocked
 ## (immune to Knockback, or standing on the grown hero's own hex), and one the grid stopped short, is put on the
 ## nearest free hex instead (_put_clear); after the sim the same is done for whoever still stands there
-## (apply_knockback). A companion in the way is put clear too.
+## (apply_knockback). A companion in the way is knocked back like a hero (Marko 2026-12-01): it may leave the
+## table, and is gone with its Assist then (knock_companion).
 func _push_out_of(s: GameState, h: HeroState) -> void:
 	var team: int = s.team_of(h.owner)
 	for o: HeroState in s.heroes:
@@ -3229,15 +3278,57 @@ func _push_out_of(s: GameState, h: HeroState) -> void:
 			s.pending_knockbacks[s.pending_knockbacks.size() - 1]["grown"] = h.id
 		elif o.is_on_map() and not _clear_of(o, h):
 			_put_clear(s, h, o)
-	for c: CompanionState in s.companions:
+	for c: CompanionState in s.companions.duplicate():
 		if Hex.distance(c.hex, h.hex) > 1:
 			continue
-		var from: Vector2i = c.hex
-		var to: Vector2i = _farthest(_nearest_free(s, c.hex, null), h.hex, c.hex)
-		if to == from:
+		if c.hex == h.hex:
+			_companion_clear(s, h, c)
 			continue
-		c.hex = to
-		s.event("companion_moved", {"id": c.id, "from": Hex.to_json(from), "hex": Hex.to_json(to), "why": "pushed"})
+		knock_companion(s, c, _dir_from(h.hex, c.hex), 2 - Hex.distance(c.hex, h.hex), team, h.id)
+		# The grid stopped it short: it is put clear.
+		if s.companions.has(c) and s.settings.knockback != "physics" and Hex.distance(c.hex, h.hex) <= 1:
+			_companion_clear(s, h, c)
+
+
+## A companion standing in the grown hero `g`'s seven hexes goes to the nearest free hex, the one farthest from it.
+func _companion_clear(s: GameState, g: HeroState, c: CompanionState) -> void:
+	var from: Vector2i = c.hex
+	var to: Vector2i = _farthest(_nearest_free(s, c.hex, null), g.hex, c.hex)
+	if to == from:
+		return
+	c.hex = to
+	s.event("companion_moved", {"id": c.id, "from": Hex.to_json(from), "hex": Hex.to_json(to), "why": "pushed"})
+
+
+## A companion is knocked back `steps` hexes in direction `dir`, team `by_team`'s doing. In the game it waits in
+## `pending_knockbacks` for the sim like a hero's (under "companion"; `grown`: the hero that grew and pushed it), and
+## the sim's stop decides: off the table it is gone with its Assist, and a hero inside pays as for a ring-out
+## (_apply_companion_result). On the grid it goes hex by hex: a wall, a hero or another companion stops it, the
+## table's edge takes it.
+func knock_companion(s: GameState, c: CompanionState, dir: int, steps: int, by_team: int = -1, grown: String = "") -> void:
+	if c == null or steps <= 0 or not s.companions.has(c):
+		return
+	if s.settings.knockback == "physics":
+		var k: Dictionary = {"hero": "", "companion": c.id, "dir": dir, "steps": steps, "by_team": by_team}
+		if not grown.is_empty():
+			k["grown"] = grown
+		s.pending_knockbacks.append(k)
+		s.event("companion_knocked", {"id": c.id, "dir": dir, "steps": steps})
+		return
+	var from: Vector2i = c.hex
+	var at: Vector2i = c.hex
+	for _i: int in steps:
+		var next: Vector2i = Hex.neighbor(at, dir)
+		if not s.map().contains(next):
+			c.hex = at
+			companion_falls(s, c)
+			return
+		if not companion_spot_free(s, next):
+			break
+		at = next
+	if at != from:
+		c.hex = at
+		s.event("companion_moved", {"id": c.id, "from": Hex.to_json(from), "hex": Hex.to_json(at), "why": "knockback"})
 
 
 ## Whether `o` stands clear of the big hero `g`'s seven hexes.
