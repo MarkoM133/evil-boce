@@ -4622,6 +4622,51 @@ func demo_temp_evo() -> void:
 	hud.refresh()
 
 
+## Screenshot helpers (2026-12-01) for a hero that would be KO'd (KoHold): after demo_battle, Bruno Bucciarati
+## (player 1) goes to 0 HP with Borrowed Time (from the drafts, not published yet) in the hand; the announcement
+## stops on the question. `demo_ko_play` answers with the card, `demo_ko_fall` lets him fall; EB_DEMO_KO=play or
+## fall answers by itself 2.5 s after the start. A draft has no picture: EB_DEMO_PICS may name a folder with
+## large/<id>.png and thumbs/<id>.png for it.
+func demo_ko_hold() -> void:
+	_demo = true
+	var id: String = "JO1-017"
+	if not engine.catalog.has(id):
+		var drafts: Dictionary = JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(db.data_dir().path_join("editor/drafts.json"))))
+		var rec: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(drafts.get("cards", {})).get(id, {})).duplicate()
+		if rec.is_empty():
+			print("demo_ko_hold: no draft ", id)
+			return
+		rec["id"] = id
+		engine.catalog.cards[id] = CardDef.from_card(rec)
+		var pics: String = OS.get_environment("EB_DEMO_PICS")
+		if not pics.is_empty():
+			db.thumbs[id] = pics.path_join("thumbs/%s.png" % id)
+	var fighters: PackedStringArray = JsonUtil.as_strings(state.battles[0].get("heroes", []))
+	var h: HeroState = state.hero(fighters[0])
+	h.card_id = "JO1-002"
+	var p: PlayerState = state.player(h.owner)
+	p.hand.append(id)
+	p.energy = maxi(p.energy, 6)
+	hud.local_slots = PackedInt32Array([h.owner])
+	h.hp = 0
+	engine.settle_fall(state, h, fighters[1])
+	print("demo_ko_hold: pending ", state.pending.size(), " ", JsonUtil.as_array(state.pending[0].get("options", [])) if not state.pending.is_empty() else [])
+	_sync()
+	hud.refresh()
+	var answer: String = OS.get_environment("EB_DEMO_KO")
+	if not answer.is_empty():
+		await get_tree().create_timer(2.5).timeout
+		_apply(Move.make(Move.CHOOSE, hud.local_slots[0], {"value": 1 if answer == "play" else 0}))
+
+
+func demo_ko_play() -> void:
+	_apply(Move.make(Move.CHOOSE, hud.local_slots[0], {"value": 1}))
+
+
+func demo_ko_fall() -> void:
+	_apply(Move.make(Move.CHOOSE, hud.local_slots[0], {"value": 0}))
+
+
 ## Screenshot helpers for companions (GDD 10, 2026-11-21): Coco Jumbo from the drafts (not published yet) in the
 ## catalog, played by player 1's activated hero in the Preroll; then hidden in it, the gold ring, a ball thrown into
 ## it and Evil Bochet eating it.

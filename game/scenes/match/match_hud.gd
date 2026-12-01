@@ -201,6 +201,10 @@ const DRAG_START: float = 14.0
 var rolling: bool = false
 ## Watching a recorded match: no prompts, buttons or end screen, only the table and panels.
 var replay: bool = false
+## A hero that would be KO'd (KoHold, Marko's pick K2 + S1): the announcement that waits for the answer, the hero
+## whose one is queued and not shown yet.
+var _ko_hold: KoHold
+var _ko_hold_queued: String = ""
 ## Kick: the blue tint over the table while it runs slow (kick_tint).
 var _kick_tint: ColorRect
 ## When the game began waiting on a player who is not at this screen (ms), 0 while it is not.
@@ -466,6 +470,7 @@ func refresh() -> void:
 	_scan_log()
 	if phase_call:
 		banner("%s PHASE" % _ribbon_phase(state.phase).to_upper(), Palette.PANEL_SOLID, "TURN %d" % state.turn, "", START_BANNER_TIME if state.phase == GameState.PHASE_START else PHASE_BANNER_TIME)
+	_check_ko_hold()
 	_refresh_choice()
 	_refresh_ribbon()
 	_refresh_battle_bar()
@@ -4697,6 +4702,8 @@ func _next_banner() -> void:
 		return
 	if b.has("ko") and _ko_show(b):
 		return
+	if b.has("ko_hold") and _ko_hold_show(b):
+		return
 	var lines: PackedStringArray = b.get("lines", PackedStringArray())
 	var color: Color = b["color"]
 	var fg: Color = Color.BLACK if color.get_luminance() > 0.5 else Palette.FG
@@ -4769,6 +4776,9 @@ func _next_banner() -> void:
 func _ko_banner(hero_id: String) -> void:
 	if GameSettings.banners() == "off":
 		return
+	# Its KO answer is being asked on the screen: that announcement goes on by itself (KoHold).
+	if _ko_hold_queued == hero_id or (_ko_hold != null and _ko_hold.hero_id == hero_id):
+		return
 	var b: Dictionary = {"title": "KO", "color": Palette.ACCENT_DEEP, "left": "", "right": _hero_label(hero_id).to_upper(),
 		"hold": KO_SHOW_TIME, "lines": PackedStringArray(), "card": "", "parts": PackedStringArray(), "ko": PackedStringArray([hero_id])}
 	if not _tagging.is_empty():
@@ -4779,6 +4789,70 @@ func _ko_banner(hero_id: String) -> void:
 	_banners.append(b)
 	if not _banner_busy:
 		_next_banner()
+
+
+## The choice that asks whether a card answers a hero's KO (KO_REACT), or {}.
+func _ko_react_pending() -> Dictionary:
+	if state == null or state.pending.is_empty():
+		return {}
+	var d: Dictionary = state.pending[0]
+	if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE:
+		return {}
+	if not str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KO_REACT"):
+		return {}
+	return d
+
+
+## A KO that waits for an answer starts its announcement (queued like a band); once the answer is in, the
+## announcement goes on: the fall, or the save.
+func _check_ko_hold() -> void:
+	var d: Dictionary = _ko_react_pending()
+	var hid: String = str(d.get("hero", ""))
+	if not hid.is_empty():
+		if _ko_hold == null and _ko_hold_queued != hid and GameSettings.banners() != "off":
+			_ko_hold_queued = hid
+			_banners.append({"title": "KO", "color": Palette.ACCENT_DEEP, "left": "", "right": "", "hold": KO_SHOW_TIME,
+				"lines": PackedStringArray(), "card": "", "parts": PackedStringArray(), "ko_hold": hid})
+			if not _banner_busy:
+				_next_banner()
+		return
+	if _ko_hold != null and _ko_hold.next.is_empty():
+		var h: HeroState = state.hero(_ko_hold.hero_id)
+		_ko_hold.next = "fall" if h == null or h.is_ko() else "saved"
+		_ko_hold.go()
+
+
+## The announcement of a hero that would be KO'd (KoHold). Answered before its turn came: a plain KO
+## announcement when the hero fell, the save without the stop when it was saved.
+func _ko_hold_show(b: Dictionary) -> bool:
+	var hid: String = str(b["ko_hold"])
+	if _ko_hold_queued == hid:
+		_ko_hold_queued = ""
+	var h: HeroState = state.hero(hid)
+	if h != null and h.is_ko():
+		return _ko_show({"ko": PackedStringArray([hid])})
+	if h == null or db == null or engine.stat_card(h) == null:
+		_next_banner.call_deferred()
+		return true
+	var answered: bool = str(_ko_react_pending().get("hero", "")) != hid
+	var show := Panel.new()
+	show.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	show.set_meta("show", true)
+	show.z_index = 90
+	show.size = size
+	show.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_layer.add_child(show)
+	_band = show
+	_band_tween = null
+	_ko_hold = KoHold.new(self, hid, func() -> void:
+		_ko_hold = null
+		if _band == show:
+			_band = null
+		_next_banner())
+	if answered:
+		_ko_hold.next = "saved"
+	_ko_hold.start(show)
+	return true
 
 
 ## Evil Bochet's claws are taking this hero down (a hole, or a hand into the dark): its announcement waits.
@@ -5309,7 +5383,8 @@ func _describe(e: Dictionary) -> String:
 		"kicked":
 			return "%s's ball is kicked" % hero_l
 		"saved":
-			return "%s is saved: 1 HP" % hero_l
+			# A form that keeps the hero at 0 HP (Borrowed Time) saves it at 0, not at 1.
+			return "%s is saved: %d HP" % [hero_l, 0 if str(e.get("by", "")) == "undead" else 1]
 		"card_undone":
 			return "%s is undone" % _card_name(str(e.get("card", "")))
 		"stage_cursed":
@@ -5699,7 +5774,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"released":
 			return dot + "%s is free again: %s left the map." % [_hero_b(hero), _hero_b(str(e.get("by", "")))]
 		"saved":
-			return dot + "[color=#%s]SAVED[/color]: %s stays at 1 HP." % [Palette.GOLD.to_html(false), _hero_b(hero)]
+			return dot + "[color=#%s]SAVED[/color]: %s stays at %d HP." % [Palette.GOLD.to_html(false), _hero_b(hero), 0 if str(e.get("by", "")) == "undead" else 1]
 		"doomed":
 			return ""
 		"card_undone":
