@@ -11,6 +11,9 @@ var ball: BallBody
 var power: float = 0.0
 var dir := Vector3.FORWARD
 var pull := Vector3.ZERO
+## Where the ball will roll from, when not from where it stands (a ball on a Zipper comes out of the other one,
+## Marko 2026-12-01): the arrow is drawn from there. Null: from the ball.
+var exit_at: Variant = null
 
 
 func _init(tuning_: PhysicsTuning) -> void:
@@ -30,8 +33,9 @@ func is_aiming() -> bool:
 	return ball != null
 
 
-func start(b: BallBody) -> void:
+func start(b: BallBody, exit: Variant = null) -> void:
 	ball = b
+	exit_at = exit
 	power = 0.0
 	pull = Vector3.ZERO
 
@@ -76,6 +80,10 @@ func draw() -> void:
 	var color: Color = Color.WHITE.lerp(Palette.GOLD, power)
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, material)
 	MeshKit.ribbon(mesh, PackedVector3Array([base, base + pull.limit_length(len * 1.2)]), 0.05, Color(1, 1, 1, 0.35))
+	# A ball on a Zipper: the arrow starts at the other Zipper, where it will come out.
+	if exit_at != null:
+		var ex: Vector3 = exit_at
+		base = Vector3(ex.x, 0.05, ex.z)
 	var start_at: Vector3 = base + dir * (r + 0.15)
 	var head: Vector3 = base + dir * len
 	MeshKit.ribbon(mesh, PackedVector3Array([start_at, head]), 0.16, Color(color, 0.95))

@@ -2023,6 +2023,27 @@ func demo_jo1_statuses() -> void:
 	_sync()
 
 
+## Screenshot helper (2026-12-01): player 1's ball stands on a Zipper and is aimed; the arrow starts at the other one.
+func demo_zipper_aim() -> void:
+	demo_aim_peek()
+	state.aim_peek = PackedInt32Array()
+	state.aims = {}
+	var h: HeroState = state.active_hero(0)
+	var zerr: String = engine.place_zippers(state, 0, h.id, Hex.offset_to_axial(9, 12), Hex.offset_to_axial(13, 14))
+	if not zerr.is_empty():
+		push_warning("demo_zipper_aim: " + zerr)
+	h.hex = Hex.offset_to_axial(9, 12)
+	_sync()
+	var b: BallBody = _bodies[h.id]
+	b.global_position = arena.hex_center(h.hex) + Vector3(0, b.global_position.y, 0)
+	_sling.start(_bodies[h.id], _zipper_exit_of(_bodies[h.id]))
+	_sling.power = 0.6
+	_sling.dir = Vector3(0.6, 0, -0.8).normalized()
+	_sling.pull = -_sling.dir * 2.0
+	_sling.draw()
+	set_process(false)
+
+
 ## Screenshot helper (2026-12-01): player 2 has aimed and player 1 sees it (CO2 Radar, pick C: the eye and the way).
 func demo_aim_peek() -> void:
 	_demo = true
@@ -3935,10 +3956,18 @@ func _try_aim(id: String) -> bool:
 		return false
 	if not engine.must_aim(state, h.owner):
 		return false
-	_sling.start(_bodies[id])
+	_sling.start(_bodies[id], _zipper_exit_of(_bodies[id]))
 	_refresh_target_fx()
 	arena.set_grid_emphasis(true)
 	return true
+
+
+## Where a ball standing on a Zipper comes out when thrown (the same spot on the other Zipper), or null.
+func _zipper_exit_of(b: BallBody) -> Variant:
+	if world == null or not world.on_zipper(b.global_position):
+		return null
+	var here: Vector2i = arena.hex_at(b.global_position)
+	return b.global_position - arena.hex_center(here) + arena.hex_center(world.zippers[here])
 
 
 func _release_aim() -> void:
@@ -4116,7 +4145,7 @@ func demo_step() -> void:
 		if m.type == Move.AIM:
 			var h: HeroState = state.active_hero(slot)
 			var dir: Array = JsonUtil.as_array(m.data.get("dir", []))
-			_sling.start(_bodies[h.id])
+			_sling.start(_bodies[h.id], _zipper_exit_of(_bodies[h.id]))
 			_sling.power = JsonUtil.as_float(m.data.get("power", 0.7))
 			_sling.dir = Vector3(JsonUtil.as_float(dir[0]), 0, JsonUtil.as_float(dir[1]))
 			_sling.pull = -_sling.dir * 3.0

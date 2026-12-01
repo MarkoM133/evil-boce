@@ -8,33 +8,8 @@ precrtaj što ne valja.
 
 Ostale pretpostavke Marko je odlučio 2026-11-02 (u `rules.md`, odjeljak Energy claim variant). Otvoreno, za kasnije:
 
-- **2v2:** vodi li energiju i suigračev heroj, i čini li suigračev heroj stage spornim. Engine zasad: samo vlastiti heroj, a sporan je stage tek s protivničkim timom.
+- **2v2:** vodi li energiju i suigračev heroj, i čini li suigračev heroj stage spornim. Engine zasad: samo vlastiti heroj, a sporan je stage tek s protivničkim timom. Marko (1. 12.): odlučujemo kad 2v2 dođe iz backloga.
 
-## Evolucija koja naraste na WT 4 (2026-11-29)
-
-Odlučeno 29. 11.: uz zid ili rub stola pomakne se sam heroj; heroje koji mu smetaju odgurne pravim knockbackom (1 heks, mogu izletjeti sa stola); rast ne skuplja coreove. Ostalo otvoreno, engine zasad radi ovako:
-
-- **Pratilac u prstenu:** premjesti ga na najbliži slobodan heks, bez udarca (ne može izletjeti).
-- **Heroj imun na Knockback, ili onaj kojeg je nešto zaustavilo** (zid iza njega, druga boća): premjesti ga na najbliži slobodan heks, da onaj koji raste ima svojih sedam heksa.
-- **Čiji je to potez za energiju na stageu:** knockback se računa timu heroja koji je narastao, i kad odgurne vlastitog heroja.
-
-Nijedna karta to još ne radi: nema evolucije s WT 4.
-
-## Team Bucciarati: što je engine pretpostavio (2026-11-30)
-
-Mehanike su ugrađene po odlukama od 30. 11. Navečer isti dan Marko je odlučio: swap kad jedan padne (drugi se vraća u svoje brojke), kuglica koja izađe iz Zippera progura onu koja tamo stoji, kick usporava cijeli stol i troši se samim držanjem, dva oblaka bole 2 + 2, Infected boli i u startnoj zoni, novi Arrow Core makne stari i padne na novo polje, ogledalo zaustavlja samo kuglicu u pokretu (pomak po poljima, teleport i Rewind prolaze), kuglica bačena s polja Zippera uvijek izađe iz drugog, pomak po poljima ide kroz Zipper, knockback koji završi u oblaku boli i kad heroj ostane na istom polju, zamka na specijalnom Coreu okine nakon što Core napravi svoje, vjetar i brdo guraju usporenu kuglicu kao i svaku, a kick se nakon 3 sekunde pusti kamo miš pokazuje; pomak po poljima heroja koji stoji na Zipperu kreće s njegova polja; sredina oblaka ne smije na polje s Coreom; Rewind na zazidano početno polje stavlja heroja na najbliže slobodno; kick vrijedi samo za bačenu kuglicu. Ostalo nije bilo dogovoreno, pa engine zasad radi ovako; precrtaj što ne valja.
-
-- **Zipper:**
-  - nišan (praćka i botov pregled) crta bacanje s polja na kojem kuglica stoji, i kad je to Zipper;
-  - grid knockback (bez fizike) stane prije Zippera ako na drugom kraju netko stoji;
-- **Pola brzine:** kuglica ide upola sporije i upola sporije koči, pa prijeđe pola puta u otprilike isto vrijeme.
-
-Nijedna karta ovo još ne zove: fx riječi dolaze s fx-om JO1 karata.
-
-## Team Bucciarati: fx karata, što je engine pretpostavio (2026-11-30, navečer)
-
-fx riječi su ugrađene i prijedlozi upisani na nacrte (čekaju Confirm fx). Odlučeno isti dan: Restrained Rage je Preroll karta (Fugova sposobnost opali na početku Postrolla); YEE-HAW! daje svakom gubitniku kojeg Mista doseže svoj udarac; Team combo sa statom daje stat svim igračevim herojima u toj bitci; heroj sa Zipper Hideout je potpuno izvan bitaka; udarac se smije staviti na heroja sa Soft Body (i tada propadne); Imitation kopira sve što karta radi, i dio "If you win this Battle"; na Pompejima sposobnost ne radi herojima koji stoje na stageu; Have a Dream ne daje Power heroju za kojeg je odigrana; popis bad effects za Sunlight je potvrđen; Replay uzima brojke u trenutku igranja; Borrowed Time se igra samo kao odgovor na KO i dok traje na heroja ne ide druga Evolution; Venice daje +1 kad gubitnik ili pobjednik stoji na stageu; Ladybug Brooch vrijedi samo za sposobnost heroja; Naples daje bonus samo aktiviranom heroju koji je odabrao Stay; kod WAAAAANNABEEEE! smjer se bira posebno za svakog gubitnika; na isti KO smije se odgovoriti s više karata, jednu po jednu. Ostalo je sitno i nije bilo dogovoreno:
-
-- **WAAAAANNABEEEE!:** smjer se bira iz popisa (uobičajeni smjer ili jedan od šest: Right, Down-right, Down-left, Left, Up-left, Up-right, gledano s bliže strane stola). Od 1. 12. bira se na kotaču oko kuglice (Markov izbor B), ne iz popisa.
-- **"Can't Roll next turn":** vrijedi i ostatak ovog turna (nakon bitke više nema rolla, pa se ne vidi). Heroj kojem je to stavljeno, a ispadne u startnu zonu, idući turn se ne može aktivirati.
-- **I'll Go Too!:** +1000 dobiju kad bitka počne, ako su oba u njoj.
+Odgovori od 1. 12. (Team Bucciarati, WT 4) su u GDD-u. Odluke koje engine još ne radi: knockback po poljima
+kroz Zipper progura onoga na drugom kraju; pratilac u prstenu evolucije na WT 4 dobije pravi knockback; Infected boli i
+heroja skrivenog u pratiocu.
