@@ -3,7 +3,8 @@ extends Control
 ## screen shows), Graphics, Sound, Keys. Every change is saved and applied at once; the data
 ## folder is checked as it is typed. Laid out as chosen (Marko 2026-11-11, S2): the tabs a column on the left, a
 ## choice of two or three a row of buttons (a drop-down only for long lists), and what a setting does in one line
-## at the bottom for the hovered one. Sound is greyed out while the game has no sound.
+## at the bottom for the hovered one. Sound (since 2026-12-01; the game has had sound since 2026-11-15) sets the
+## volume of everything, the music and the effects.
 
 const MENU_SCENE: String = "res://scenes/menu/main_menu.tscn"
 const KEY_LABELS: Dictionary[String, String] = {"pass": "Pass / end the round", "menu": "Menu / cancel",
@@ -106,11 +107,8 @@ func _ready() -> void:
 	_check_data()
 
 
-## Shows tab `i` (and only its card); the column on the left marks which one. Sound is greyed out while the
-## game has no sound (Marko 2026-11-11).
+## Shows tab `i` (and only its card); the column on the left marks which one.
 func _show_tab(i: int) -> void:
-	if TABS[i] == "SOUND":
-		i = 0
 	_last_tab = i
 	for k: int in _pages.size():
 		(_pages[k].get_parent() as Control).visible = k == i
@@ -124,10 +122,6 @@ func _show_tab(i: int) -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 26)
 		b.theme_type_variation = &"Primary" if k == i else &""
-		if TABS[k] == "SOUND":
-			b.disabled = true
-			b.tooltip_text = "No sound in the game yet."
-			b.modulate = Color(1, 1, 1, 0.4)
 		var idx: int = k
 		b.pressed.connect(func() -> void: _show_tab(idx))
 		_nav.add_child(b)
@@ -297,8 +291,18 @@ func _build_graphics(col: VBoxContainer) -> void:
 
 func _build_sound(col: VBoxContainer) -> void:
 	_header(col, "VOLUME")
+	var hints: Dictionary = {
+		"Master": "Everything the game plays, music and effects together.",
+		"Music": "The music of the menu, the match and the battles (data/audio/music in the shared folder).",
+		"Effects": "Throws, hits, cards, KOs and the buttons (data/audio/sfx in the shared folder)."}
 	for bus: String in GameSettings.BUSES:
 		_volume(col, bus)
+		_hint(col, str(hints.get(bus, "")))
+
+
+## Screenshot helper: the Sound tab.
+func demo_sound() -> void:
+	_show_tab(TABS.find("SOUND"))
 
 
 func _build_keys(col: VBoxContainer) -> void:

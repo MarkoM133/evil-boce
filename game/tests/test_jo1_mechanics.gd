@@ -458,7 +458,8 @@ func test_effects_a_hero_took_into_a_companion_still_work_and_run_out() -> void:
 	e.statuses["no_roll"] = 2
 	engine._end_phase(s)
 	assert_false(e.statuses.has("stun"), "a status counts down inside")
-	assert_eq(e.statuses.get("no_roll", 0), 1)
+	assert_true(e.statuses.has("no_roll"))
+	assert_eq(e.statuses["no_roll"], 1)
 	engine._end_phase(s)
 	assert_false(e.statuses.has("no_roll"))
 
