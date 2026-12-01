@@ -350,7 +350,8 @@ what it adds to the state; an older record or save simply has none of it.
   on the hex it had then. A hero standing there now moves to the nearest free hex; a hero that began the turn in
   its start zone goes back there, which is no ring-out.
 - **Infected** (status `infected`, 2 turns): 1 DMG as the End phase starts, this turn and the next (`_infection`,
-  after the Fire burn), a hero hidden in a companion too (Marko 2026-12-01). `infect` refuses a hero that has it already, or one kept from it by a turn mod
+  after the Fire burn), a hero hidden in a companion too (Marko 2026-12-01: whatever is on a hero when it hides
+  still works inside and runs out as usual; nothing new reaches it). `infect` refuses a hero that has it already, or one kept from it by a turn mod
   `{"kind": "no_infect", "hero"}`. `heal` takes it off.
 - **Virus Cloud** (`GameState.clouds`: player, hero, hex, until): seven hexes until the end of the next turn, one
   per player. A hero that stops in it (`arrive`, after a roll, a knockback or a move) takes 2 DMG for each cloud

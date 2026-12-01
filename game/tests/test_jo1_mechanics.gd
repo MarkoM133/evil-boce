@@ -443,6 +443,26 @@ func test_infected_hurts_a_hero_hidden_in_a_companion_too() -> void:
 	assert_true(e.is_ko())
 
 
+func test_effects_a_hero_took_into_a_companion_still_work_and_run_out() -> void:
+	# Marko 2026-12-01: whatever is on the hero when it hides goes on inside, and ends when it would.
+	var s: GameState = _state()
+	var e: HeroState = s.hero(ECHO)
+	var c := CompanionState.new()
+	c.id = "c1"
+	c.owner = e.owner
+	c.hex = e.hex
+	c.inside = e.id
+	s.companions.append(c)
+	e.zone = HeroState.ZONE_SHELTER
+	e.statuses["stun"] = 1
+	e.statuses["no_roll"] = 2
+	engine._end_phase(s)
+	assert_false(e.statuses.has("stun"), "a status counts down inside")
+	assert_eq(e.statuses.get("no_roll", 0), 1)
+	engine._end_phase(s)
+	assert_false(e.statuses.has("no_roll"))
+
+
 func test_healing_removes_infected() -> void:
 	var s: GameState = _state()
 	var e: HeroState = s.hero(ECHO)
