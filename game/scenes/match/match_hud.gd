@@ -2031,29 +2031,70 @@ func _ability_title(a: Dictionary) -> String:
 	return name if not name.is_empty() else "%s ability" % e.when.capitalize()
 
 
-## What lasts on a hero now, as chips under its panel: statuses with their turns. Null when nothing
-## does. Bonuses for the phase or the turn are the colour of the stat instead (item 25, B3b), and
-## "can't claim" is the NO CLAIM stamp on the portrait.
+## What lasts on a hero now, as chips under its panel (Marko's pick A, 2026-11-30): only what lasts past the turn
+## or changes what the hero may do; what lasts one battle is told by the banner and the log. Bad effects an
+## opponent put on come first. At most three show; the rest make one "+N" chip, whose hover lists them. Null when
+## nothing lasts. Bonuses for the phase or the turn are the colour of the stat instead (item 25, B3b), and "can't
+## claim" is the NO CLAIM stamp on the portrait.
+const EFFECT_CHIPS_MAX: int = 3
+## Statuses that last only the battle or show when they work: no chip (pick A).
+const EFFECT_NO_CHIP: Array[String] = ["no_claim", "soft_body", "no_ko", "double_kb", "spare_friends", "no_infect", "dying"]
+const EFFECT_NAMES: Dictionary = {"immune_kb": "IMMUNE TO KB", "stun": "STUNNED", "hold_hit": "NO HIT, DOUBLE KB",
+	"stone": "STONE · NO POWER, NO DMG", "doomed": "KO AT END OF TURN", "flee": "LEAVES THE BATTLE", "no_roll": "NO ROLL",
+	"infected": "INFECTED", "no_battle": "NO BATTLE", "no_energy": "NO ENERGY"}
+const EFFECT_COLORS: Dictionary = {"infected": Color("c77dff")}
+
+
 func _effect_chips(h: HeroState, right: bool) -> Control:
+	# [label, colour, put on by the other side]
 	var items: Array[Array] = []
-	var names: Dictionary = {"immune_kb": "IMMUNE TO KB", "stun": "STUNNED", "hold_hit": "NO HIT, DOUBLE KB",
-		"stone": "STONE · NO POWER, NO DMG", "doomed": "KO AT END OF TURN", "flee": "LEAVES THE BATTLE", "no_roll": "NO ROLL"}
 	for k: String in h.statuses:
-		if k == "no_claim":
+		if EFFECT_NO_CHIP.has(k):
 			continue
 		var turns: int = h.statuses[k]
-		var label: String = str(names.get(k, k.to_upper()))
-		items.append([label if turns < 0 else "%s · %d TURN%s" % [label, turns, "" if turns == 1 else "S"], Palette.GOLD])
+		var label: String = str(EFFECT_NAMES.get(k, k.to_upper()))
+		var by: int = h.status_from.get(k, -1)
+		var foe: bool = by >= 0 and state.team_of(by) != state.team_of(h.owner)
+		items.append([label if turns < 0 else "%s · %d TURN%s" % [label, turns, "" if turns == 1 else "S"],
+			EFFECT_COLORS.get(k, Palette.GOLD), foe])
+	# Borrowed Time: at 0 HP until it ends (red).
+	if engine.has_status(state, h, "undead"):
+		var left: int = h.temp_until - state.turn + 1 if not h.temp_evo.is_empty() and h.temp_until > 0 else -1
+		items.append(["BORROWED TIME · 0 HP" + (" · %d TURN%s" % [left, "" if left == 1 else "S"] if left > 0 else ""), Palette.ACCENT, false])
+	for m: Dictionary in state.turn_mods:
+		if str(m.get("kind", "")) == "half_speed" and str(m.get("hero", "")) == h.id:
+			var by_h: int = JsonUtil.as_int(m.get("by", -1), -1)
+			items.append(["HALF SPEED", Color("7fd8ff"), by_h >= 0 and state.team_of(by_h) != state.team_of(h.owner)])
+			break
+	if not h.swap_with.is_empty():
+		var other: HeroState = state.hero(h.swap_with)
+		items.append(["SWAPPED · %s" % (hero_name(other).to_upper() if other != null else "?"), Palette.FG, false])
 	if items.is_empty():
 		return null
+	# What the other side put on first, then the rest in the order they came.
+	var sorted: Array[Array] = []
+	for want: bool in [true, false]:
+		for it: Array in items:
+			if it[2] == want:
+				sorted.append(it)
+	items = sorted
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	row.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for it: Array in items:
-		var color: Color = it[1]
-		var chip: UiShape = UiShape.chip(str(it[0]), Palette.SURFACE_2, color, 12, 20.0, 8.0)
-		row.add_child(chip)
+	var shown: int = mini(items.size(), EFFECT_CHIPS_MAX)
+	for n: int in shown:
+		var color: Color = items[n][1]
+		row.add_child(UiShape.chip(str(items[n][0]), Palette.SURFACE_2, color, 12, 20.0, 8.0))
+	if shown < items.size():
+		var rest := PackedStringArray()
+		for n: int in range(shown, items.size()):
+			rest.append(str(items[n][0]))
+		var more: UiShape = UiShape.chip("+%d" % rest.size(), Palette.SURFACE_2, Palette.FG, 12, 20.0, 8.0)
+		more.mouse_filter = Control.MOUSE_FILTER_STOP
+		more.tooltip_text = "
+".join(rest)
+		row.add_child(more)
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left" if not right else "margin_right", 22)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE

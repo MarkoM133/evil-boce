@@ -2007,6 +2007,22 @@ func demo_kick_setup() -> void:
 	_apply(Move.make(Move.AIM, 0, {"dir": [0.0, -1.0], "power": 0.75}))
 
 
+## Screenshot helper (2026-12-01): the chips under a hero's panel with five lasting effects (three and "+2").
+func demo_jo1_statuses() -> void:
+	_demo = true
+	var h: HeroState = state.heroes_of(0)[0]
+	var foe: HeroState = state.heroes_of(1)[0]
+	h.statuses["infected"] = 2
+	h.status_from["infected"] = 1
+	h.statuses["no_roll"] = 1
+	h.status_from["no_roll"] = 1
+	h.statuses["no_energy"] = 1
+	h.statuses["soft_body"] = 1
+	state.turn_mods.append({"kind": "half_speed", "hero": h.id, "by": 1})
+	h.swap_with = foe.id
+	_sync()
+
+
 ## Screenshot helper (2026-12-01): player 2 has aimed and player 1 sees it (CO2 Radar, pick C: the eye and the way).
 func demo_aim_peek() -> void:
 	_demo = true
