@@ -167,6 +167,42 @@ func set_timer(frac: float) -> void:
 	im.surface_end()
 
 
+## The top of what stands here, in the world: the figure's head (its first row that is not see-through) while the
+## ball is open, else the top of the closed ball.
+func head_top() -> Vector3:
+	if _figure == null or _figure.texture == null or not is_open() or not _figure.is_visible_in_tree():
+		return global_position + Vector3(0, radius, 0)
+	var tex: Texture2D = _figure.texture
+	var gap: int = _blank_rows(tex)
+	var h: float = (tex.get_height() - gap) * _figure.pixel_size * _figure.global_basis.get_scale().y
+	return _figure.global_position + Vector3(0, h, 0)
+
+
+## How many rows at the top of a standee are see-through (cached per picture).
+static var _blank_cache: Dictionary = {}
+static func _blank_rows(tex: Texture2D) -> int:
+	var key: int = tex.get_rid().get_id()
+	if _blank_cache.has(key):
+		return _blank_cache[key]
+	var rows: int = 0
+	var img: Image = tex.get_image()
+	if img != null and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
+		var w: int = img.get_width()
+		var found: bool = false
+		for y: int in img.get_height():
+			for x: int in range(0, w, maxi(1, w / 64)):
+				if img.get_pixel(x, y).a > 0.5:
+					found = true
+					break
+			if found:
+				break
+			rows += 1
+	_blank_cache[key] = rows
+	return rows
+
+
 func set_radius(r: float) -> void:
 	radius = r
 	_body.scale = Vector3.ONE * r

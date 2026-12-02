@@ -148,6 +148,8 @@ var _flags: Dictionary[String, StageFlag] = {}
 var _flags_drawn: bool = false
 var _cursor_shape: Input.CursorShape = Input.CURSOR_ARROW
 var _range_key: String = ""
+## What lasts on a hero, as icons in an arc right over its head, for the hovered and the chosen heroes.
+var _status_arc: MatchStatusArc
 ## The Assists in play as figures on the table (AssistFigures); the first sync puts them down without a show.
 var _assist_figs: AssistFigures
 var _assist_figs_seen: bool = false
@@ -582,6 +584,9 @@ func _strip_spot(h: HeroState) -> Vector3:
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	# Under the HUD: the arcs of status icons over the heroes' heads (MatchStatusArc).
+	_status_arc = MatchStatusArc.new()
+	layer.add_child(_status_arc)
 	hud = MatchHud.new()
 	layer.add_child(hud)
 	var local := PackedInt32Array()
@@ -2070,6 +2075,28 @@ func demo_assist_knock() -> void:
 	t.tween_property(b, "global_position", Vector3(spot.x + 0.6, b.global_position.y, spot.z + 0.2), 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
+## Screenshot helper (2026-12-02): the arc of status icons over a hero's head, its ball open on the map, under the
+## mouse (EB_STATUS_HOVER=0: not hovered, so no arc).
+func demo_status_arc() -> void:
+	var h: HeroState = state.heroes_of(0)[0]
+	if OS.get_environment("EB_STATUS_BATTLE") == "1":
+		# In a battle: the balls stand open, the figure on top.
+		demo_battle()
+		h = state.hero(JsonUtil.as_strings(state.battles[0].get("heroes", []))[0])
+		h.statuses["infected"] = 2
+		h.statuses["stun"] = 1
+		h.statuses["no_roll"] = 1
+		_sync()
+	else:
+		demo_jo1_statuses()
+		h.zone = HeroState.ZONE_MAP
+		h.hex = Hex.offset_to_axial(9, 15)
+		_sync()
+	cam.focus(arena.hex_center(h.hex), 14.0)
+	if OS.get_environment("EB_STATUS_HOVER") != "0":
+		_set_hover(h.id, true)
+
+
 ## Screenshot helper (2026-12-01): the chips under a hero's panel with five lasting effects (three and "+2").
 func demo_jo1_statuses() -> void:
 	_demo = true
@@ -3494,6 +3521,7 @@ func _process(delta: float) -> void:
 		_update_ping()
 	_update_kick()
 	_update_kb_wheel()
+	_update_status_arcs()
 	if not _net_to.is_empty():
 		var k: float = 1.0 - exp(-delta * 18.0)
 		for id: String in _net_to:
@@ -4170,6 +4198,40 @@ func _hero_under_mouse() -> String:
 	if not inside.is_empty():
 		return inside
 	return ""
+
+
+## The status icons over the heads (Marko 2026-12-01, picked: an arc right over the head, only for the hero under
+## the mouse and the chosen ones, the one picked in the Start phase and each activated one).
+func _update_status_arcs() -> void:
+	if _status_arc == null or state == null:
+		return
+	var want: PackedStringArray = PackedStringArray()
+	if not _hovered.is_empty():
+		want.append(_hovered)
+	for id: Variant in hud.picks.values():
+		if not want.has(str(id)):
+			want.append(str(id))
+	for slot: Variant in state.active:
+		var aid: String = str(state.active[slot])
+		if not want.has(aid):
+			want.append(aid)
+	var list: Array = []
+	for id: String in want:
+		var h: HeroState = state.hero(id)
+		if h == null or not _views.has(id) or not _bodies.has(id) or not _bodies[id].visible or h.is_ko():
+			continue
+		var items: Array[Array] = hud.lasting_effects(h)
+		if items.is_empty():
+			continue
+		var v: BallView = _views[id]
+		var eye: Sprite3D = _aim_eyes.get(id)
+		var ring: bool = eye != null and eye.visible and not v.is_open()
+		var top: Vector3 = eye.global_position if ring else v.head_top()
+		if cam.camera.is_position_behind(top):
+			continue
+		var at: Vector2 = cam.camera.unproject_position(top)
+		list.append([at, items, ring])
+	_status_arc.show_arcs(list)
 
 
 ## The card of the Assist figure under the mouse, or "".

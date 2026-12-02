@@ -2053,8 +2053,9 @@ const EFFECT_NAMES: Dictionary = {"immune_kb": "IMMUNE TO KB", "stun": "STUNNED"
 const EFFECT_COLORS: Dictionary = {"infected": Color("c77dff")}
 
 
-func _effect_chips(h: HeroState, right: bool) -> Control:
-	# [label, colour, put on by the other side]
+## What lasts on `h` now, as [label, colour, put on by the other side, key], bad effects from the other side first
+## (the chips under the panel and the arc of icons over the head, MatchStatusArc, both show these).
+func lasting_effects(h: HeroState) -> Array[Array]:
 	var items: Array[Array] = []
 	for k: String in h.statuses:
 		if EFFECT_NO_CHIP.has(k):
@@ -2064,28 +2065,31 @@ func _effect_chips(h: HeroState, right: bool) -> Control:
 		var by: int = h.status_from.get(k, -1)
 		var foe: bool = by >= 0 and state.team_of(by) != state.team_of(h.owner)
 		items.append([label if turns < 0 else "%s · %d TURN%s" % [label, turns, "" if turns == 1 else "S"],
-			EFFECT_COLORS.get(k, Palette.GOLD), foe])
+			EFFECT_COLORS.get(k, Palette.GOLD), foe, k])
 	# Borrowed Time: at 0 HP until it ends (red).
 	if engine.has_status(state, h, "undead"):
 		var left: int = h.temp_until - state.turn + 1 if not h.temp_evo.is_empty() and h.temp_until > 0 else -1
-		items.append(["BORROWED TIME · 0 HP" + (" · %d TURN%s" % [left, "" if left == 1 else "S"] if left > 0 else ""), Palette.ACCENT, false])
+		items.append(["BORROWED TIME · 0 HP" + (" · %d TURN%s" % [left, "" if left == 1 else "S"] if left > 0 else ""), Palette.ACCENT, false, "undead"])
 	for m: Dictionary in state.turn_mods:
 		if str(m.get("kind", "")) == "half_speed" and str(m.get("hero", "")) == h.id:
 			var by_h: int = JsonUtil.as_int(m.get("by", -1), -1)
-			items.append(["HALF SPEED", Color("7fd8ff"), by_h >= 0 and state.team_of(by_h) != state.team_of(h.owner)])
+			items.append(["HALF SPEED", Color("7fd8ff"), by_h >= 0 and state.team_of(by_h) != state.team_of(h.owner), "half_speed"])
 			break
 	if not h.swap_with.is_empty():
 		var other: HeroState = state.hero(h.swap_with)
-		items.append(["SWAPPED · %s" % (hero_name(other).to_upper() if other != null else "?"), Palette.FG, false])
-	if items.is_empty():
-		return null
-	# What the other side put on first, then the rest in the order they came.
+		items.append(["SWAPPED · %s" % (hero_name(other).to_upper() if other != null else "?"), Palette.FG, false, "swapped"])
 	var sorted: Array[Array] = []
 	for want: bool in [true, false]:
 		for it: Array in items:
 			if it[2] == want:
 				sorted.append(it)
-	items = sorted
+	return sorted
+
+
+func _effect_chips(h: HeroState, right: bool) -> Control:
+	var items: Array[Array] = lasting_effects(h)
+	if items.is_empty():
+		return null
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	row.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
