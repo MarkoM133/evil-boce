@@ -224,6 +224,7 @@ played for. The filter is the condition `TAG`:
 | "Battle Phase: The first {Mage} card you play in a turn gets +2000 Power." | `PLAYED IF TAG {Mage} NTH 1 PHASE BATTLE: BUFF CARD_HERO PWR 2000` |
 | "{Wind} cards played for the equipped Hero get +1000 Power." | `PLAYED IF TAG {Wind} FOR_SELF: BUFF CARD_HERO PWR 1000` |
 | "Battle Phase: If an Opponent's Hero is in Range, your Opponent's cards give 2000 less Power." | `PLAYED IF TAG ANY OPP IN_RANGE PHASE BATTLE: WEAKEN_CARD 2000` |
+| "... give 1000 less Power for each 4 {Dark Army} cards in your graveyard." | `PLAYED IF TAG ANY OPP IN_RANGE PHASE BATTLE: WEAKEN_CARD 1000 PER GRAVE {Dark Army} 4` |
 
 A bonus a `PLAYED` line puts on `CARD_HERO` is kept with the card it went to (the battle's list of played cards), so
 whatever takes that card back takes the bonus too.
@@ -231,7 +232,7 @@ whatever takes that card back takes the bonus too.
 | verb | effect |
 |---|---|
 | `NEXT_CARD {Tag} <STAT> <n>` | the next card with the tag the player plays this turn gives its hero that much more ("The next {Lightning} card you play this turn gets an additional +3000 Power.") |
-| `WEAKEN_CARD <n>` | in a `PLAYED` line: the card just played gives its hero up to n less Power, never less than nothing |
+| `WEAKEN_CARD <n> [PER <COUNTER> [arg]]` | in a `PLAYED` line: the card just played gives its hero up to n less Power, never less than nothing; with `PER` (as on `BUFF`) n for each counted thing, e.g. `PER GRAVE {Dark Army} 4` = for each 4 such cards in your graveyard |
 | `BOTTOM <p> <n>` | that player puts a card from the hand on the bottom of the deck (their pick) |
 | `HEAL_MOD <t> <n> [BY]` | passive: those heroes heal n more ("Whenever a Hero on this Stage is healed, they heal an additional 1 HP." is `HEAL_MOD EACH_HERO 1`); with `BY` it is about the healer: heals from cards played for the hero whose passive it is ("Cards played for X heal an additional 1 HP." is `HEAL_MOD SELF 1 BY`) |
 | `HEAL <t> FULL` | to full HP ("When you play this Evolution, X heals to full HP." is `PLAY: HEAL SELF FULL`) |

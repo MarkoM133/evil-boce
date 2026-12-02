@@ -73,6 +73,8 @@ const CARDS: Array = [
 		"stats": {"hp": 12, "dmg": 4, "pwr": 3000, "rng": 3, "kb": 2}, "text": ""},
 	{"id": "TD-053", "name": "Warden", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 10, "dmg": 3, "pwr": 2000, "rng": 3, "kb": 2},
 		"text": "Battle Phase: If an Opponent's Hero is in Range, your Opponent's cards give 2000 less Power."},
+	{"id": "TD-056", "name": "Keeper", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 10, "dmg": 3, "pwr": 2000, "rng": 3, "kb": 2},
+		"text": "Battle Phase: If an Opponent's Hero is in Range, your Opponent's cards give 1000 less Power for each 2 {Haki} cards in your graveyard."},
 	{"id": "TD-054", "name": "Alpha, Lord of Embers", "type": "Evolution", "color": "Red", "cost": 2, "traits": ["Haki"], "evo": 1, "hero": "Alpha",
 		"stats": {"hp": 12, "dmg": 4, "pwr": 3000, "rng": 3, "kb": 2},
 		"text": "When you play this Evolution, Alpha heals to full HP.\nBattle Phase: Your {Haki} and {Gear Second} cards that cost 3 cost 1 Energy less."},
@@ -566,6 +568,7 @@ func test_card_watchers_read() -> void:
 	assert_eq(_fx_of("TD-050"), "PASSIVE: COST ME -2 COMBO")
 	assert_eq(_fx_of("TD-051"), "PASSIVE IF LOW_HP 5: COST ME -2 EVOLUTION FOR_SELF\nPLAYED IF TAG ANY EVOLUTION FOR_SELF HP_BEFORE 5: HEAL SELF 3")
 	assert_eq(_fx_of("TD-053"), "PLAYED IF TAG ANY OPP IN_RANGE PHASE BATTLE: WEAKEN_CARD 2000")
+	assert_eq(_fx_of("TD-056"), "PLAYED IF TAG ANY OPP IN_RANGE PHASE BATTLE: WEAKEN_CARD 1000 PER GRAVE {Haki} 2")
 	assert_eq(_fx_of("TD-054"), "PLAY: HEAL SELF FULL\nPASSIVE: COST ME -1 {Haki} {Gear Second} COSTS 3")
 
 
@@ -757,6 +760,26 @@ func test_the_opponents_cards_give_less_power_in_range() -> void:
 	var own: int = engine.stat(s, warden, "pwr")
 	assert_eq(_play(s, 1, "TA-040", warden.id), "")
 	assert_eq(engine.stat(s, warden, "pwr"), own + 1000, "its own side's cards are whole")
+
+
+func test_the_opponents_cards_give_less_power_for_each_tagged_card_in_the_graveyard() -> void:
+	var s: GameState = _state("TD-056")
+	var keeper: HeroState = s.hero("p1:TD-056")
+	_battle(s, PackedStringArray([keeper.id]))
+	var base: int = engine.stat(s, s.hero(ALPHA), "pwr")
+	assert_eq(_play(s, 0, "TD-020"), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), base + 8000, "no {Haki} cards in the graveyard: nothing less")
+	# Five {Haki} cards in the Keeper's graveyard: two lots of 2, so 2000 less.
+	s.player(1).graveyard = PackedStringArray(["TD-048", "TD-048", "TD-054", "TD-054", "TD-101"])
+	var now: int = engine.stat(s, s.hero(ALPHA), "pwr")
+	assert_eq(_play(s, 0, "TD-020"), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), now + 8000 - 2000, "+8000, 1000 less for each 2 {Haki}")
+	# The opponent's own graveyard does not count.
+	s.player(1).graveyard = PackedStringArray()
+	s.player(0).graveyard = PackedStringArray(["TD-048", "TD-048", "TD-048", "TD-048"])
+	now = engine.stat(s, s.hero(ALPHA), "pwr")
+	assert_eq(_play(s, 0, "TD-020"), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), now + 8000, "only the Keeper's own graveyard counts")
 
 
 # --- gained tags, heroes picked out by a tag, payments, stone, KO, heroes held still ------------------

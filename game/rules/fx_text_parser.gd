@@ -386,10 +386,10 @@ static func _parse_sentence(sentence: String, card: CardDef, prev: FxEffect = nu
 	if m != null:
 		watch = [_trait_case("{%s}" % m.get_string(1)), "FOR_SELF"]
 		low = "the hero it was played for gets " + m.get_string(2)
-	m = _rx("^if an opponent's hero is in range, your opponent's cards give (\\d+) less power$").search(low)
+	m = _rx("^if an opponent's hero is in range, your opponent's cards give (\\d+) less power(?: for (?:each|every) (.+))?$").search(low)
 	if m != null:
 		watch = ["ANY", "OPP", "IN_RANGE"]
-		low = "weaken card " + m.get_string(1)
+		low = "weaken card " + m.get_string(1) + ("" if m.get_string(2).is_empty() else " per " + m.get_string(2))
 	if not watch.is_empty():
 		e.when = "PLAYED"
 		watch.append_array(in_phase)
@@ -874,9 +874,17 @@ static func _match(low: String) -> Array[Dictionary]:
 	m = _rx("^the next \\{([^}]+)\\} card you play this turn gets (?:an additional )?\\+(\\d+) (\\S+)$").search(low)
 	if m != null and STAT_WORDS.has(m.get_string(3)):
 		return [_act("NEXT_CARD", "", ["{%s}" % m.get_string(1), STAT_WORDS[m.get_string(3)], m.get_string(2)])]
-	m = _rx("^weaken card (\\d+)$").search(low)
+	# "... give 1000 less Power for each 4 {Dark Army} cards in your graveyard" (Hyunckel, 2026-12-02): PER as on BUFF.
+	m = _rx("^weaken card (\\d+)(?: per (.+))?$").search(low)
 	if m != null:
-		return [_act("WEAKEN_CARD", "", [m.get_string(1)])]
+		var weaken: Array = [m.get_string(1)]
+		if not m.get_string(2).is_empty():
+			var per_w: PackedStringArray = _counter(m.get_string(2))
+			if per_w.is_empty():
+				return []
+			weaken.append("PER")
+			weaken.append_array(per_w)
+		return [_act("WEAKEN_CARD", "", weaken)]
 	m = _rx("^(?:then )?put (\\d+|a) cards? from your hand (?:to|on) the bottom of your deck$").search(low)
 	if m != null:
 		for _i: int in (m.get_string(1).to_int() if m.get_string(1).is_valid_int() else 1):

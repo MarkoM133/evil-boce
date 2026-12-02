@@ -107,7 +107,7 @@ const VERBS: Dictionary[String, Array] = {
 	"KO": [true, 0],            # KO <target> [HP <n>]  (that hero goes down; HP n: only one with n HP or less)
 	"HEAL_MOD": [true, 1],      # HEAL_MOD <target> <n> [BY]  (passive: those heroes heal n more; BY: heals from cards played for the source's hero)
 	"NEXT_CARD": [false, 3],    # NEXT_CARD {Tag} <STAT> <n>  (the next card with the tag the player plays this turn gives its hero that much more)
-	"WEAKEN_CARD": [false, 1],  # WEAKEN_CARD <n>  (PLAYED: the card just played gives its hero up to n less Power)
+	"WEAKEN_CARD": [false, 1],  # WEAKEN_CARD <n> [PER <COUNTER> [arg]]  (PLAYED: the card just played gives its hero up to n less Power)
 	"BOTTOM": [true, 1],        # BOTTOM <ME|OPP> <n>  (that player puts n cards from the hand on the bottom of the deck)
 	"REQUIRE": [false, 1],      # REQUIRE <COND> [args]  (the card is played only when the condition holds: "Play this card only if …")
 	"TERRAIN": [false, 1],      # TERRAIN <Ice|Mud|Ramp|Wind|Fire>  (the stage SELF stands on gets that terrain)

@@ -1934,9 +1934,11 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			s.turn_mods.append({"kind": "next_card", "player": player, "tag": args[0].trim_prefix("{").trim_suffix("}"),
 				"stat": args[1].to_lower(), "amount": args[2].to_int(), "play": s.turn_plays.size(), "card": ctx.get("card", "")})
 		"WEAKEN_CARD":
-			# The card just played gives its hero up to n less Power, never less than nothing.
+			# The card just played gives its hero up to n less Power, never less than nothing; with PER, n for each
+			# (PER GRAVE {Tag} 4: each 4 such cards in the graveyard of the effect's own player).
 			var weak: HeroState = s.hero(str(ctx.get("card_hero", "")))
-			var less: int = mini(args[0].to_int(), maxi(JsonUtil.as_int(ctx.get("pwr_gain", 0)), 0))
+			var by_n: int = args[0].to_int() * (_per(s, {"hero": me, "stage": null, "player": player, "count": ctx.get("count", 0)}, me, args) if me != null else 1)
+			var less: int = mini(by_n, maxi(JsonUtil.as_int(ctx.get("pwr_gain", 0)), 0))
 			if weak != null and less > 0:
 				weak.add_bonus(weak.phase_bonus, "pwr", -less)
 				engine.note_card_bonus(s, "pwr", -less)
