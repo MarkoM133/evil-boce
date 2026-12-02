@@ -2061,7 +2061,9 @@ func demo_assist_fire() -> void:
 
 
 func demo_assist_gone() -> void:
-	engine.discard_assist(state, 0, state.player(0).assists[0], "sacrificed")
+	# EB_SLOT=1: the other side's, at the far end.
+	var slot: int = 1 if OS.get_environment("EB_SLOT") == "1" else 0
+	engine.discard_assist(state, slot, state.player(slot).assists[0], "sacrificed")
 	_sync()
 
 
