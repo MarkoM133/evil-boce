@@ -13,7 +13,7 @@ export const APP_FIELDS = ['wt', 'aliases', 'fx', 'fxStatus', 'fxRead', 'terrain
 // fxStatus je samo oznaka za pregled, pa ni on ne diže verziju.
 // fxRead: čitanje parsera igre koje je čovjek potvrdio (karta bez ručnog fx-a); samo oznaka, kao fxStatus.
 export const LOOK_FIELDS = ['fxStatus', 'fxRead', 'figure', 'ballColor', 'ballColor2', 'heroSfx'];
-const FIELD_ORDER = ['id', 'name', 'type', 'token', 'color', 'bonusColors', 'cost', 'extraCost', 'comboKind', 'ingredients', 'introducedIn', 'evo', 'tempTurns', 'hero', 'stats', 'wt', 'bonus', 'values', 'traits', 'aliases', 'text', 'abilityNames', 'terrain', 'fx', 'fxStatus', 'fxRead', 'landscape', 'ballColor', 'ballColor2', 'figure', 'heroSfx', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'notes', 'image', 'imageHash', 'imageRot', 'imageRotHash', 'sprite', 'spriteHash', 'rev', 'deleted'];
+const FIELD_ORDER = ['id', 'name', 'type', 'token', 'color', 'bonusColors', 'cost', 'extraCost', 'comboKind', 'ingredients', 'introducedIn', 'evo', 'tempTurns', 'hero', 'stats', 'wt', 'bonus', 'values', 'traits', 'aliases', 'text', 'abilityNames', 'terrain', 'fx', 'fxStatus', 'fxRead', 'landscape', 'ballColor', 'ballColor2', 'figure', 'heroSfx', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'notes', 'image', 'imageHash', 'imageRot', 'imageRotHash', 'sprite', 'spriteHash', 'model', 'modelHash', 'rev', 'deleted'];
 
 export const DEFAULT_WT = 2;
 
@@ -435,7 +435,7 @@ export function applyAppEdits(db, edits, now = new Date()) {
 // token (GDD 10, 2026-11-14): an Action another card makes; the game reads it (CardDef.token).
 export const DRAFT_GAME_FIELDS = ['name', 'type', 'token', 'color', 'bonusColors', 'cost', 'evo', 'tempTurns', 'hero', 'stats', 'bonus', 'traits', 'aliases', 'text', 'abilityNames', 'terrain', 'fx', 'ingredients', 'extraCost', 'comboKind', 'introducedIn', 'wt'];
 // sprite (2026-11-23): stavljen na kartu u editoru, ne samo kroz Import.
-export const DRAFT_LOOK_FIELDS = ['fxStatus', 'fxRead', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'notes', 'subtype', 'sprite', 'spriteHash', 'ballColor', 'ballColor2'];
+export const DRAFT_LOOK_FIELDS = ['fxStatus', 'fxRead', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'notes', 'subtype', 'sprite', 'spriteHash', 'model', 'modelHash', 'ballColor', 'ballColor2'];
 
 // Ready is the draft's own, and Marko's click (Marko 2026-11-29): a draft is Ready only when it says so itself. A
 // change to a published card does not take the published card's "done": it waits as Not ready until it is marked.
@@ -526,7 +526,7 @@ export function changelogEntry(oldDb, newDb) {
     }
     const fields = [...CE_FIELDS, ...APP_FIELDS.filter(k => !LOOK_FIELDS.includes(k) && k !== 'deleted')].filter(k => !same(o[k], c[k]));
     const image = o.imageHash !== c.imageHash || (o.imageRotHash ?? null) !== (c.imageRotHash ?? null);
-    const look = [...LOOK_FIELDS.filter(k => !same(o[k], c[k])), ...(o.spriteHash !== c.spriteHash ? ['sprite'] : [])];
+    const look = [...LOOK_FIELDS.filter(k => !same(o[k], c[k])), ...(o.spriteHash !== c.spriteHash ? ['sprite'] : []), ...(o.modelHash !== c.modelHash ? ['model'] : [])];
     const kind = !o.deleted && c.deleted ? 'deleted' : o.deleted && !c.deleted ? 'restored' : 'changed';
     if (fields.length || image || look.length || kind !== 'changed') cards.push({ id: c.id, name: c.name, kind, fields, image, ...(look.length ? { look } : {}) });
   }
@@ -580,7 +580,7 @@ export function changesSince(log, since) {
 }
 
 // Kratak opis promjene karte: "values, slika", "nova", "maknuta", "izgled: boja kuglice, sprite".
-const FIELD_LABELS = { ballColor: 'ball color', ballColor2: 'ball accent color', sprite: 'sprite' };
+const FIELD_LABELS = { ballColor: 'ball color', ballColor2: 'ball accent color', sprite: 'sprite', model: '3D model' };
 
 export function describeChange(c) {
   const kind = { new: 'new', deleted: 'deleted', restored: 'restored' }[c.kind];

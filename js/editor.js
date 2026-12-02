@@ -49,7 +49,7 @@ const TOKENS = ['HP', 'DMG', 'PWR', 'RNG', 'KB', 'EN'];
 // Polja koja editor mijenja; nacrt čuva samo ona koja se razlikuju od karte u cards.json.
 const FIELDS = ['name', 'type', 'token', 'color', 'bonusColors', 'cost', 'bonus', 'stats', 'evo', 'hero', 'abilityNames', 'traits', 'aliases', 'text', 'terrain', 'subtype',
   'fx', 'fxStatus', 'fxRead', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'ingredients', 'extraCost', 'introducedIn', 'tempTurns', 'comboKind',
-  'sprite', 'spriteHash', 'wt', 'ballColor', 'ballColor2'];
+  'sprite', 'spriteHash', 'model', 'modelHash', 'wt', 'ballColor', 'ballColor2'];
 const TYPE_BADGE = { Hero: 'hero', Evolution: 'evolution', Action: 'action', Equipment: 'action', Assist: 'action', Stage: 'stage', Core: 'core', Combo: 'combo' };
 
 // Prazan objekt ili popis je isto što i polje kojeg nema (Stage bez bonusa, karta bez tagova).
@@ -1375,7 +1375,7 @@ export function createEditor(env) {
     // (Marko 2026-11-15): Move to another code i Throw away / Discard su tu, ne u Notes & history; i Core ga dobije.
     // In the game opens from a button in this row (Marko 2026-11-23, mockup ingame-button B): a small hex with the
     // standee on its ball and a status line, set apart from the art buttons.
-    const inGame = HEROISH.includes(w.type) && !ed.artMode ? inGameSection(w) : null;
+    const inGame = ed.artMode ? null : HEROISH.includes(w.type) ? inGameSection(w) : w.type === 'Assist' ? assistInGame(w) : null;
     if (!ed.artMode) {
       const rare = buttons.splice(2).filter(Boolean);
       rare.push(h('button', { class: 'ghost', type: 'button', title: 'A new card with the next code in this set', onclick: duplicate }, 'Duplicate'),
@@ -1730,6 +1730,23 @@ export function createEditor(env) {
     }
   }
 
+  // A picture dropped anywhere on this block is the sprite (Marko 2026-11-24: on the small board alone it was easy
+  // to miss, and the drop became the card's art).
+  const spriteDrop = section => {
+    let depth = 0;
+    const off = () => { depth = 0; section.classList.remove('ce-sprite-over'); };
+    section.addEventListener('dragenter', e => { if (!draggingFile(e) || !canWrite()) return; e.preventDefault(); e.stopPropagation(); depth++; section.classList.add('ce-sprite-over'); });
+    section.addEventListener('dragover', e => { if (!draggingFile(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = canWrite() ? 'copy' : 'none'; });
+    section.addEventListener('dragleave', e => { e.stopPropagation(); if (--depth <= 0) off(); });
+    section.addEventListener('drop', e => {
+      if (!draggingFile(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      off();
+      if (canWrite()) env.guard(() => uploadSprite([...e.dataTransfer.files].find(f => /^image\/(png|webp)$/.test(f.type))));
+    });
+  };
+
   function inGameSection(w) {
     const evo = w.type === 'Evolution';
     const mini = h('canvas', { class: 'ce-ingame-board', width: 200, height: 240, title: 'Drop the standee PNG here' });
@@ -1742,22 +1759,6 @@ export function createEditor(env) {
     const markView = () => ballView.querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.k === 'closed') === !!ed.ballClosed));
     const setClosed = v => { ed.ballClosed = v; markView(); repaint(); if (ed.view === 'board') paintStage(cardOf(w)); };
     markView();
-    // A picture dropped anywhere on this block is the sprite (Marko 2026-11-24: on the small board alone it was easy
-    // to miss, and the drop became the card's art).
-    const spriteDrop = section => {
-      let depth = 0;
-      const off = () => { depth = 0; section.classList.remove('ce-sprite-over'); };
-      section.addEventListener('dragenter', e => { if (!draggingFile(e) || !canWrite()) return; e.preventDefault(); e.stopPropagation(); depth++; section.classList.add('ce-sprite-over'); });
-      section.addEventListener('dragover', e => { if (!draggingFile(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = canWrite() ? 'copy' : 'none'; });
-      section.addEventListener('dragleave', e => { e.stopPropagation(); if (--depth <= 0) off(); });
-      section.addEventListener('drop', e => {
-        if (!draggingFile(e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        off();
-        if (canWrite()) env.guard(() => uploadSprite([...e.dataTransfer.files].find(f => /^image\/(png|webp)$/.test(f.type))));
-      });
-    };
     const rows = [];
     const sync = () => { for (const r of rows) r(); repaint(); if (ed.view === 'board') paintStage(cardOf(w)); };
     const pick = (key, v) => { snap(true); if (v == null) delete w[key]; else w[key] = v; if (key === 'ballColor' && !ed.ballClosed) { ed.ballClosed = true; markView(); } changed(); sync(); };
@@ -1841,6 +1842,50 @@ export function createEditor(env) {
     const repaintChip = () => { status.textContent = summary(); paintChip(chip, cardOf(w)).catch(() => {}); };
     rows.push(repaintChip);
     sync();
+    return { section, button };
+  }
+
+  // In the game for an Assist (Marko 2026-12-02, chosen through mockups, docs/private/mockups/assist-look): it stands as a
+  // figure at the end of its player's start zone, its sprite the size of a hero's (its card while it has none); a
+  // companion stands on its disc as a 3D model (.glb), else the token with its card's art.
+  function assistInGame(w) {
+    const companion = w.subtype === 'Companion';
+    const has = () => companion ? !!(w.model ?? ed.base?.model) : !!(w.sprite ?? ed.base?.sprite);
+    const preview = h('div', { class: 'ce-assist-figure' });
+    const paint = async () => {
+      preview.replaceChildren();
+      const path = companion ? null : (w.sprite ?? ed.base?.sprite);
+      const url = path ? await store().dataUrl(path).catch(() => null) : null;
+      if (url) preview.append(h('img', { alt: `${w.name ?? ''} sprite`, src: url }));
+      else preview.append(h('small', { class: 'muted' }, companion
+        ? (has() ? '3D model in.' : 'No model: the token shows the card\'s art.')
+        : 'No sprite: the card stands on the pedestal.'));
+    };
+    const fileIn = h('input', { type: 'file', hidden: true, accept: companion ? '.glb,model/gltf-binary' : 'image/png,image/webp',
+      onchange: e => env.guard(() => companion ? uploadModel(e.target.files[0]) : uploadSprite(e.target.files[0])) });
+    const label = () => companion ? (has() ? 'Replace 3D model' : 'Add 3D model') : (has() ? 'Replace sprite' : 'Add sprite');
+    const pickBtn = h('button', { type: 'button', class: 'ghost', disabled: !canWrite(),
+      title: companion ? 'A .glb model: it stands on the disc, fitted to it; parts named Head... or Leg... pull in while a hero hides inside'
+        : 'The figure on the table: a PNG with a see-through background, as a hero\'s standee', onclick: () => fileIn.click() }, label());
+    const section = h('section', { class: 'ce-panel ce-ingame' }, h('h3', {}, 'In the game'),
+      h('p', { class: 'small muted' }, companion
+        ? 'A companion stands on its disc on the map. With a 3D model the model stands there; without one the disc shows the card\'s art.'
+        : 'An Assist in play stands as a figure at the end of its player\'s start zone, as big as a hero. Without a sprite its card stands there.'),
+      preview, h('div', { class: 'ce-ingame-row' }, pickBtn, companion ? null : h('span', { class: 'small muted mouse-only' }, 'or drop a PNG here'), fileIn));
+    if (!companion) spriteDrop(section);
+    let open = false;
+    try { open = localStorage.getItem(FOLD_KEY + 'ingame-open') === '1'; } catch {}
+    section.hidden = !open;
+    const status = h('small', {}, has() ? (companion ? '3D model in' : 'sprite in') : (companion ? 'art token' : 'card on the pedestal'));
+    const button = h('button', { type: 'button', class: 'ce-ig-btn', 'aria-expanded': String(open), title: 'How it stands on the table',
+      onclick: () => {
+        open = !open;
+        section.hidden = !open;
+        button.setAttribute('aria-expanded', String(open));
+        try { localStorage.setItem(FOLD_KEY + 'ingame-open', open ? '1' : '0'); } catch {}
+        if (open) section.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      } }, h('span', { class: 'ce-ig-label' }, 'In the game', status));
+    paint();
     return { section, button };
   }
 
@@ -3054,7 +3099,7 @@ export function createEditor(env) {
     if (!file) throw new Error('Drop a PNG picture of the standee.');
     const ext = { 'image/png': 'png', 'image/webp': 'webp' }[file.type];
     if (!ext) throw new Error('A sprite must be PNG or WebP (a see-through background).');
-    if (!HEROISH.includes(ed.work.type)) throw new Error('Only heroes and Evolution cards have a standee sprite.');
+    if (!HEROISH.includes(ed.work.type) && !(ed.work.type === 'Assist' && ed.work.subtype !== 'Companion')) throw new Error('Only heroes, Evolution cards and Assists have a sprite.');
     const bytes = new Uint8Array(await file.arrayBuffer());
     const hash = await imageHashOf(bytes);
     const path = `sprites/${ed.work.id}.${hash}.${ext}`;
@@ -3065,6 +3110,25 @@ export function createEditor(env) {
     ed.work.spriteHash = hash;
     changed();
     env.toast('Sprite in. Publish takes it to the game.');
+    env.render();
+  }
+
+  // A companion's 3D model (Marko 2026-12-02): a .glb, kept as data/models/<id>.<hash>.glb.
+  async function uploadModel(file) {
+    if (!file) throw new Error('Choose a .glb model.');
+    if (!/\.glb$/i.test(file.name)) throw new Error('A model must be a .glb file (glTF binary).');
+    if (ed.work.type !== 'Assist' || ed.work.subtype !== 'Companion') throw new Error('Only a companion stands as a 3D model.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // A glTF binary starts with "glTF".
+    if (bytes.length < 12 || String.fromCharCode(...bytes.slice(0, 4)) !== 'glTF') throw new Error('That file is not a glTF binary (.glb).');
+    const hash = await imageHashOf(bytes);
+    const path = `models/${ed.work.id}.${hash}.glb`;
+    await fs.writeFile(store().root, `data/${path}`, bytes);
+    snap(true);
+    ed.work.model = path;
+    ed.work.modelHash = hash;
+    changed();
+    env.toast('Model in. Publish takes it to the game.');
     env.render();
   }
 
@@ -3322,7 +3386,7 @@ export function createEditor(env) {
     const copy = cardOf(w);
     // A new card always starts with no art (Marko 2026-11-30): copies took the art of the card they came from and
     // stood as if they had their own.
-    for (const k of ['image', 'imageHash', 'imageRot', 'imageRotHash', 'sprite', 'spriteHash', 'rev', 'deleted', 'fx', 'fxStatus', 'fxRead', 'aliases', 'updated', 'who', 'new',
+    for (const k of ['image', 'imageHash', 'imageRot', 'imageRotHash', 'sprite', 'spriteHash', 'model', 'modelHash', 'rev', 'deleted', 'fx', 'fxStatus', 'fxRead', 'aliases', 'updated', 'who', 'new',
       'art', 'artCrop', 'status']) delete copy[k];
     startCard(w.token ? nextTokenId(makerOf(w.id)) : nextId(setOf(w.id)), { ...copy, name: `${w.name ?? ''} (copy)` });
   }
