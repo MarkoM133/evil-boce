@@ -205,6 +205,9 @@ var replay: bool = false
 ## whose one is queued and not shown yet.
 var _ko_hold: KoHold
 var _ko_hold_queued: String = ""
+## The panel by the mouse over an Assist's figure (figure_tip) and whose it is.
+var _fig_tip: PanelContainer
+var _fig_tip_cid: String = ""
 ## Kick: the blue tint over the table while it runs slow (kick_tint).
 var _kick_tint: ColorRect
 ## When the game began waiting on a player who is not at this screen (ms), 0 while it is not.
@@ -7279,17 +7282,68 @@ func _core_known(c: CoreState) -> bool:
 	return c.place == CoreState.ON_HERO or c.place == CoreState.IN_INVENTORY or (c.place == CoreState.ON_FIELD and c.face_up)
 
 
+## The name and text of the Assist whose figure is under the mouse on the table (AssistFigures), by the mouse; ""
+## puts it away. A right click on the figure shows the card big (the match calls _toggle_big).
+func figure_tip(cid: String) -> void:
+	if cid == _fig_tip_cid:
+		if _fig_tip != null and _fig_tip.visible:
+			_place_fig_tip()
+		return
+	_fig_tip_cid = cid
+	if _fig_tip == null:
+		_fig_tip = PanelContainer.new()
+		var sb: StyleBoxFlat = UiTheme.box(Palette.PANEL_SOLID, 0)
+		sb.border_color = Palette.GOLD
+		sb.border_width_top = 3
+		sb.content_margin_left = 12
+		sb.content_margin_right = 12
+		sb.content_margin_top = 8
+		sb.content_margin_bottom = 10
+		_fig_tip.add_theme_stylebox_override("panel", sb)
+		_fig_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fig_tip.z_index = 50
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 4)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fig_tip.add_child(col)
+		add_child(_fig_tip)
+	var box: VBoxContainer = _fig_tip.get_child(0)
+	for c: Node in box.get_children():
+		c.queue_free()
+	var card: CardDef = engine.catalog.get_card(cid) if not cid.is_empty() else null
+	_fig_tip.visible = card != null
+	if card == null:
+		return
+	box.add_child(UiTheme.label(card.name.to_upper(), 18, Palette.GOLD))
+	var text: Label = UiTheme.label(card.text.replace("\n", " "), 14, Palette.FG)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 300
+	box.add_child(text)
+	var hint: Label = UiTheme.label("Right click: the card big", 12, Palette.MUTED)
+	box.add_child(hint)
+	_fig_tip.reset_size()
+	_place_fig_tip()
+
+
+func _place_fig_tip() -> void:
+	var m: Vector2 = get_local_mouse_position()
+	var s: Vector2 = _fig_tip.get_combined_minimum_size()
+	_fig_tip.position = Vector2(clampf(m.x + 18.0, 8.0, size.x - s.x - 8.0), clampf(m.y - s.y - 12.0, 8.0, size.y - s.y - 8.0))
+
+
 ## A small drawn chevron: up while the box is open (click folds it), down while folded.
-## A player's assists (Marko 2026-11-07, mockup 2c): under the stage box, the same slanted slice with
-## the team's edge, as wide as its cards: each one's picture and name. Hovering one shows it big (a
-## right click too, as on a hero panel).
+## A player's assists (Marko 2026-11-07, mockup 2c; folding 2026-12-02): under the stage box, the same slanted
+## slice with the team's edge, as wide as the stage box. Folded (the default, the figures stand on the table now) it
+## is one bar the whole width, ASSISTS n/3 and the chevron where the stage box has it; a click on it opens the row of
+## each one's picture and name, and a click folds it again. Hovering a card shows it big (a right click too, as on a
+## hero panel).
 func _assist_board(p: PlayerState, slot: int, right: bool) -> Control:
 	var box := HeroSlice.new()
 	box.set_mirrored(right)
 	box.art_w = 0.0
 	box.bg = Palette.PANEL_SOLID
 	box.color_edge = Palette.team(state.team_of(slot))
-	box.custom_minimum_size = Vector2(0, 40)
+	box.custom_minimum_size = Vector2(ROSTER_WIDTH, 40)
 	box.size_flags_horizontal = Control.SIZE_SHRINK_END if right else Control.SIZE_SHRINK_BEGIN
 	var cut: int = int(HeroSlice.CUT) + 8
 	box.content.add_theme_constant_override("margin_left", cut)
@@ -7298,18 +7352,44 @@ func _assist_board(p: PlayerState, slot: int, right: bool) -> Control:
 	col.add_theme_constant_override("separation", 4)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.content.add_child(col)
-	var fit := func() -> void: box.custom_minimum_size = box.content.get_combined_minimum_size()
+	var fit := func() -> void:
+		if is_instance_valid(box):
+			box.custom_minimum_size.y = box.content.get_combined_minimum_size().y
 	box.content.minimum_size_changed.connect(fit)
 	fit.call_deferred()
 	var own: bool = local_slots.has(slot)
+	var open: bool = GameSettings.assist_row(own)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	head.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
-	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
+	head.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	head.tooltip_text = "Open or fold the assists (they stand on the table too)"
+	head.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			head.accept_event()
+			GameSettings.set_value("display", "assist_row" if own else "assist_row_other", not open)
+			refresh())
 	head.add_child(UiTheme.label("ASSISTS" if own else "%s ASSISTS" % player_name(slot).to_upper(), 12,
 		Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3)))
 	head.add_child(UiTheme.label("%d/%d" % [p.assists.size(), state.settings.assist_limit], 12, Palette.MUTED))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(spacer)
+	var chev_room := Control.new()
+	chev_room.custom_minimum_size = FOLD_CHEVRON_SIZE
+	chev_room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(chev_room)
+	var chev: Control = _fold_chevron(open)
+	box.add_child(chev)
+	var place_chev := func() -> void:
+		var inner: float = box.edge_inner_x(FOLD_CHEVRON_Y + FOLD_CHEVRON_SIZE.y * 0.5)
+		chev.position = Vector2(inner + FOLD_CHEVRON_GAP - FOLD_CHEVRON_INK.x if right else inner - FOLD_CHEVRON_GAP - FOLD_CHEVRON_INK.y, FOLD_CHEVRON_Y)
+	box.resized.connect(place_chev)
 	col.add_child(head)
+	if not open:
+		return box
 	var cards := HBoxContainer.new()
 	cards.add_theme_constant_override("separation", 12)
 	cards.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR

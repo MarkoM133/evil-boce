@@ -148,6 +148,9 @@ var _flags: Dictionary[String, StageFlag] = {}
 var _flags_drawn: bool = false
 var _cursor_shape: Input.CursorShape = Input.CURSOR_ARROW
 var _range_key: String = ""
+## The Assists in play as figures on the table (AssistFigures); the first sync puts them down without a show.
+var _assist_figs: AssistFigures
+var _assist_figs_seen: bool = false
 ## Evil Bochet under the table, or null (_build_bochet).
 var _bochet: Bochet
 ## The battle music is on (the battle camera was on a battle last frame).
@@ -400,6 +403,12 @@ func _ready() -> void:
 	Sound.music(get_tree(), "match")
 	_build_hud()
 	_build_bochet()
+	# The Assists in play stand as figures at the ends of the start zones (Marko 2026-12-02).
+	_assist_figs = AssistFigures.new()
+	_assist_figs.name = "AssistFigures"
+	add_child(_assist_figs)
+	_assist_figs.setup(db, engine, arena, tuning, _bochet, cam.is_flipped())
+	_assist_figs.bodies = _bodies
 	if net_role == "host" and net_host.paused:
 		# A carried-on match waits for the others, paused (NetHost.resume_match).
 		_on_net_pause(true, net_host.paused_by, str(net_host.seat(net_host.paused_by).get("name", "")))
@@ -1482,6 +1491,9 @@ func _sync() -> void:
 		for a: Vector2i in w.hexes:
 			world.blocked[a] = true
 	_sync_companions()
+	if _assist_figs != null:
+		_assist_figs.sync(state, _quiet or not _assist_figs_seen)
+		_assist_figs_seen = true
 	for h: HeroState in state.heroes:
 		_sync_hero(h)
 		# A hero that ignores terrain (its card says so): the sim rolls its ball as on plain ground.
@@ -2005,6 +2017,57 @@ func demo_kick_setup() -> void:
 	cam.pitch = deg_to_rad(48.0)
 	cam.focus(arena.hex_center(Hex.offset_to_axial(11, 12)), 20.0)
 	_apply(Move.make(Move.AIM, 0, {"dir": [0.0, -1.0], "power": 0.75}))
+
+
+## Screenshot helpers (2026-12-02) for the Assists on the table (AssistFigures): `demo_assists` puts the match in
+## its second turn with two Assists in play on each side, the way a loaded match has them (no show);
+## `demo_assist_play` plays a third for player 1 (Evil Bochet sets it down), `demo_assist_fire` has player 1's first
+## one fire for the activated hero, `demo_assist_gone` sends that one to the graveyard (Bochet crushes it) and
+## `demo_assist_knock` rolls player 1's hero through its own first figure into the start zone.
+func demo_assists() -> void:
+	_demo = true
+	state.turn = maxi(state.turn, 2)
+	for st: StageState in state.stages:
+		st.placed = true
+	state.phase = GameState.PHASE_START
+	var hero: HeroState = state.heroes_of(0)[0]
+	hero.zone = HeroState.ZONE_MAP
+	hero.hex = Hex.offset_to_axial(7, 19)
+	state.active[0] = hero.id
+	state.player(0).assists = PackedStringArray(["OP1-010", "DQ1-010"])
+	state.player(1).assists = PackedStringArray(["OP1-016", "DQ1-092"])
+	hud.local_slots = PackedInt32Array([0])
+	_quiet = true
+	_sync()
+	_quiet = false
+	hud.refresh()
+
+
+func demo_assist_play() -> void:
+	state.player(0).assists.append("DQ1-091")
+	state.event("assist", {"card": "DQ1-091", "player": 0})
+	_sync()
+
+
+func demo_assist_fire() -> void:
+	var hero: HeroState = state.heroes_of(0)[0]
+	state.event("triggered", {"hero": hero.id, "player": 0, "card": state.player(0).assists[0], "index": 0})
+	_sync()
+
+
+func demo_assist_gone() -> void:
+	engine.discard_assist(state, 0, state.player(0).assists[0], "sacrificed")
+	_sync()
+
+
+func demo_assist_knock() -> void:
+	var hero: HeroState = state.heroes_of(0)[0]
+	var b: BallBody = _bodies[hero.id]
+	var xr: Vector2 = arena.strip_x_range(0)
+	var spot: Vector3 = arena.strip_point(0, xr.x + AssistFigures.FIRST)
+	b.freeze = true
+	var t: Tween = create_tween()
+	t.tween_property(b, "global_position", Vector3(spot.x + 0.6, b.global_position.y, spot.z + 0.2), 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 ## Screenshot helper (2026-12-01): the chips under a hero's panel with five lasting effects (three and "+2").
@@ -3771,6 +3834,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and hud.is_targeting():
 			hud.cancel_targeting()
 			return
+		# A right click on an Assist's figure shows its card big.
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not _sling.is_aiming() and _assist_figs != null:
+			var fig_cid: String = _figure_under_mouse()
+			if not fig_cid.is_empty():
+				hud._toggle_big(fig_cid)
+				get_viewport().set_input_as_handled()
+				return
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and _sling.is_aiming():
 			_sling.cancel()
 			arena.set_grid_emphasis(false)
@@ -3784,6 +3854,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_setup_hover = arena.hex_at(gp)
 	if event is InputEventMouseMotion and not _sling.is_aiming() and not cam.is_dragging():
 		_set_hover(_hero_under_mouse(), true)
+		hud.figure_tip(_figure_under_mouse() if _hovered.is_empty() else "")
 		# A stage under the mouse lights its tile under the heroes, as the tile lights the stage
 		# (Marko 2026-11-09), face down or not.
 		var over: String = _stage_under_mouse()
@@ -4099,6 +4170,14 @@ func _hero_under_mouse() -> String:
 	if not inside.is_empty():
 		return inside
 	return ""
+
+
+## The card of the Assist figure under the mouse, or "".
+func _figure_under_mouse() -> String:
+	if _assist_figs == null:
+		return ""
+	var mouse: Vector2 = get_viewport().get_mouse_position()
+	return _assist_figs.card_at(cam.camera.project_ray_origin(mouse), cam.camera.project_ray_normal(mouse))
 
 
 func _ground_under_mouse() -> Variant:

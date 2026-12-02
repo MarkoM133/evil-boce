@@ -236,6 +236,8 @@ class Claw extends Node3D:
 	## Palm down: the fingers out flat, and the arm upright.
 	var flat: float = 0.0
 	var up: float = 0.0
+	## Palm down: one finger out straight and the others curled into the palm (1), to crush an Assist with.
+	var point: float = 0.0
 
 
 ## A ball whose picture Bochet has: being caught, under the table, or on its way back.
@@ -471,6 +473,126 @@ func reset() -> void:
 	_snap(_shown)
 	for id: String in gone:
 		kept.emit(id)
+
+
+# --- Assists on the table (Marko 2026-12-01/02, chosen through mockups) -------------------------------------------
+
+## Whether he is at the table to set an Assist's figure down or crush it (else the figure does it by itself).
+func at_table() -> bool:
+	return _shown and not _left and not _entering
+
+
+## An Assist comes into play: the start zone's hand comes up beside the end of the table nearest to `spot` (where
+## its pedestal is), `figure` in its fingertips, and sets it down; `landed` is called as it stands. `height` is
+## the figure's. The edge hand on that side lets go meanwhile and comes back after. False when he is not there.
+func set_down(figure: Node3D, spot: Vector3, height: float, landed: Callable) -> bool:
+	if not at_table():
+		return false
+	var gen: int = _gen
+	var go: Dictionary = _end_hand(to_local(spot) + Vector3(0, height + 0.15, 0), 2.0, false)
+	var c: Claw = go["claw"]
+	var place: Vector3 = go["place"]
+	var following: Array[bool] = [true]
+	_carry(figure, c, height, following)
+	var t: Tween = _btw()
+	t.tween_method(_end_path.bind(c, go["low"], go["hover"]), 0.0, 1.0, 0.55)
+	t.tween_interval(0.3)
+	t.tween_property(c, "position", place, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_callback(func() -> void:
+		following[0] = false
+		if gen == _gen:
+			landed.call())
+	t.tween_property(c, "pinch", 0.0, 0.1)
+	var side: float = go["side"]
+	var edge: Hand = go["edge"]
+	_end_hand_away(t, c, place, side, edge)
+	return true
+
+
+## An Assist leaves play: the same hand comes up over its pedestal with one finger out and crushes the figure;
+## `hit` is called as the finger lands. False when he is not there.
+func crush(spot: Vector3, height: float, hit: Callable) -> bool:
+	if not at_table():
+		return false
+	var gen: int = _gen
+	var go: Dictionary = _end_hand(to_local(spot) + Vector3(0, height + 0.3, 0), 1.2, true)
+	var c: Claw = go["claw"]
+	var place: Vector3 = go["place"]
+	var press: Vector3 = place + Vector3(0, -(height + 0.2), 0)
+	var t: Tween = _btw()
+	t.tween_method(_end_path.bind(c, go["low"], go["hover"]), 0.0, 1.0, 0.55)
+	t.tween_interval(0.4)
+	t.tween_property(c, "position", press, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_callback(func() -> void:
+		if gen == _gen:
+			_cam.shake(0.3, 0.25)
+			hit.call())
+	# A little grind, as on a bug.
+	t.tween_property(c.lean, "rotation:z", 0.2, 0.08)
+	t.tween_property(c.lean, "rotation:z", 0.05, 0.08)
+	t.tween_property(c.lean, "rotation:z", 0.12, 0.08)
+	t.tween_interval(0.3)
+	var side: float = go["side"]
+	var edge: Hand = go["edge"]
+	_end_hand_away(t, c, press, side, edge)
+	return true
+
+
+## The start zone's hand, palm down, ready to come up beside the end of the table nearest to `tips_at` (local):
+## {claw, place (where the hand is with its fingertips at tips_at), hover (`lift` over that), low (down in the dark
+## beside the table's end), side (-1 the left end, +1 the right), edge (the edge hand that let go, or null)}.
+func _end_hand(tips_at: Vector3, lift: float, finger: bool) -> Dictionary:
+	var side: float = -1.0 if tips_at.x < 0.0 else 1.0
+	var c: Claw = _spare(tips_at)
+	_palm_down(c, 1.0)
+	# Its wrist towards the end it comes from.
+	c.spin.rotation.y = PI if side < 0.0 else 0.0
+	if finger:
+		c.point = 1.0
+		c.pinch = 0.0
+	_pose_claw(c)
+	var place: Vector3 = tips_at - _tips_offset(c)
+	var hover: Vector3 = place + Vector3(0, lift, 0)
+	var low := Vector3(side * (_ext.x + 1.3), hover.y - 6.5, hover.z)
+	c.position = low
+	# The edge hand on that side is in the way: it lets go and comes back after (as for a catch).
+	var edge: Hand = _hand(side)
+	if edge.off:
+		edge = null
+	else:
+		edge.off = true
+		edge.gate = ""
+		_stop(edge)
+		edge.lean_from_z = edge.body.position.z
+		if not edge.sunk or edge.position.y > BELOW + 0.5:
+			_let_go(edge)
+	return {"claw": c, "place": place, "hover": hover, "low": low, "side": side, "edge": edge}
+
+
+## Up out of the dark beside the table's end and over it to `hover`.
+func _end_path(k: float, c: Claw, low: Vector3, hover: Vector3) -> void:
+	var rise: float = 1.0 - pow(1.0 - k, 3.0)
+	var over: float = smoothstep(0.45, 1.0, k)
+	c.position = Vector3(lerpf(low.x, hover.x, over), lerpf(low.y, hover.y, rise), hover.z)
+
+
+## Back up a little, out past the table's end and down into the dark; the edge hand that let go comes back.
+func _end_hand_away(t: Tween, c: Claw, from: Vector3, side: float, edge: Hand) -> void:
+	var gen: int = _gen
+	t.tween_property(c, "point", 0.0, 0.15)
+	t.parallel().tween_property(c, "position", from + Vector3(side * 1.2, 1.4, 0), 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(c, "position", Vector3(side * (_ext.x + 1.8), from.y - 7.0, from.z), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_callback(func() -> void:
+		_free_claw(c)
+		if edge != null and gen == _gen:
+			_rest_hand(edge))
+
+
+## The figure keeps to the fingertips while `following[0]`.
+func _carry(figure: Node3D, c: Claw, height: float, following: Array[bool]) -> void:
+	while following[0] and is_instance_valid(figure) and is_instance_valid(c) and c.tips != null:
+		figure.global_position = c.tips.global_position - Vector3(0, height, 0)
+		await get_tree().process_frame
 
 
 ## Where on the table a point is: the map, a start strip, or off it all.
@@ -1496,6 +1618,13 @@ func _free_claw(c: Claw) -> void:
 	c.queue_free()
 
 
+## Crushing an Assist (Marko 2026-12-02, picked over the fingertips together): this finger points, its three bends
+## when out, and the others' when curled into the palm.
+const POINT_FINGER: int = 1
+const POINT_OUT := Vector3(-0.4, -0.2, -0.2)
+const POINT_IN := Vector3(-1.4, -1.5, -1.2)
+
+
 ## The fingers: open to closed as the proxies are, and pinch brings the four fingertips together round
 ## what is held in front of them; palm down they stay nearly straight and point at one spot, a cone (the
 ## start zone's pinch, Marko 2026-11-10), and flat spreads them out.
@@ -1508,9 +1637,19 @@ func _pose_claw(c: Claw) -> void:
 	bone(c.skel, "arm2", 0.2 if c.palm_down else -0.2)
 	for i: int in 4:
 		if c.palm_down:
-			bone(c.skel, "f%d_1" % i, lerpf(lerpf(0.35, -0.25, pin), 0.05, c.flat), Vector3.RIGHT, (i - 1.5) * lerpf(lerpf(0.04, 0.4, pin), 0.03, c.flat))
-			bone(c.skel, "f%d_2" % i, lerpf(lerpf(-0.1, -0.15, pin), 0.0, c.flat))
-			bone(c.skel, "f%d_3" % i, lerpf(-0.2, 0.0, c.flat))
+			var f1: float = lerpf(lerpf(0.35, -0.25, pin), 0.05, c.flat)
+			var f2: float = lerpf(lerpf(-0.1, -0.15, pin), 0.0, c.flat)
+			var f3: float = lerpf(-0.2, 0.0, c.flat)
+			var splay: float = (i - 1.5) * lerpf(lerpf(0.04, 0.4, pin), 0.03, c.flat)
+			if c.point > 0.0:
+				var bend: Vector3 = POINT_OUT if i == POINT_FINGER else POINT_IN
+				f1 = lerpf(f1, bend.x, c.point)
+				f2 = lerpf(f2, bend.y, c.point)
+				f3 = lerpf(f3, bend.z, c.point)
+				splay = lerpf(splay, 0.0, c.point)
+			bone(c.skel, "f%d_1" % i, f1, Vector3.RIGHT, splay)
+			bone(c.skel, "f%d_2" % i, f2)
+			bone(c.skel, "f%d_3" % i, f3)
 			continue
 		var conv: float = (i - 1.5) * PINCH_SPLAY * pin
 		bone(c.skel, "f%d_1" % i, lerpf(lerpf(0.2, -0.5, g), -0.12, pin), Vector3.RIGHT, conv)

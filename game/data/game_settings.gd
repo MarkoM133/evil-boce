@@ -401,6 +401,12 @@ static func stage_strip(own: bool = true) -> bool:
 	return JsonUtil.as_bool(_config().get_value("display", "stage_strip" if own else "stage_strip_other", true))
 
 
+## The row of assists under the stage box open (true) or folded into one bar (Marko 2026-12-02: folded by
+## default, the figures stand on the table); your own, or the other side's.
+static func assist_row(own: bool = true) -> bool:
+	return JsonUtil.as_bool(_config().get_value("display", "assist_row" if own else "assist_row_other", false))
+
+
 ## Banners in the middle: "all" (phases too), "moments" (battles, KOs, ring-outs, claims), "off".
 const BANNER_MODES: Array[String] = ["all", "moments", "off"]
 
