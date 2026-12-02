@@ -15,6 +15,8 @@ var heroes: Array[HeroDef] = []
 var sprite_paths: Dictionary[String, String] = {}
 ## The art of each card (data/art/…) and how the card crops it ({x, y, zoom}): a companion's token shows it.
 var art_paths: Dictionary[String, String] = {}
+## A companion's 3D model (.glb in the shared folder; Card Studio › Look), by card id (Marko 2026-12-02).
+var model_paths: Dictionary[String, String] = {}
 var art_crops: Dictionary[String, Dictionary] = {}
 ## A card's subtype (Companion), and the rule terms of data/terms.json ({name, text, subtype?}), for the
 ## box beside a card (Marko 2026-11-21).
@@ -49,6 +51,7 @@ func parse(text: String) -> void:
 	heroes.clear()
 	sprite_paths.clear()
 	art_paths.clear()
+	model_paths.clear()
 	art_crops.clear()
 	subtypes.clear()
 	terms.clear()
@@ -88,6 +91,9 @@ func parse(text: String) -> void:
 			art_crops[str(card.get("id", ""))] = JsonUtil.as_dict(card.get("artCrop", {}))
 		if not str(card.get("subtype", "")).is_empty():
 			subtypes[str(card.get("id", ""))] = str(card.get("subtype", ""))
+		var model: String = str(card.get("model", ""))
+		if not model.is_empty():
+			model_paths[str(card.get("id", ""))] = data_dir().path_join(model)
 		var sprite: String = str(card.get("sprite", ""))
 		if not sprite.is_empty():
 			sprite_paths[str(card.get("id", ""))] = data_dir().path_join(sprite)
@@ -146,6 +152,19 @@ func is_ok() -> bool:
 
 func sprite(hero: HeroDef) -> Texture2D:
 	return texture(hero.sprite_path)
+
+
+## A companion's 3D model, read from its .glb (a new scene each call), or null when it has none or it does not load.
+func model_of(card_id: String) -> Node3D:
+	var path: String = model_paths.get(card_id, "")
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return null
+	var doc := GLTFDocument.new()
+	var gs := GLTFState.new()
+	if doc.append_from_file(path, gs) != OK:
+		push_warning("CardDb: cannot read the model " + path)
+		return null
+	return doc.generate_scene(gs) as Node3D
 
 
 ## The standee of a hero or an evolution card, or null when it has none.

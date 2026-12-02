@@ -72,12 +72,18 @@ var _ring_mat: ShaderMaterial
 var _icon_mat: ShaderMaterial
 var _t: float = 0.0
 var _ring_on: bool = false
+## The companion's 3D model on the disc (null: the art token), and its parts that pull in while a hero is inside.
+var _model: Node3D
+var _tuck: Array[Node3D] = []
 
 
 ## `art` the card's art (null: a plain dark top), `crop` the card's art crop ({x, y, zoom}), `rim` its player's
-## colour, `radius` the size of the ball it rides on.
-func build(art: Texture2D, crop: Dictionary, rim: Color, radius_: float) -> void:
+## colour, `radius` the size of the ball it rides on. `model` (Marko 2026-12-02): the companion's 3D model, which
+## then stands on a plain top in place of the art; without one the token is the art on the disc.
+func build(art: Texture2D, crop: Dictionary, rim: Color, radius_: float, model: Node3D = null) -> void:
 	radius = radius_
+	if model != null:
+		art = null
 	var base := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = radius
@@ -108,6 +114,8 @@ func build(art: Texture2D, crop: Dictionary, rim: Color, radius_: float) -> void
 	top.material_override = sm
 	top.position.y = TOP
 	add_child(top)
+	if model != null:
+		_set_model(model)
 	# The ring a hero may hide in it by: flat on the table round the disc.
 	_ring = MeshInstance3D.new()
 	var rm := PlaneMesh.new()
@@ -148,9 +156,43 @@ func build(art: Texture2D, crop: Dictionary, rim: Color, radius_: float) -> void
 	add_child(_label)
 
 
+## The 3D model on the disc: as wide as the disc, its middle on it, facing the viewer's way a little turned, unlit
+## parts kept; whatever it names Head... or Leg... it pulls in while a hero hides inside (set_inside).
+func _set_model(model: Node3D) -> void:
+	_model = model
+	add_child(model)
+	var box := AABB()
+	var first: bool = true
+	var meshes: Array[Node] = []
+	_find_meshes(model, meshes)
+	for n: Node in meshes:
+		var mi := n as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var b: AABB = mi.get_aabb()
+		b = mi.transform * b
+		box = b if first else box.merge(b)
+		first = false
+		if str(mi.name).begins_with("Head") or str(mi.name).begins_with("Leg"):
+			_tuck.append(mi)
+	var wide: float = maxf(box.size.x, box.size.z)
+	var k: float = (radius * 2.0) / maxf(wide, 0.001)
+	model.scale = Vector3.ONE * k
+	model.position = Vector3(-box.get_center().x * k, TOP - box.position.y * k, -box.get_center().z * k)
+	model.rotation.y = deg_to_rad(35.0)
+
+
+static func _find_meshes(n: Node, into: Array[Node]) -> void:
+	if n is MeshInstance3D:
+		into.append(n)
+	for c: Node in n.get_children():
+		_find_meshes(c, into)
+
+
 ## The hero hidden inside: its card picture above the disc, or nothing (null and "" when it is empty).
 func set_inside(picture: Texture2D, hero_id: String) -> void:
 	var on: bool = not hero_id.is_empty()
+	for mi: Node3D in _tuck:
+		mi.visible = not on
 	_icon.visible = on
 	_label.visible = on
 	_icon_mat.set_shader_parameter("has_tex", picture != null)

@@ -1759,7 +1759,7 @@ func _make_companion(c: CompanionState) -> BallBody:
 	b.name = c.id.replace(":", "_")
 	b.setup(c.id, 1, world)
 	var tok := CompanionToken.new()
-	tok.build(db.art_of(c.card_id), JsonUtil.as_dict(db.art_crops.get(c.card_id, {})), Palette.team(state.team_of(c.owner)), b.radius())
+	tok.build(db.art_of(c.card_id), JsonUtil.as_dict(db.art_crops.get(c.card_id, {})), Palette.team(state.team_of(c.owner)), b.radius(), db.model_of(c.card_id))
 	tok.position.y = -b.radius()
 	b.add_child(tok)
 	_balls.add_child(b)
@@ -4812,6 +4812,9 @@ func _demo_companion_card() -> String:
 		db.art_paths[id] = db.data_dir().path_join(str(rec["art"]))
 		db.art_crops[id] = JsonUtil.as_dict(rec.get("artCrop", {}))
 	db.subtypes[id] = str(rec.get("subtype", "Companion"))
+	# EB_DEMO_MODEL may name a .glb to stand on the token (no companion has a model yet).
+	if not OS.get_environment("EB_DEMO_MODEL").is_empty():
+		db.model_paths[id] = OS.get_environment("EB_DEMO_MODEL")
 	print("demo companion fx: ", engine.catalog.get_card(id).fx.replace("\n", " / "))
 	return id
 
