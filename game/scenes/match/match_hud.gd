@@ -3479,6 +3479,21 @@ func _hovered(cid: String) -> void:
 		_show_big(cid)
 
 
+## Every card the HUD shows is seen big the same way (Marko 2026-12-03, after the 0.9.0 game: the
+## graveyard and the stage boxes had no way, others only one): a right click on it toggles the big
+## card, the card-zoom key (Alt) shows the one under the mouse.
+func zoomable(c: Control, cid: String) -> void:
+	if cid.is_empty():
+		return
+	if c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		c.mouse_filter = Control.MOUSE_FILTER_PASS
+	c.mouse_entered.connect(func() -> void: _hovered(cid))
+	c.mouse_exited.connect(func() -> void:
+		if _hover_cid == cid:
+			_hover_cid = "")
+	c.gui_input.connect(func(e: InputEvent) -> void: _card_click(e, cid))
+
+
 ## Right click shows the card big; any other click puts it away.
 func _card_click(e: InputEvent, cid: String) -> bool:
 	if e is InputEventMouseButton and (e as InputEventMouseButton).pressed:
@@ -4025,6 +4040,7 @@ func _energy_face(hero: HeroState) -> HeroSlice:
 	f.custom_minimum_size = Vector2(66, 38)
 	f.tooltip_text = hero_name(hero)
 	f.mouse_filter = Control.MOUSE_FILTER_PASS
+	zoomable(f, engine.stat_card(hero).id)
 	return f
 
 
@@ -6988,6 +7004,7 @@ func _refresh_piles() -> void:
 		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed \
 				and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			open_graveyard(who))
+	zoomable(grave, top)
 	_grave_spot.add_child(grave)
 	_piles.add_child(_pile("", "DECK %d" % p.deck.size(), true))
 
@@ -7050,7 +7067,7 @@ func ball_choice_has_mouse() -> bool:
 
 
 ## A player's graveyard laid out as cards over the table (Marko 2026-10-26): the latest first;
-## hover a card for its text, a click anywhere else closes it.
+## hover a card for its text, right click (or Alt) shows it big, a click anywhere else closes it.
 func open_graveyard(slot: int) -> void:
 	var p: PlayerState = state.player(slot) if state != null else null
 	if p == null:
@@ -7118,6 +7135,7 @@ func open_graveyard(slot: int) -> void:
 			pic.rotation = PI * 0.5
 			pic.position = Vector2(160, 0)
 		cell.add_child(pic)
+		zoomable(cell, cid)
 		grid.add_child(cell)
 
 
@@ -7685,6 +7703,8 @@ func _board_stage(st: StageState, slot: int) -> Control:
 	if st.placed:
 		hexes = st.footprint()
 	_board_hover(tile, hexes, card)
+	if card != null:
+		zoomable(tile, card.id)
 	return tile
 
 

@@ -6256,6 +6256,14 @@ func demo_grave() -> void:
 	hud.open_graveyard(0)
 
 
+## Screenshot helper: the graveyard open, its latest card big over it (a right click on it).
+func demo_grave_zoom() -> void:
+	demo_grave()
+	var grave: PackedStringArray = state.player(0).graveyard
+	if not grave.is_empty():
+		hud._show_big(grave[grave.size() - 1])
+
+
 ## Screenshot helper: the call-out of a tied battle.
 func demo_tie() -> void:
 	_demo = true

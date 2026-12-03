@@ -399,6 +399,7 @@ func _question() -> Control:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
 		col.add_child(row)
+		hud.zoomable(row, cid)
 		var thumb: Texture2D = hud.db.thumb(cid) if hud.db != null else null
 		if thumb != null:
 			var pic := TextureRect.new()
