@@ -67,6 +67,8 @@ godot_console --headless --path game -s res://tools/check_scripts.gd
   Sandbox helpers for `--call`: `demo_setup`, `demo_closeup`, `demo_aim`, `demo_throw`,
   `demo_ringout`, `demo_strip`, `demo_big`, `debug_dump`. Use `--wait=240` or more after a
   throw so the roll has finished before the next call.
+  `--then=demo_a+demo_b:second.png` saves one more image of the same run after those calls (a
+  before and after of one match, which is random per run); it may be given several times.
   Match helpers (`--scene=res://scenes/match/match.tscn`, random decks, bot as player 2):
   `demo_step` (one local move as if clicked; at the aim it draws the slingshot and stops),
   `demo_banners`, `demo_merged_banner` (the bands in the middle; one moment merged into one band),

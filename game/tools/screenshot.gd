@@ -6,6 +6,8 @@ extends SceneTree
 ## `--start` frames in (default 5). Runs at 60 FPS.
 ## [--setting=display/menu_layout:strip,display/ui_scale:1.0] changes settings for this run only
 ## (never saved).
+## [--then=demo_a+demo_b:second.png] one more image of the same run: after the first is saved it calls those
+## methods the same way, waits and saves again (a before and after of one match). May be given several times.
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -22,8 +24,11 @@ func _run() -> void:
 		"start": "5",
 		"size": "1600x900",
 	}
+	var thens := PackedStringArray()
 	for arg: String in OS.get_cmdline_user_args():
-		if arg.begins_with("--") and arg.contains("="):
+		if arg.begins_with("--then="):
+			thens.append(arg.substr(7))
+		elif arg.begins_with("--") and arg.contains("="):
 			opts[arg.substr(2, arg.find("=") - 2)] = arg.substr(arg.find("=") + 1)
 	for one: String in str(opts.get("setting", "")).split(",", false):
 		var kv: PackedStringArray = one.split(":", true, 1)
@@ -46,7 +51,19 @@ func _run() -> void:
 	root.add_child(node)
 	current_scene = node
 	await _frames(int(opts["start"]))
-	for m: String in opts["call"].split(",", false):
+	await _shoot(node, opts["call"].split(",", false), opts, opts["out"])
+	for one: String in thens:
+		var at: int = one.rfind(":")
+		if at < 1:
+			push_error("--then wants methods:file, got " + one)
+			continue
+		await _shoot(node, one.substr(0, at).split("+", false), opts, one.substr(at + 1))
+	quit()
+
+
+## Calls `methods` on the scene one after another, waits and saves what the window shows as `out`.
+func _shoot(node: Node, methods: PackedStringArray, opts: Dictionary[String, String], out: String) -> void:
+	for m: String in methods:
 		if node.has_method(m):
 			node.call(m)
 		else:
@@ -56,11 +73,10 @@ func _run() -> void:
 	await RenderingServer.frame_post_draw
 	var img: Image = root.get_texture().get_image()
 	var dir: String = ProjectSettings.globalize_path("res://.shots")
-	DirAccess.make_dir_recursive_absolute(dir)
-	var path: String = dir.path_join(opts["out"])
+	var path: String = dir.path_join(out)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	img.save_png(path)
 	print("Saved " + path)
-	quit()
 
 
 func _frames(n: int) -> void:
