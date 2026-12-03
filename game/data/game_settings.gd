@@ -163,7 +163,7 @@ static func set_last_host(address: String) -> void:
 
 # --- display, sound and keys (Settings screen) ------------------------------------------------
 
-const QUALITIES: Array[String] = ["low", "medium", "high"]
+const QUALITIES: Array[String] = ["low", "medium", "high", "ultra"]
 const RESOLUTIONS: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 ## 0 = no limit.
 const FPS_LIMITS: Array[int] = [0, 60, 120, 144, 240]
@@ -212,6 +212,11 @@ const UI_SCALES: Array[float] = [0.8, 0.9, 1.0, 1.1]
 static func ui_scale() -> float:
 	var v: float = JsonUtil.as_float(_config().get_value("display", "ui_scale", 1.0), 1.0)
 	return clampf(v, 0.7, 1.3)
+
+
+## True from `q` up: Ultra counts as High where High turns something on.
+static func quality_at_least(q: String) -> bool:
+	return QUALITIES.find(quality()) >= QUALITIES.find(q)
 
 
 static func quality() -> String:
@@ -270,6 +275,32 @@ static func key_name(k: Key) -> String:
 	return OS.get_keycode_string(k) if k != KEY_NONE else "—"
 
 
+## Edges and the table's resolution for the Quality setting; the screenshot tool calls it too.
+## Marko 2026-12-03 (1440p, after the first 0.9.0 game): msaa_2d smooths the HUD's slanted chips,
+## chevrons, diamonds and tilted cards, which are plain polygons; SMAA and, on Ultra, the table
+## drawn at 1.5x and scaled down take the steps off the 3D table's long diagonal lines.
+static func apply_quality(tree: SceneTree) -> void:
+	var msaa: Viewport.MSAA = Viewport.MSAA_2X
+	var smaa: bool = false
+	var scale_3d: float = 1.0
+	match quality():
+		"low":
+			msaa = Viewport.MSAA_DISABLED
+			scale_3d = 0.75
+		"high":
+			msaa = Viewport.MSAA_4X
+			smaa = true
+		"ultra":
+			msaa = Viewport.MSAA_8X
+			smaa = true
+			scale_3d = 1.5
+	tree.root.msaa_3d = msaa
+	tree.root.msaa_2d = Viewport.MSAA_4X if msaa == Viewport.MSAA_8X else msaa
+	tree.root.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if smaa else Viewport.SCREEN_SPACE_AA_DISABLED
+	tree.root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	tree.root.scaling_3d_scale = scale_3d
+
+
 ## Window, frame rate, sound and quality; the window only on the first call (start-up) or when
 ## `force` is set (the Settings screen), so going back to the menu does not move it.
 static func apply(tree: SceneTree, force: bool = false) -> void:
@@ -295,16 +326,7 @@ static func apply(tree: SceneTree, force: bool = false) -> void:
 	GameCursor.install(tree)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync() else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = max_fps()
-	match quality():
-		"low":
-			tree.root.msaa_3d = Viewport.MSAA_DISABLED
-			tree.root.scaling_3d_scale = 0.75
-		"high":
-			tree.root.msaa_3d = Viewport.MSAA_4X
-			tree.root.scaling_3d_scale = 1.0
-		_:
-			tree.root.msaa_3d = Viewport.MSAA_2X
-			tree.root.scaling_3d_scale = 1.0
+	apply_quality(tree)
 	for bus: String in BUSES:
 		var i: int = AudioServer.get_bus_index(bus)
 		if i < 0:

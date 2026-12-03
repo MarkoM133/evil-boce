@@ -55,7 +55,7 @@ func test_display_defaults() -> void:
 	assert_false(GameSettings.fullscreen())
 	assert_eq(GameSettings.resolution(), Vector2i(1600, 900))
 	assert_eq(GameSettings.quality(), "medium")
-	GameSettings.set_value("display", "quality", "ultra")
+	GameSettings.set_value("display", "quality", "extreme")
 	assert_eq(GameSettings.quality(), "medium", "unknown values fall back")
 	assert_almost_eq(GameSettings.volume("Music"), 0.8, 0.001)
 
@@ -84,3 +84,11 @@ func test_match_rules_keep_only_the_changes() -> void:
 	assert_eq(back.map_size, 15)
 	assert_eq(back.range_delta, MatchSettings.standard().range_delta)
 	assert_eq(GameSettings.match_rules("online").start_hand, MatchSettings.standard().start_hand)
+
+
+func test_ultra_counts_as_high() -> void:
+	GameSettings.set_value("display", "quality", "ultra")
+	assert_eq(GameSettings.quality(), "ultra")
+	assert_true(GameSettings.quality_at_least("high"), "Ultra turns on what High does")
+	GameSettings.set_value("display", "quality", "medium")
+	assert_false(GameSettings.quality_at_least("high"))

@@ -31,7 +31,7 @@ static func add_to(parent: Node3D) -> void:
 	sun.rotation_degrees = Vector3(-58, 32, 0)
 	sun.light_energy = 1.15
 	sun.shadow_enabled = quality != "low"
-	if quality == "high":
+	if GameSettings.quality_at_least("high"):
 		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 		RenderingServer.directional_shadow_atlas_set_size(8192, true)
 	else:

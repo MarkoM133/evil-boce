@@ -265,7 +265,7 @@ func _build_graphics(col: VBoxContainer) -> void:
 	fps.item_selected.connect(func(i: int) -> void: _store("display", "fps", i == 1))
 
 	_header(col, "QUALITY AND EFFECTS")
-	var q := _option(col, "Quality", ["Low  ·  no shadows, faster", "Medium", "High  ·  softer shadows"],
+	var q := _option(col, "Quality", ["Low  ·  no shadows, faster", "Medium", "High  ·  softer shadows, smoother edges", "Ultra  ·  sharpest table, strong graphics card"],
 			GameSettings.QUALITIES.find(GameSettings.quality()))
 	q.item_selected.connect(func(i: int) -> void: _store("display", "quality", GameSettings.QUALITIES[i]))
 	# Hit-stop, slow motion and camera shake in one (Marko 2026-11-11).

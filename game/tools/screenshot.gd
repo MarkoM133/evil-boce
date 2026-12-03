@@ -31,6 +31,7 @@ func _run() -> void:
 		if kv.size() == 2 and at.size() == 2:
 			GameSettings.in_memory = true
 			GameSettings.set_value(at[0], at[1], kv[1])
+	GameSettings.apply_quality(self)
 	var dims: PackedStringArray = opts["size"].split("x")
 	if dims.size() == 2:
 		DisplayServer.window_set_size(Vector2i(int(dims[0]), int(dims[1])))

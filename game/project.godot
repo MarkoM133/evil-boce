@@ -49,6 +49,8 @@ common/max_physics_steps_per_frame=16
 
 [rendering]
 
+textures/canvas_textures/default_texture_filter=3
+
 anti_aliasing/quality/msaa_3d=2
 
 [gui]
