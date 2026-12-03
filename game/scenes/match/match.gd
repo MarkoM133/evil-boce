@@ -4771,6 +4771,64 @@ func demo_tokens_gone() -> void:
 	hud.refresh()
 
 
+## Screenshot helper (Marko 2026-12-03, for the pile and hand icon mockups): the HUD at its fullest. A full hand
+## of 10 and two tokens, three Assists on each side, equipment, cores and evolutions on the heroes, both
+## graveyards filled; player 1 in the Preroll with the hand raised. Open the Assist rows with
+## --setting=display/assist_row:true,display/assist_row_other:true. Use after demo_until_cards.
+func demo_crowded() -> void:
+	_demo = true
+	state.phase = GameState.PHASE_PREROLL
+	state.to_act = 0
+	hud.local_slots = PackedInt32Array([0])
+	bots.erase(0)
+	var assists: Array[CardDef] = []
+	for c: CardDef in engine.catalog.of_type("Assist"):
+		if db != null and db.thumb(c.id) != null and not c.token:
+			assists.append(c)
+	var equips: Array[CardDef] = []
+	for c: CardDef in engine.catalog.of_type("Equipment"):
+		if not c.token:
+			equips.append(c)
+	for slot: int in 2:
+		var p: PlayerState = state.player(slot)
+		while p.hand.size() < (10 if slot == 0 else 9) and not p.deck.is_empty():
+			p.hand.append(p.deck[0])
+			p.deck.remove_at(0)
+		while p.graveyard.size() < (6 if slot == 0 else 5) and not p.deck.is_empty():
+			p.graveyard.append(p.deck[0])
+			p.deck.remove_at(0)
+		p.assists = PackedStringArray()
+		for i: int in 3:
+			if assists.size() > i + slot * 3:
+				p.assists.append(assists[i + slot * 3].id)
+		p.energy = 6
+		var k: int = 0
+		for h: HeroState in state.heroes_of(slot):
+			h.equipment.clear()
+			for j: int in (2 if k == 0 else 1):
+				if not equips.is_empty():
+					h.equipment.append(equips[(k * 2 + j + slot * 3) % equips.size()].id)
+			var hero_name: String = engine.catalog.get_card(h.card_id).name
+			for e: CardDef in engine.catalog.of_type("Evolution"):
+				if e.hero == hero_name and e.evo == 1 and k == 1 and e.temp_turns == 0:
+					h.evolutions = PackedStringArray([e.id])
+					break
+			k += 1
+	var field: Array[CoreState] = []
+	for c: CoreState in state.cores:
+		if c.place == CoreState.ON_FIELD:
+			field.append(c)
+	var heroes: Array[HeroState] = [state.heroes_of(0)[0], state.heroes_of(1)[0]]
+	for i: int in mini(4, field.size()):
+		var h: HeroState = heroes[i % 2]
+		field[i].place = CoreState.ON_HERO
+		field[i].holder = h.id
+		field[i].face_up = true
+		h.cores.append(field[i].id)
+	_sync()
+	demo_tokens()
+
+
 ## Screenshot helper: a temporary evolution on player 1's hero (Zoro if there is one): TEMP on its panel, the
 ## form's stats, and equipment it does not fit dimmed (it stays on but does not work). The form is made up here.
 func demo_temp_evo() -> void:
