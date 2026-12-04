@@ -1231,6 +1231,10 @@ export function createEditor(env) {
     // (Art paths are under data/: "art/DQ1-005.ab12.png" is data/art/DQ1-005.ab12.png in the folder.)
     for (const [a, b] of renames) await fs.moveFile(store().root, `data/${a}`, `data/${b}.moving`);
     for (const [, b] of renames) await fs.moveFile(store().root, `data/${b}.moving`, `data/${b}`);
+    // The tab remembers a picture by its path as the file it read then; a renamed file can no longer be read through
+    // that, so a card whose art comes back to a path it had earlier in this tab drew no art until a reload
+    // (2026-12-04: 31 cards went back to an earlier code in one morning of moves). Forget them all; they are read anew.
+    if (renames.length) store().dropImageUrls?.();
     ed.artList = null;
     const renamed = new Map(renames);
     fresh.cards = moveDrafts(fresh.cards, plan);
