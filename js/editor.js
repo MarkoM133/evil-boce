@@ -4,6 +4,7 @@
 // u sredini karta, desno forma. Izmjene se spremaju kao nacrti (data/editor/drafts.json); igra ih vidi tek nakon Objave.
 // Tekst je u editoru s tokenima ([HP], [PWR]…), u bazi riječima (js/card-text.js).
 import { loadTemplate, renderCard, fontsReady, loadImage, parseEffect, templateName, coreMode, TINTS, PHASE_COLORS, setRuleTerms } from './render.js';
+import { coresMadeBy } from './special-cores.js';
 import { TERMS_PATH, emptyTerms, termsOfCard, subtypes, termNames, suggestTerms } from './terms.js';
 import { fxProblems } from './fx-grammar.js';
 import { firstTag, traitNames, norm, ruleWord, GENERAL, HEROES, TRAIT, MIXED, INVALID } from './tags.js';
@@ -518,6 +519,15 @@ export function createEditor(env) {
     return h('small', { class: 'muted ce-evos' }, 'Tokens: ',
       list.length ? list.map((t, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: () => go(t.id) }, `${t.name || 'New token'} (${t.id})`)]).flat().filter(Boolean) : 'none',
       ' · ', h('button', { class: 'link accent', type: 'button', disabled: !canWrite(), title: 'An Action this card makes: "Create a … Token." in its text', onclick: () => newToken(w) }, 'New token'));
+  }
+
+  // A card whose fx puts a special core on the table links to it (Marko 2026-12-04): the band on top of Cores.
+  function specialCoresRow(w) {
+    const list = coresMadeBy(cardOf(w));
+    if (!list.length) return null;
+    const open = () => { sets.pick('Core'); go('sets'); };
+    return h('small', { class: 'muted ce-evos' }, 'Puts on the table: ',
+      list.map((s, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: open }, `${s.name} (special core)`)]).flat().filter(Boolean));
   }
 
   // Evolucije heroja i nova evolucija (bila je ploča Hero cards lijevo; Marko 2026-11-06).
@@ -2287,6 +2297,7 @@ export function createEditor(env) {
             : field('COLOR', h('select', { onchange: e => { set('color', e.target.value); env.render(); } }, COLORS.map(c => h('option', { value: c, selected: c === w.color }, c)))),
           code),
         tokensRow(w),
+        specialCoresRow(w),
         h('div', { class: 'ce-emblem' },
           h('span', { class: 'ce-emblem-dot' }, ed.emblem ? h('img', { src: ed.emblem.src, alt: '' }) : 'LOGO'),
           h('div', {}, h('span', { class: 'small muted' }, 'EMBLEM'),
@@ -2314,6 +2325,7 @@ export function createEditor(env) {
         field('NAME', h('input', { value: w.name ?? '', oninput: e => set('name', e.target.value) })),
         h('div', { class: 'ce-row' }, field('COST', num(w.cost ?? 0, e => set('cost', e.target.value === '' ? null : Number(e.target.value)), { min: 0, max: 10 })), code),
         w.token ? null : tokensRow(w),
+        specialCoresRow(w),
         field('COLOR', h('div', { class: 'ce-swatches' },
           COLORS.map(c => h('button', { type: 'button', class: `ce-swatch${c === w.color ? ' active' : ''}`, style: `--sw: var(--c-${c})`, title: c, 'aria-label': c, onclick: () => { snap(true); w.color = c; delete w.bonusColors; changed(); env.render(); } })),
           h('button', { type: 'button', class: `ce-swatch colorless${w.color === 'None' ? ' active' : ''}`, style: '--sw: var(--c-colorless)', title: 'Colorless: any hero may play it', 'aria-label': 'Colorless',
@@ -3996,7 +4008,7 @@ export function createEditor(env) {
   const sets = createSetsView({
     h, state: env.state, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast,
     cards: allCards, drafts: () => ed.drafts, locks: () => ed.locks, thumbInto, go: id => go(id), newCard, nextId,
-    pictureStale, checkPictures, redrawAll, canPublish,
+    pictureStale, checkPictures, redrawAll, canPublish, terms: () => ed.terms?.terms ?? [],
     // The Work in progress set a card waits with (its own, Introduced in, or a combo ingredient's), or null.
     heldBy: id => wipSetOf(id, code => sets.isWip(code)),
     stalePictures: (prefix = '') => [...stale.ids].filter(([id, out]) => out && id.startsWith(prefix)).length,

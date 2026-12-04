@@ -516,6 +516,22 @@ button.link.ce-fx-more { font: 500 13px var(--text); color: var(--muted); justif
 .ce-grid.wide { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
 .ce-grid-head { margin: 18px 0 2px; font-size: 18px; color: var(--muted); }
 
+/* Special cores on top of Cores (Marko 2026-12-04, mockup special-cores B): a band that folds, a box per core. */
+.ce-special { margin: 0 0 8px; }
+.ce-special > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; }
+.ce-special > summary::-webkit-details-marker { display: none; }
+.ce-special > summary::before { content: "▸"; color: var(--muted); font-size: 14px; margin-top: 16px; transition: transform .15s; }
+.ce-special[open] > summary::before { transform: rotate(90deg); }
+.ce-special > summary:hover .ce-grid-head { color: var(--bone); }
+.ce-special-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 18px; margin: 12px 0 10px; }
+.ce-special-core { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 20px; align-items: center; padding: 14px 18px; background: var(--surface); }
+.ce-special-core img { width: 150px; height: 150px; display: block; }
+.ce-special-body p { margin: 0 0 8px; line-height: 1.45; }
+.ce-special-body p:last-child { margin: 0; }
+.ce-special-name { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ce-special-name strong { font-size: 19px; }
+@media (max-width: 720px) { .ce-special-core { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; } .ce-special-core img { width: 96px; height: 96px; } }
+
 /* Claude čita svaku kartu: par čitanja jedno uz drugo */
 .ce-claude-check { display: grid; gap: 10px; justify-items: start; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .ce-claude-check p { margin: 0; }

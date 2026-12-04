@@ -4,6 +4,7 @@
 // (Syncthing, ne git); "default" je paket za Draft iz više setova. Igra će ih čitati u Draftu.
 import * as fs from './fsdir.js';
 import { fxProblems } from './fx-grammar.js';
+import { SPECIAL_CORES, makersOf, coreText, corePicture } from './special-cores.js';
 
 export const SETS_PATH = 'data/sets/sets.json';
 // Pseudo-setovi po prefiksu koda: Stage-001, Core-001, CB-001 (Combo karte, 2026-11-07).
@@ -345,10 +346,35 @@ export function createSetsView(ctx) {
         h('input', { type: 'search', placeholder: 'Search name, text or tag…', value: v.q, oninput: e => { v.q = e.target.value; clearTimeout(v.qt); v.qt = setTimeout(ctx.render, 250); } }),
         sel(v.status, STATUS_FILTERS, x => { v.status = x; ctx.render(); }),
         special ? null : quickFilters()),
+      s.code === 'Core' ? specialBand() : null,
       ...groupedGrid(shown, drafts, h('div', { class: `ce-tile ce-tile-new${s.code === 'CB' ? ' wide' : ''}` },
           h('span', { class: 'plus' }, '+'), h('span', {}, 'New card'),
           h('div', { class: 'ce-newtypes' }, (special ? [newType] : NEW_TYPES).map(t => h('button', { type: 'button', class: 'ghost', onclick: () => ctx.newCard(s.code, t) }, t))),
           h('small', { class: 'muted' }, `Next code: ${next}`))));
+  }
+
+  // Special cores (Marko 2026-12-04, mockup special-cores, variant B): a band on top of Cores that folds, open or
+  // folded as last left in this browser. Each core with the chip the game draws, its Words text and the cards whose fx
+  // puts it on the table. They are not cards, so nothing here is edited; the text is changed in Words › Terms.
+  const SPECIAL_KEY = 'evil-boce-special-cores-open';
+  function specialBand() {
+    const terms = ctx.terms?.() ?? [];
+    const cards = ctx.cards();
+    const link = (label, onclick) => h('button', { class: 'link', type: 'button', onclick }, label);
+    return h('details', { class: 'ce-special', open: stored(SPECIAL_KEY) !== false, ontoggle: e => store(SPECIAL_KEY, e.target.open) },
+      h('summary', {}, h('h3', { class: 'ce-grid-head' }, `Special cores (${SPECIAL_CORES.length}) · put on the table by cards`)),
+      h('div', { class: 'ce-special-list' }, SPECIAL_CORES.map(sc => {
+        const makers = makersOf(sc, cards);
+        const text = coreText(sc, terms);
+        return h('div', { class: 'ce-special-core', id: `special-${sc.key}` },
+          h('img', { src: corePicture(sc.key), alt: sc.name, width: 150, height: 150 }),
+          h('div', { class: 'ce-special-body' },
+            h('p', { class: 'ce-special-name' }, h('strong', {}, sc.name), h('span', { class: 'ce-st review', title: 'Put on the table by a card; never in a deck' }, 'SPECIAL')),
+            h('p', { class: 'small' }, text || h('span', { class: 'muted' }, 'No text yet: write it in Words › Terms.')),
+            h('p', { class: 'muted small' }, 'Made by ',
+              makers.length ? makers.map((c, i) => [i ? ', ' : null, link(`${c.name || 'New card'} (${c.id})`, () => ctx.go(c.id))]).flat().filter(Boolean) : 'no card yet',
+              ' · ', link('Edit text in Words', () => ctx.go('terms')))));
+      })));
   }
 
   // Tip i boja kao na stranici Cards (Marko 2026-11-15, mockup 2B): klik pali ili gasi; unutar skupine "ili"
