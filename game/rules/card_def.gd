@@ -143,6 +143,12 @@ func build_effects(fx_field: String) -> void:
 		unparsed.append("fx: " + b)
 
 
+## Card Studio keeps a stat that has no number before it as a token in the card text ("their DMG, Power and [KB]"),
+## so that the card draws its icon and not the verb. The game shows and reads the word.
+static func plain_text(text: String) -> String:
+	return text.replace("[KB]", "Knockback")
+
+
 static func from_card(c: Dictionary) -> CardDef:
 	var d := CardDef.new()
 	d.id = str(c.get("id", ""))
@@ -162,7 +168,7 @@ static func from_card(c: Dictionary) -> CardDef:
 	d.temp_turns = maxi(JsonUtil.as_int(c.get("tempTurns", 0)), 0) if d.type == "Evolution" else 0
 	d.hero = str(c.get("hero", "")) if c.get("hero") != null else ""
 	d.kind = str(c.get("kind", "")) if c.get("kind") != null else ""
-	d.text = str(c.get("text", "")) if c.get("text") != null else ""
+	d.text = plain_text(str(c.get("text", ""))) if c.get("text") != null else ""
 	d.traits = JsonUtil.as_strings(c.get("traits", []))
 	d.bonus_colors = JsonUtil.as_strings(c.get("bonusColors", []))
 	d.aliases = JsonUtil.as_strings(c.get("aliases", []))

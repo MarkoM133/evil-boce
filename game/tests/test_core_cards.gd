@@ -26,3 +26,8 @@ func test_kind_from_the_first_line_of_the_text() -> void:
 func test_a_kind_field_wins_over_traits() -> void:
 	var c: CardDef = CardDef.from_card({"id": "CR0-001", "type": "Core", "kind": "Major", "traits": ["Buff"]})
 	assert_eq(c.kind, "Major")
+
+
+func test_a_stat_token_in_the_text_is_a_word_in_the_game() -> void:
+	var c: CardDef = CardDef.from_card({"id": "X-001", "type": "Action", "text": "Your Hero has their DMG, Power and [KB]."})
+	assert_eq(c.text, "Your Hero has their DMG, Power and Knockback.")
