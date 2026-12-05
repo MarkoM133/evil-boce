@@ -532,9 +532,12 @@ export function createEditor(env) {
 
   // Evolucije heroja i nova evolucija (bila je ploča Hero cards lijevo; Marko 2026-11-06).
   function heroEvos(w) {
-    const evos = db().cards.filter(c => c.type === 'Evolution' && !c.deleted && c.hero === w.name);
+    // Drafts too, and from any set (Marko 2026-12-05: DQ2 brought an evolution of a DQ1 hero, and the hero did not
+    // list it); one from another set says which.
+    const evos = allCards().filter(c => c.type === 'Evolution' && !c.deleted && c.hero === w.name);
+    const label = e => `${(e.name ?? '').split(/,\s*/).pop() || 'New evolution'}${setOf(e.id) !== setOf(w.id) ? ` (${setOf(e.id)})` : ''}`;
     return h('small', { class: 'muted ce-evos' }, 'Evolutions: ',
-      evos.length ? evos.map((e, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: () => go(e.id) }, e.name.split(/,\s*/).pop())]).flat().filter(Boolean) : 'none yet',
+      evos.length ? evos.map((e, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: () => go(e.id) }, label(e))]).flat().filter(Boolean) : 'none yet',
       ' · ', h('button', { class: 'link accent', type: 'button', onclick: () => newCard(setOf(w.id), 'Evolution', { hero: w.name, color: w.color }) }, 'New evolution'));
   }
 
@@ -3924,6 +3927,8 @@ export function createEditor(env) {
     await env.dropOldImages();
     const images = {};
     const kept = [];
+    // Every hero as it will be after this Publish: an evolution's hero may be new in it too.
+    const heroesAfter = applyDrafts(db(), drafts, {}).db.cards.filter(x => x.type === 'Hero' && !x.deleted);
     for (const id of list) {
       const base = db().cards.find(c => c.id === id) ?? (drafts[id].new ? { id } : null);
       if (!base) continue;
@@ -3932,7 +3937,8 @@ export function createEditor(env) {
       const url = card.art ? await store().dataUrl(card.art) : null;
       const art = url ? await loadImage(url).catch(() => null) : null;
       if (!art && !core) { if (drafts[id].new) delete drafts[id]; kept.push(id); continue; }
-      const heroOfCard = card.type === 'Evolution' ? db().cards.find(x => x.type === 'Hero' && x.name === card.hero) : null;
+      // The hero may be new in this same Publish (DQ2: Baran and Baran, Dragonoid), so it is looked up with the drafts on.
+      const heroOfCard = card.type === 'Evolution' ? heroesAfter.find(x => x.name === card.hero) : null;
       const emblemPath = card.emblem ?? (heroOfCard ? drafts[heroOfCard.id]?.emblem ?? heroOfCard.emblem : null);
       const eUrl = emblemPath ? await store().dataUrl(emblemPath) : null;
       const emblem = eUrl ? await loadImage(eUrl).catch(() => null) : null;
