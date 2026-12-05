@@ -46,6 +46,12 @@ test('stat words after a number or more/less are icons, the rest stays text', ()
   // "the most Power" (Onigashima, Marko 2026-11-07) is an icon too.
   assert.deepEqual(richRuns('with the most Power gets'), [{ text: 'with the most ' }, { icon: 'pwr' }, { text: ' gets' }]);
   assert.deepEqual(richRuns("Knockback an Opponent's Hero 3 spaces"), [{ text: "Knockback an Opponent's Hero 3 spaces" }]);
+  // Knockback is an icon wherever it is the stat (Marko 2026-12-05), a word only as the verb.
+  assert.deepEqual(richRuns('has their DMG, Power, Range and Knockback.'),
+    [{ text: 'has their ' }, { icon: 'dmg' }, { text: ', ' }, { icon: 'pwr' }, { text: ', ' }, { icon: 'rng' }, { text: ' and ' }, { icon: 'kb' }, { text: '.' }]);
+  assert.deepEqual(richRuns('is immune to Knockback this turn'), [{ text: 'is immune to ' }, { icon: 'kb' }, { text: ' this turn' }]);
+  assert.deepEqual(richRuns('Knockback each Hero on it 5 spaces'), [{ text: 'Knockback each Hero on it 5 spaces' }]);
+  assert.deepEqual(richRuns('their [KB] that turn'), [{ text: 'their ' }, { icon: 'kb' }, { text: ' that turn' }]);
   assert.deepEqual(richRuns('for every {Sword}'), [{ text: 'for every ' }, { text: 'Sword', bold: true, tag: true }]);
   assert.deepEqual(richRuns('hits for DMG 5'), [{ text: 'hits for ' }, { icon: 'dmg' }, { text: ' 5' }], 'HP and DMG are icons without a number too');
 });

@@ -4,6 +4,13 @@
 
 const WORD = { HP: 'HP', DMG: 'DMG', PWR: 'Power', RNG: 'Range', KB: 'Knockback', EN: 'Energy' };
 const TOKEN = { HP: 'HP', DMG: 'DMG', Power: 'PWR', Range: 'RNG', Knockback: 'KB', Energy: 'EN' };
+// "Knockback" is a stat like the others: a token in the editor and an icon on the card wherever it stands
+// (Marko 2026-12-05: be consistent), except where it is the verb. As the verb its target follows
+// ("Knockback an Opponent's Hero", "Knockback each Hero"). The card (render.js) uses the same rule, so the
+// database holds the word in both cases.
+export const KB_VERB_NEXT = "an?|each|all|every|another|the|them|it|one|both|any|your|that|those|Opponent's";
+const KB_STAT_RE = new RegExp(`\\bKnockback\\b(?!\\s+(?:${KB_VERB_NEXT})\\b)`, 'g');
+const KB_VERB_AHEAD = new RegExp(`^\\s+(?:${KB_VERB_NEXT})\\b`);
 export const PHASES = ['Start', 'Preroll', 'Roll', 'Postroll', 'Battle', 'End'];
 const HEAD_RE = /^(\[(?:RNG|Range)\]\s*)?(?:(Start|Preroll|Roll|Postroll|Battle|End)(?: Phase)?(\s+Once Per Turn)?\s*:\s*)?/i;
 
@@ -19,8 +26,10 @@ export function toTokens(text) {
     .replace(/\bRange\b/g, '[RNG]')
     // Energy je token i bez broja ("charged Energy" → "charged [EN]"), kao što je na karti dijamant.
     .replace(/\bEnergy\b/g, '[EN]')
-    // Power isto (2026-11-20): "Set their Power to 0" ostaje ikona i kad se karta opet otvori. Knockback ne: često je glagol.
+    // Power isto (2026-11-20): "Set their Power to 0" ostaje ikona i kad se karta opet otvori.
     .replace(/\bPower\b/g, '[PWR]')
+    // Knockback isto, osim kad je glagol: "immune to Knockback" → "immune to [KB]", "Knockback an Opponent's Hero" ostaje.
+    .replace(KB_STAT_RE, '[KB]')
     // HP i DMG isto (2026-11-30): "takes no [DMG]" se spremi kao "takes no DMG", a karta to crta kao ikonu (render.js);
     // editor ga je otvarao kao riječ, pa se oznaka činila izgubljenom. Već spojeni tokeni ("2[DMG]") se ne diraju.
     .replace(/(?<!\[)\b(HP|DMG)\b(?!\])/g, '[$1]');
@@ -32,9 +41,9 @@ export function toWords(text) {
     .replace(/^\[RNG\]\s*/gim, '[Range] ')
     .replace(/\[(HP|DMG|PWR|RNG|KB|EN)\]/g, (_, k, off, s) => {
       const prev = s[off - 1];
-      // [KB] bez broja (i ne iza more/less/most/least) ostaje oznaka (2026-11-30): riječ "Knockback" je najčešće
-      // glagol, pa je ni karta ni editor ne čitaju kao ikonu. Igra čita "[KB]" kao stat (fx_text_parser).
-      if (k === 'KB' && !/\d/.test(prev ?? '') && !/\b(?:more|less|most|least)\s$/.test(s.slice(Math.max(0, off - 6), off))) return '[KB]';
+      // A [KB] typed where the word would read as the verb ("their [KB] that turn") stays a token, so it is still
+      // the stat when the card is opened again. The game loads it as the word (CardDef.plain_text).
+      if (k === 'KB' && !/\d/.test(prev ?? '') && KB_VERB_AHEAD.test(s.slice(off + 4))) return '[KB]';
       return (prev && !/\s/.test(prev) ? ' ' : '') + WORD[k];
     })
     .replace(/\*\*/g, '');

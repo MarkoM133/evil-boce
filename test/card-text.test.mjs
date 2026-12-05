@@ -60,12 +60,31 @@ test('card text: a stat token with no number before it survives Save and opening
     'Spend all your [EN].', 'Their [KB] is doubled.', 'Heals 3[HP], +2000[PWR], 2[DMG], +1[KB], 1[EN].', 'The Hero with more [HP] and the most [KB].']) {
     assert.equal(toTokens(toWords(t)), t, t);
   }
-  // HP and DMG are words in the database, as the game reads them; a bare [KB] stays a token there, as "Knockback"
-  // alone is the verb.
+  // Stats are words in the database, as the game reads them.
   assert.equal(toWords('takes no [DMG]'), 'takes no DMG');
-  assert.equal(toWords('Their [KB] is doubled.'), 'Their [KB] is doubled.');
+  assert.equal(toWords('Their [KB] is doubled.'), 'Their Knockback is doubled.');
   assert.equal(toWords('+1[KB] and more [KB]'), '+1 Knockback and more Knockback');
   assert.equal(toTokens('Knockback each Hero 2 spaces.'), 'Knockback each Hero 2 spaces.');
   // A token that is already joined to its number is not wrapped again.
   assert.equal(toTokens('2 DMG and no DMG'), '2[DMG] and no [DMG]');
+});
+
+test('card text: Knockback is a token wherever it is the stat, and a word only as the verb (Marko 2026-12-05)', () => {
+  for (const [words, tokens] of [
+    ['Abbacchio has their DMG, Power, Range and Knockback.', 'Abbacchio has their [DMG], [PWR], [RNG] and [KB].'],
+    ['Your Hero is immune to Knockback this turn.', 'Your Hero is immune to [KB] this turn.'],
+    ['The Knockback they take this Battle is doubled.', 'The [KB] they take this Battle is doubled.'],
+    ['Knockback from a Battle on this Stage is increased by 1.', '[KB] from a Battle on this Stage is increased by 1.'],
+    ['Trish deals her DMG and doubles her Knockback.', 'Trish deals her [DMG] and doubles her [KB].']]) {
+    assert.equal(toTokens(words), tokens);
+    assert.equal(toWords(tokens), words);
+  }
+  // The verb names its target next, and stays the word.
+  for (const verb of ["Knockback an Opponent's Hero in [RNG] 3 spaces.", 'Knockback each Hero on it 5 spaces.', 'Knockback that Hero 1 space.',
+    'you may Knockback them 2 spaces.', "Knockback Opponent's Heroes in [RNG] 1 space."]) {
+    assert.equal(toTokens(toWords(verb)), verb, verb);
+  }
+  // A token typed where the word would read as the verb is kept, so it survives Save and opening the card again.
+  assert.equal(toWords('Double their [KB] that turn.'), 'Double their [KB] that turn.');
+  assert.equal(toTokens('Double their [KB] that turn.'), 'Double their [KB] that turn.');
 });

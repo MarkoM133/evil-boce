@@ -1,4 +1,5 @@
 import { splitTerms, termNames } from './terms.js';
+import { KB_VERB_NEXT } from './card-text.js';
 // Crtanje karte za editor karata: iz karte, predloška (data/card-frames/<predložak>/layout.json) i arta
 // nacrta platno 1500×2100. Isti modul koriste preview u editoru, Objava (PNG) i provjere.
 // Predložak je podatak: slojevi okvira (Card Engine exporti, bijeli, tintaju se bojom karte), prozor arta
@@ -51,7 +52,11 @@ export function setRuleTerms(terms) {
 }
 const TERM_INK = '#ffd36a';
 
-const ICON_RE = /\[(PWR|DMG|HP|RNG|KB)\]|\{([^}]+)\}|(?:(?<=\d)\s?|(?<=\b(?:more|less|most|least)\s))(HP|DMG|Power|Range|Knockback|Energy)\b|\b(HP|DMG|Energy|Range|Power)\b/g;
+// A stat word is an icon wherever it stands. "Knockback" too, except as the verb, when its target follows
+// (KB_VERB_NEXT in card-text.js: "Knockback an Opponent's Hero").
+const ICON_RE = new RegExp('\\[(PWR|DMG|HP|RNG|KB)\\]|\\{([^}]+)\\}'
+  + '|(?:(?<=\\d)\\s?|(?<=\\b(?:more|less|most|least)\\s))(HP|DMG|Power|Range|Knockback|Energy)\\b'
+  + `|\\b(HP|DMG|Energy|Range|Power|Knockback(?!\\s+(?:${KB_VERB_NEXT})\\b))\\b`, 'g');
 const WORD_ICON = { HP: 'hp', DMG: 'dmg', Power: 'pwr', Range: 'rng', Knockback: 'kb', Energy: 'energy' };
 
 // ---------- predložak ----------

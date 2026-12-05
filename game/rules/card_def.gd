@@ -143,8 +143,8 @@ func build_effects(fx_field: String) -> void:
 		unparsed.append("fx: " + b)
 
 
-## Card Studio keeps a stat that has no number before it as a token in the card text ("their DMG, Power and [KB]"),
-## so that the card draws its icon and not the verb. The game shows and reads the word.
+## Card text holds stats as words. Card Studio keeps one token: a [KB] typed where the word "Knockback" would read
+## as the verb ("their [KB] that turn"), so that the card still draws the icon. The game shows and reads the word.
 static func plain_text(text: String) -> String:
 	return text.replace("[KB]", "Knockback")
 
