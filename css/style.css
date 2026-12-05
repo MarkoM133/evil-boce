@@ -945,6 +945,18 @@ button.version-link:focus-visible { outline: 2px solid var(--straw); outline-off
 /* mreža i bazen: dva stupca, otprilike iste visine kao portrait karta */
 .grid .tile.wide, .pool .pool-card.wide { grid-column: span 2; }
 .tile.wide .art { aspect-ratio: 7 / 5; }
+/* Evolutions behind their hero as a little deck, as in the card editor (Marko 2026-12-05; mockup 1B of 2026-11-15). */
+.grid .tile-group.wide { grid-column: span 2; }
+.tile-group { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.tile-stack { position: relative; display: block; margin: 14px 18px 0 0; }
+.tile-stack .art { position: relative; }
+.tile-stack .ce-stack-back { border-radius: 7px; }
+.tile.evo-open { align-content: start; padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--cc, var(--muted)) 60%, transparent); }
+.tile .sub .ce-st { align-self: center; }
+#grid-count .grid-evos { margin-left: 14px; }
+.grid .grid-special { grid-column: 1 / -1; margin-top: 10px; }
+.special-chip { display: inline-flex; gap: 6px; align-items: center; }
+.special-chip img { display: block; }
 .pool-card.wide .pool-art img { aspect-ratio: 7 / 5; }
 /* detalj: slika preko cijele širine, polja ispod */
 .detail-body.wide { grid-template-columns: 1fr; }

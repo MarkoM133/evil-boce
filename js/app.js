@@ -11,6 +11,8 @@ import * as fs from './fsdir.js';
 import { createEditor, EDIT_TYPES, PAGES as EDITOR_PAGE_IDS } from './editor.js';
 import { isCombo } from './combo.js';
 import { renderRules } from './rules.js';
+import { heroGroups, groupedOrder } from './browse-groups.js';
+import { SPECIAL_CORES, coresMadeBy, makersOf, coreText, corePicture } from './special-cores.js';
 
 const DB_PATH = 'data/cards.json';
 
@@ -1331,12 +1333,18 @@ function specialFilter(name) {
   return () => true;
 }
 
+// The cards in the order the grid shows them: each hero followed by its evolutions.
 function filtered() {
+  return groupedOrder(filteredGroups());
+}
+
+// Evolutions ride behind their hero, from any set (Marko 2026-12-05, as in the card editor).
+function filteredGroups() {
   const { q, types, colors, sets, specials, sort, since } = state.filter;
   const matches = searchMatcher(q);
   const changed = since ? changesSince(state.changelog, since - 1) : null;
   const extras = specials.map(specialFilter);
-  return state.db.cards.filter(c =>
+  return heroGroups(state.db.cards.filter(c =>
     !c.deleted &&
     (!types.length || types.includes(c.type)) &&
     (!colors.length || colors.includes(c.color)) &&
@@ -1346,7 +1354,7 @@ function filtered() {
     matches(c))
     // Heroji prvi, odmah iza njih comboi, coreovi na kraj (Marko 2026-11-06 i 2026-11-07): pregled
     // počinje herojima, ne s devet pločica coreova; combo karte stoje ispod heroja.
-    .sort((a, b) => browseRank(a) - browseRank(b) || SORTS[sort][1](a, b) || byCode(a, b));
+    .sort((a, b) => browseRank(a) - browseRank(b) || SORTS[sort][1](a, b) || byCode(a, b)));
 }
 
 const browseRank = c => (c.type === 'Hero' ? 0 : c.type === 'Combo' ? 1 : c.type === 'Core' ? 3 : 2);
@@ -1476,26 +1484,84 @@ function renderQuickFilters() {
   return row;
 }
 
+// Which heroes show their evolutions spread out; the same list as the card editor's sets, so a hero opened there is
+// open here too.
+const EVO_OPEN_KEY = 'evil-boce-evo-open';
+const evoOpen = (() => { try { return new Set(JSON.parse(localStorage.getItem(EVO_OPEN_KEY) ?? '[]')); } catch { return new Set(); } })();
+const saveEvoOpen = () => { try { localStorage.setItem(EVO_OPEN_KEY, JSON.stringify([...evoOpen])); } catch {} };
+
 function renderGrid() {
   const grid = $('#grid');
   if (!grid) return;
-  const cards = filtered();
+  const groups = filteredGroups();
+  const cards = groupedOrder(groups);
   if (!state.db.cards.length) {
     grid.replaceChildren(h('p', { class: 'muted' }, 'The database is empty. Run Import, then Publish.'));
     return;
   }
-  grid.replaceChildren(...(cards.length ? cards.map(tile) : [h('p', { class: 'muted' }, 'No cards match the filter.')]));
+  const items = groups.flatMap(({ card, evos }) => {
+    if (!evos.length) return [tile(card)];
+    const open = evoOpen.has(card.id);
+    const flip = () => { if (open) evoOpen.delete(card.id); else evoOpen.add(card.id); saveEvoOpen(); renderGrid(); };
+    return [h('div', { class: `tile-group${card.landscape ? ' wide' : ''}` }, tile(card, open ? 0 : evos.length),
+      h('button', { type: 'button', class: `ce-evo-btn${open ? ' open' : ''}`, 'aria-expanded': String(open), onclick: flip },
+        h('span', { class: 'ce-evo-chev', 'aria-hidden': 'true' }, '▸'), `${evos.length} ${plural(evos.length, 'evolution', 'evolutions')}`)),
+    ...(open ? evos.map(e => tile(e, 0, 'evo-open')) : [])];
+  });
+  // Special cores after the Cores (Marko 2026-12-04, as in the card editor): not cards, but put on the table by them.
+  const band = cards.some(c => c.type === 'Core') ? specialCoresBand() : null;
+  grid.replaceChildren(...(cards.length ? items : [h('p', { class: 'muted' }, 'No cards match the filter.')]), ...(band ? [band] : []));
   const all = state.db.cards.filter(c => !c.deleted).length;
-  $('#grid-count')?.replaceChildren(cards.length === all ? `${all} ${plural(all, 'card', 'cards')}` : `${cards.length} of ${all} cards`);
+  const stacked = groups.filter(g => g.evos.length);
+  const allOpen = stacked.length && stacked.every(g => evoOpen.has(g.card.id));
+  $('#grid-count')?.replaceChildren(cards.length === all ? `${all} ${plural(all, 'card', 'cards')}` : `${cards.length} of ${all} cards`,
+    stacked.length ? h('button', { type: 'button', class: 'link small accent grid-evos', onclick: () => {
+      for (const g of stacked) { if (allOpen) evoOpen.delete(g.card.id); else evoOpen.add(g.card.id); }
+      saveEvoOpen();
+      renderGrid();
+    } }, allOpen ? 'Hide all evolutions' : 'Show all evolutions') : '');
 }
 
-function tile(c) {
-  return h('button', { class: `tile${c.landscape ? ' wide' : ''}${c.deleted ? ' deleted' : ''}${state.selected === c.id ? ' selected' : ''}`, onclick: () => openCard(c.id) },
-    h('div', { class: 'art' }, cardImg(c)),
+// stack: how many evolutions lie folded behind the card (a little deck, mockup 1B of the card editor).
+function tile(c, stack = 0, extra = '') {
+  const art = h('div', { class: 'art' }, cardImg(c));
+  const pic = stack ? h('div', { class: 'tile-stack' }, h('span', { class: 'ce-stack-back b2' }), h('span', { class: 'ce-stack-back b1' }), art,
+    h('span', { class: 'ce-stack-count' }, `+${stack}`)) : art;
+  return h('button', { class: `tile${c.landscape ? ' wide' : ''}${c.deleted ? ' deleted' : ''}${state.selected === c.id ? ' selected' : ''}${extra ? ` ${extra}` : ''}`,
+    style: `--cc: var(--c-${!c.color || c.color === 'None' ? 'colorless' : c.color})`, onclick: () => openCard(c.id) },
+    pic,
     h('div', { class: 'meta' },
       h('span', { class: `dot c-${c.color ?? 'none'}` }),
       h('span', { class: 'name' }, c.name),
-      h('span', { class: 'sub' }, h('span', {}, c.id), h('span', {}, c.type), c.cost !== undefined ? h('span', { class: 'cost', title: 'Cost' }, c.cost) : null)));
+      h('span', { class: 'sub' }, h('span', {}, c.id), h('span', {}, c.type),
+        c.token ? h('span', { class: 'ce-st token', title: 'A token: made by another card, never in a deck' }, 'TOKEN') : null,
+        c.cost !== undefined ? h('span', { class: 'cost', title: 'Cost' }, c.cost) : null)));
+}
+
+// Words › Terms, read once for the special cores' text.
+let termsRead = null;
+function specialCoresBand() {
+  if (!termsRead) {
+    termsRead = state.store.readTerms?.().catch(() => null) ?? Promise.resolve(null);
+    termsRead.then(t => { state.terms = t; if (t) renderGrid(); });
+  }
+  const KEY = 'evil-boce-special-cores-open';
+  let open = true;
+  try { open = JSON.parse(localStorage.getItem(KEY) ?? 'true') !== false; } catch {}
+  const cards = state.db.cards.filter(c => !c.deleted);
+  return h('details', { class: 'ce-special grid-special', open, ontoggle: e => { try { localStorage.setItem(KEY, JSON.stringify(e.target.open)); } catch {} } },
+    h('summary', {}, h('h3', { class: 'ce-grid-head' }, `Special cores (${SPECIAL_CORES.length}) · put on the table by cards`)),
+    h('div', { class: 'ce-special-list' }, SPECIAL_CORES.map(sc => {
+      const makers = makersOf(sc, cards);
+      const text = coreText(sc, state.terms?.terms);
+      return h('div', { class: 'ce-special-core', id: `special-${sc.key}` },
+        h('img', { src: corePicture(sc.key), alt: sc.name, width: 150, height: 150 }),
+        h('div', { class: 'ce-special-body' },
+          h('p', { class: 'ce-special-name' }, h('strong', {}, sc.name), h('span', { class: 'ce-st review', title: 'Put on the table by a card; never in a deck' }, 'SPECIAL')),
+          text ? h('p', { class: 'small' }, text) : null,
+          h('p', { class: 'muted small' }, 'Made by ',
+            makers.length ? makers.flatMap((c, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: () => openCard(c.id) }, `${c.name} (${c.id})`)]).filter(Boolean) : 'no card yet')));
+    })));
 }
 
 // Iz mreže u kartu je jedan korak; prelazak s karte na kartu ne dodaje nove, pa Natrag vodi ravno u mrežu.
@@ -1537,6 +1603,23 @@ function renderDetail() {
   const rows = ['type', 'color', 'cost', 'evo', 'hero', 'stats', 'wt', 'bonus', 'values', 'traits', 'aliases', 'text', 'terrain', 'figure', 'heroSfx', 'rev', 'imageHash']
     .filter(k => c[k] !== undefined)
     .map(k => h('tr', {}, h('th', {}, k), h('td', {}, fmt(c[k]))));
+  // Links between the cards that belong together (Marko 2026-12-05): a hero's evolutions from every set, an
+  // evolution's hero, a token's maker and a maker's tokens, and the special cores a card puts on the table.
+  const live = state.db.cards.filter(x => !x.deleted);
+  const cardLinks = list => list.flatMap((x, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: () => openCard(x.id) }, `${x.name} (${x.id})`)]).filter(Boolean);
+  const linkRow = (label, list) => { if (list.length) rows.push(h('tr', {}, h('th', {}, label), h('td', {}, cardLinks(list)))); };
+  if (c.type === 'Hero') linkRow('evolutions', live.filter(x => x.type === 'Evolution' && x.hero === c.name).sort((a, b) => (a.evo ?? 0) - (b.evo ?? 0) || byCode(a, b)));
+  if (c.type === 'Evolution') {
+    const hero = live.find(x => x.type === 'Hero' && x.name === c.hero);
+    const at = rows.findIndex(r => r.firstChild?.textContent === 'hero');
+    if (hero && at >= 0) rows[at] = h('tr', {}, h('th', {}, 'hero'), h('td', {}, cardLinks([hero])));
+  }
+  const makerId = String(c.id).split('-').slice(0, 2).join('-');
+  if (c.token) linkRow('token of', live.filter(x => x.id === makerId));
+  linkRow('tokens', live.filter(x => x.token && x.id.startsWith(`${c.id}-`) && x.id.split('-').length === 3).sort(byCode));
+  const made = coresMadeBy(c);
+  if (made.length) rows.push(h('tr', {}, h('th', {}, 'puts on table'), h('td', {}, made.flatMap((sc, i) => [i ? ', ' : null,
+    h('span', { class: 'special-chip' }, h('img', { src: corePicture(sc.key), alt: '', width: 22, height: 22 }), `${sc.name} (special core)`)]).filter(Boolean))));
   // Pravilo prvog taga: tko smije kartu (deck karte).
   if (DECK_TYPES.includes(c.type)) rows.push(h('tr', {}, h('th', {}, 'who may'), h('td', {}, cardTagLabel(c))));
   // Povijest ove karte; verzija otvara cijelu povijest na toj verziji.

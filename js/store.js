@@ -3,6 +3,7 @@
 import { emptyDb, emptyChangelog, normalizeDb, thumbName, CHANGELOG_PATH } from './importer.js';
 import * as fs from './fsdir.js';
 import { RULES_PATH } from './rules.js';
+import { TERMS_PATH } from './terms.js';
 
 export class ConflictError extends Error {
   constructor(current) {
@@ -79,6 +80,11 @@ export function serverStore(info) {
       const r = await fetch(TRAITS_PATH, { cache: 'no-store' }).catch(() => null);
       return r?.ok ? r.json() : emptyTraits();
     },
+    // Words › Terms (the rule terms); null while there is none.
+    async readTerms() {
+      const r = await fetch(TERMS_PATH, { cache: 'no-store' }).catch(() => null);
+      return r?.ok ? r.json().catch(() => null) : null;
+    },
     // Datoteka iz data/ (npr. sprites/OP1-001.1a2b3c4d.png).
     async dataUrl(path) {
       return `data/${path}`;
@@ -142,6 +148,9 @@ export function folderStore(root) {
     },
     async readTraits() {
       return (await readJson(TRAITS_PATH)) ?? emptyTraits();
+    },
+    async readTerms() {
+      return (await readJson(TERMS_PATH).catch(() => null)) ?? null;
     },
     async dataUrl(path) {
       const full = `data/${path}`;
