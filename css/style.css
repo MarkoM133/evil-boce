@@ -736,7 +736,11 @@ html:has(body.viewer-open), body.viewer-open { overscroll-behavior: none; }
 }
 
 /* Ulazi u prikaz: veća slika u detalju, gumb ⤢ na kartama u bazenu, heroji, retci decka, slike u Uvozu. */
-.detail .big { display: block; width: 100%; padding: 0; background: none; clip-path: none; position: relative; cursor: zoom-in; }
+.detail .big { display: block; width: 100%; padding: 0; background: none; clip-path: none; position: relative; cursor: zoom-in; aspect-ratio: 5 / 7; }
+/* The box keeps the card's shape while its picture is still on its way: going from one card to another in the detail
+   no longer folds the page up for a moment and drops it back (Marko 2026-12-05). */
+.detail .big img { display: block; height: 100%; }
+.detail .big img:not([src]) { visibility: hidden; }
 .detail .big:hover { background: none; }
 .detail .big .zoom { position: absolute; right: 8px; bottom: 8px; }
 .zoom {
@@ -961,7 +965,7 @@ button.version-link:focus-visible { outline: 2px solid var(--straw); outline-off
 /* detalj: slika preko cijele širine, polja ispod */
 .detail-body.wide { grid-template-columns: 1fr; }
 .detail-body.wide .big { max-width: 560px; }
-.detail .detail-body.wide .big img { aspect-ratio: 7 / 5; }
+.detail .detail-body.wide .big img, .detail .detail-body.wide .big { aspect-ratio: 7 / 5; }
 /* odabrani heroj u decku */
 .hero-panel img, .hero-slot.wide .hero-panel img { object-fit: cover; }
 .hero-slot.wide .hero-panel img { aspect-ratio: 7 / 5; }

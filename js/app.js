@@ -88,11 +88,21 @@ async function guard(fn) {
 }
 
 // Sličica ako postoji, inače puna slika. full: true za detalj karte.
+// A picture this page has already shown for a card is put in at once, so going from card to card in the detail does
+// not leave an empty box for a moment while the store is asked again (Marko 2026-12-05).
+const shownPicture = new Map();
+const pictureKey = card => `${card.id}@${card.imageHash ?? ''}`;
+// Fetch a card's small picture ahead, for a card one click away.
+const warmPicture = card => { if (!shownPicture.has(pictureKey(card))) imageFor(card, true).then(u => { if (u && !shownPicture.has(pictureKey(card))) shownPicture.set(pictureKey(card), u); }).catch(() => {}); };
 function cardImg(card, { full = false, ...props } = {}) {
-  const img = h('img', { alt: props.alt ?? '', loading: 'lazy', ...props });
+  // The detail's picture is not lazy: a lazy one waits for a layout pass or two before it starts, an empty box meanwhile.
+  const img = h('img', { alt: props.alt ?? '', loading: full ? 'eager' : 'lazy', decoding: full ? 'sync' : 'async', ...props });
   if (!card) return img;
-  if (full) showBest(card, null, u => { img.src = u; });
-  else imageFor(card, true).then(u => { if (u) img.src = u; });
+  const key = pictureKey(card);
+  const put = u => { img.src = u; shownPicture.set(key, u); };
+  if (shownPicture.has(key)) img.src = shownPicture.get(key);
+  if (full) showBest(card, null, u => { if (img.src !== u) put(u); });
+  else imageFor(card, true).then(u => { if (u && img.src !== u) put(u); });
   return img;
 }
 
@@ -306,6 +316,7 @@ function zoomButton(card, list, label = 'Enlarge') {
 
 async function useStore(store) {
   state.store?.dropImageUrls?.();
+  shownPicture.clear();
   state.store = store;
   state.analysis = null;
   state.selected = null;
@@ -331,6 +342,7 @@ async function reloadDb() {
   setTraits(state.db, state.traits.traits);
   state.changelog = await state.store.readChangelog();
   state.store.dropImageUrls?.();
+  shownPicture.clear();
 }
 
 // Fileovi koji čekaju u sanduču export/ (bez arhive).
@@ -447,6 +459,7 @@ async function publish() {
   state.inbox = await countInbox();
   state.analysis = null;
   state.store.dropImageUrls();
+  shownPicture.clear();
   const parts = [];
   if (changed) parts.push(bumped ? `version ${db.version}, ${changed} ${plural(changed, 'card', 'cards')}` : `look of ${changed} ${plural(changed, 'card', 'cards')} (version stays v${db.version})`);
   if (thumbs) parts.push(`${thumbs} ${plural(thumbs, 'resized image', 'resized images')}`);
@@ -961,6 +974,7 @@ const cardEditor = createEditor({
     for (const f of old) await fs.removeFile(root(), `data/images/${f}`);
     const thumbs = await updateThumbs(db);
     state.store.dropImageUrls();
+    shownPicture.clear();
     return { old: old.length, thumbs };
   },
   // Slike koje je zadržala prethodna Objava (za Undo) kad Undo više nije moguć.
@@ -1607,11 +1621,12 @@ function renderDetail() {
   // evolution's hero, a token's maker and a maker's tokens, and the special cores a card puts on the table.
   const live = state.db.cards.filter(x => !x.deleted);
   const cardLinks = list => list.flatMap((x, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: () => openCard(x.id) }, `${x.name} (${x.id})`)]).filter(Boolean);
-  const linkRow = (label, list) => { if (list.length) rows.push(h('tr', {}, h('th', {}, label), h('td', {}, cardLinks(list)))); };
+  const linkRow = (label, list) => { list.forEach(warmPicture); if (list.length) rows.push(h('tr', {}, h('th', {}, label), h('td', {}, cardLinks(list)))); };
   if (c.type === 'Hero') linkRow('evolutions', live.filter(x => x.type === 'Evolution' && x.hero === c.name).sort((a, b) => (a.evo ?? 0) - (b.evo ?? 0) || byCode(a, b)));
   if (c.type === 'Evolution') {
     const hero = live.find(x => x.type === 'Hero' && x.name === c.hero);
     const at = rows.findIndex(r => r.firstChild?.textContent === 'hero');
+    if (hero) warmPicture(hero);
     if (hero && at >= 0) rows[at] = h('tr', {}, h('th', {}, 'hero'), h('td', {}, cardLinks([hero])));
   }
   const makerId = String(c.id).split('-').slice(0, 2).join('-');
