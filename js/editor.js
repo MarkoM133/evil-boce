@@ -530,6 +530,20 @@ export function createEditor(env) {
       list.map((s, i) => [i ? ', ' : null, h('button', { class: 'link', type: 'button', onclick: open }, `${s.name} (special core)`)]).flat().filter(Boolean));
   }
 
+  // An evolution's way back to its base hero and to the hero's other evolutions (Marko 2026-12-05), as the hero's
+  // Evolutions line leads to them; one from another set says which.
+  function evoHeroRow(w) {
+    if (!w.hero) return null;
+    const hero = allCards().find(c => c.type === 'Hero' && !c.deleted && c.name === w.hero);
+    const others = allCards().filter(c => c.type === 'Evolution' && !c.deleted && c.hero === w.hero && c.id !== w.id)
+      .sort((a, b) => (a.evo ?? 0) - (b.evo ?? 0) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+    const link = (c, label) => h('button', { class: 'link', type: 'button', onclick: () => go(c.id) }, label);
+    const inSet = c => (setOf(c.id) !== setOf(w.id) ? ` (${setOf(c.id)})` : '');
+    return h('small', { class: 'muted ce-evos' }, 'Base hero: ',
+      hero ? link(hero, `${hero.name} (${hero.id})`) : `${w.hero} (no such hero yet)`,
+      ...(others.length ? [' · Other evolutions: ', ...others.flatMap((e, i) => [i ? ', ' : null, link(e, `${(e.name ?? '').split(/,\s*/).pop() || 'New evolution'}${inSet(e)}`)]).filter(Boolean)] : []));
+  }
+
   // Evolucije heroja i nova evolucija (bila je ploča Hero cards lijevo; Marko 2026-11-06).
   function heroEvos(w) {
     // Drafts too, and from any set (Marko 2026-12-05: DQ2 brought an evolution of a DQ1 hero, and the hero did not
@@ -1379,7 +1393,9 @@ export function createEditor(env) {
     // Isto platno između crtanja: novo prazno platno bi na trenutak bljesnulo.
     const [cw, chh] = wide ? [2100, 1500] : [1500, 2100];
     if (!ed.canvas || ed.canvas.width !== cw || ed.canvas.height !== chh) ed.canvas = h('canvas', { width: cw, height: chh });
-    ed.stage = h('div', { class: `ce-stage${wide ? ' wide' : ''}${ed.artMode ? ' art-mode' : ''}${w.type === 'Core' ? ' core' : ''}` });
+    // view-…: while the card is still being drawn the empty stage keeps its shape (css), so what is under it does not
+    // jump up and back when the picture comes (Marko 2026-12-05).
+    ed.stage = h('div', { class: `ce-stage view-${ed.view}${wide ? ' wide' : ''}${ed.artMode ? ' art-mode' : ''}${w.type === 'Core' ? ' core' : ''}` });
     ed.warn = [];
     queueDraw();
     const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: e => env.guard(() => uploadArt(e.target.files[0])) });
@@ -2295,6 +2311,7 @@ export function createEditor(env) {
             onchange: e => { snap(true); if (e.target.value) w.tempTurns = Number(e.target.value); else delete w.tempTurns; changed(); env.render(); } },
             [['', 'No, it stays'], ['1', '1 turn (this one)'], ['2', '2 turns (to the next one\'s end)'], ['3', '3 turns'], ['4', '4 turns']]
               .map(([v, l]) => h('option', { value: v, selected: String(w.tempTurns ?? '') === v }, l))))) : null,
+        evo ? evoHeroRow(w) : null,
         h('div', { class: 'ce-row' },
           evo ? field('COST', num(w.cost ?? 0, e => set('cost', e.target.value === '' ? null : Number(e.target.value)), { min: 0, max: 10 }))
             : field('COLOR', h('select', { onchange: e => { set('color', e.target.value); env.render(); } }, COLORS.map(c => h('option', { value: c, selected: c === w.color }, c)))),
