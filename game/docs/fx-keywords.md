@@ -355,6 +355,71 @@ draws for the player whose hero turned the stage face up.
 
 Written by the runtime, never by hand: `ZIPPER_HEX`, `BODY`, `KB_DIR`, `KO_REACT`, `JOIN_HEX`.
 
+## Words that came with DQ2 (2026-12-09)
+
+`START` is a WHEN like the other phases: on a card in play the line fires as the Start phase begins
+(`START: SCRY`).
+
+**Conditions**
+
+| condition | holds when |
+|---|---|
+| `HAS_EVO` | SELF has an Evolution on (a temporary one counts) |
+| `OPP_TAG {Tag}` | an opponent's hero in SELF's battle carries the tag (or is called that) |
+| `TWO_ON_ONE` | SELF's battle has another friendly hero in it and exactly one opponent's hero |
+| `NO_BATTLE` | SELF was in no battle this turn (a battle the opponent started counts as one). `END IF NO_BATTLE: REMOVE_EVO SELF` |
+| `PUT_ENERGY` | asked only as the player's Energy goes into the stage SELF stands on: `END IF PUT_ENERGY: HEAL SELF 1` runs then, once per stage, and never from the End phase by itself |
+| `KO_LAST_TURN` | the player's side KO'd an opponent's hero last turn (the hero that dealt the KO says whose it was; a KO nobody dealt is nobody's) |
+| `IN_PLAY {Name} [{Name}…]` | every card named is in play on the player's side: an Assist, or an Equipment or Evolution on one of its heroes |
+| `ALLIES {Tag} <n>` | at least n of the player's heroes with the tag are in the battle being fought |
+| `GRAVE_CARD {Name}` | a card called that is in the player's graveyard. With REQUIRE on any card type: `PLAY: REQUIRE GRAVE_CARD {Name}` |
+| `WIN_HALF` | waits for the battle like `WIN`: won, against an opponent's hero that had half its HP or less as the winner was named (before that battle's hits) |
+
+`REQUIRE` is now asked for a card of any type, not only an Action. A battle-end condition (`WIN`, `LOSE`,
+`WIN_HALF` …) on an Assist's `BATTLE` line waits for the battle its player's hero is in, as a hero's own line does.
+
+**Narrowing a group** (after the action, like `WITH {Tag}`): `WEARS {Tag}` (only heroes with an Equipment that has
+the tag), `HURT` (only heroes that took DMG in the battle being fought). `WITH` and `WEARS` also narrow a
+`PASSIVE: BUFF`. `PICK BY_OPP`: the opponent of the card's player picks the one hero.
+
+**Counters:** `PER HP <n>` (one for each n HP SELF has; without a number each HP), `PER OPP_HP <n>` (for each n HP
+of the opponent's hero in the battle with the most HP).
+
+**A stat:** `WGT`, only as `PASSIVE: BUFF EQUIPPED WGT <n>` on an Equipment, with no condition: the hero that wears
+it weighs that much more (its ball, its mass and, from weight 4, its seven hexes follow).
+
+| verb | effect |
+|---|---|
+| `PERMANENT [RING_OUT]` | passive, on an Equipment or Evolution: no card removes it from its hero (a KO still takes everything). `RING_OUT`: the Equipment also stays on through a ring-out |
+| `REMOVE_EQUIP <t> {Tag} [ALL]` | one Equipment with the tag comes off that hero (the card's player picks which when there are several; `-` for any tag); `ALL`: every one. A card that cannot be removed is never offered. `UNEQUIP <hero id> {Tag}` is the step the runtime writes for the pick |
+| `REVIVE <n>` | a KO'd hero of the player comes back in its start zone as the base hero with n HP; with several out, the player picks. Not played with nobody out |
+| `DIG <n> {Tag}` | the player looks at the top n cards of the deck (only that player sees them) and may take one with the tag into the hand, shown to everyone; the rest go to the bottom in a random order |
+| `SCRY` | the player looks at the top card of the deck and may put it on the bottom |
+| `SET_HP_LATER <t> <n>` | as the End phase starts those heroes are at n HP |
+| `SET_COST <ME\|OPP> <n> [filters] NEXT [LATER] [IF_KO]` | the next card it fits costs n when that is less than its price; `LATER`: the next turn's first such card instead; `IF_KO`: only if the player KO'd an opponent's hero this turn |
+| `TALLY <n>` | counts on the card whose line it is (the count stays with the card while it is in play); the actions after it run on the n-th time only, and the count starts again |
+| `LOCK_STAGE <turns>` | the stage SELF stands on is locked for that many turns, this one counted: heroes on it (also ones that come later) can't Roll and can't be in a battle, and no Energy goes into it. Needs a stage under SELF |
+| `COPY_ABILITY <t> [TURN]` | this turn SELF has that hero's ability (the card it plays as now) in place of its own; its numbers, tags and size stay its own |
+| `TRADE_IN {Name} <n>` | on the card itself: a card called that may go from the hand or from the hero into the graveyard, then this card costs ±n. The play asks (`trade`: `hand`, `hero` or `none`); from the hero it makes room for an Equipment |
+| `MELT {Tag} [{Tag}]` | any number of the player's equipped cards with the first tag go to the graveyard, one question each; a card with the second tag counts twice. `PER COUNT` after it is how much; with none put away the rest of the line does not happen |
+| `TUCK <n>` | the Assist whose line it is goes into its player's deck as the n-th card from the top |
+| `BATTLE_PRIZE <n> [filters]` | each player on the winning side of the next battle with a winner plays their next card that fits for ±n |
+| `WALK <t> <n>` | a `ROLL` line of a card in play: as the Roll phase starts, that hero, if it Rolls this turn, may move up to n spaces instead of being thrown (its own hex: thrown as usual). Walking is its Roll: it does not Stay, and a hero that can't Roll is not asked |
+| `DISCARD_FOR_LAST` | the player discards half the printed cost, rounded up, of the last Battle Phase card an opponent played in this battle; not offered with too few cards in the hand. Followed by `NEGATE_LAST` |
+
+**COST filters** (after the amount, with the others): `FOR {Name}` (cards played for a hero called that or
+carrying the tag), `IN <PHASE>` (only while the game is in that phase), `NOT {Tag}` (cards without the tag),
+`FIRST` (the first card each turn that the line fits). `ONCE` on a `PASSIVE` cost line: one card a turn gets it,
+and the card that got it uses it up: `PASSIVE ONCE: COST ME -1 FOR {Name} IN BATTLE`.
+
+**Words that changed:** `MOVE SELF <n> PER <counter> … MAY` (so many spaces for each counted thing; `MAY`: the
+hero may stay, its own hex is an answer, and with nowhere to go nothing is asked). `TERRAIN <name> ENEMY [<turns>]`
+(the stage an opponent's hero of this battle stands on, the player picks when there are several, with none the
+card is still played; a number: for that many turns, this one counted, then the stage has its own ground again).
+`STATUS <t> NO_CARDS <n>` (no card is played for that hero; CLEANSE takes it off) and `STATUS <t> WARDED TURN`
+(outside the Battle phase the hero takes no DMG and is not knocked back). A `RANGE` line with `FRIENDLY` or
+`SELF_OR_FRIENDLY` in the Battle phase reaches any friendly hero in range, in the battle or not.
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

@@ -730,14 +730,14 @@ func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVe
 # =====================================================================================
 
 ## The moves that play `cid`: one, or one per answer when the engine asks who takes an Equipment handed on
-## (EQUIP_OTHER) or which Assist goes for a new one.
+## (EQUIP_OTHER), which Assist goes for a new one, or what is traded in for a cheaper card (TRADE_IN).
 func _play_moves(engine: RulesEngine, s: GameState, slot: int, cid: String) -> Array[Move]:
 	var out: Array[Move] = []
 	var copy: GameState = GameState.from_dict(s.to_dict())
 	var err: String = engine.apply(copy, Move.make(Move.PLAY_CARD, slot, {"card": cid}))
-	for head: String in ["say who takes it: ", "choose an assist to replace: "]:
+	for head: String in ["say who takes it: ", "choose an assist to replace: ", "say what to trade: "]:
 		if err.begins_with(head):
-			var key: String = "wearer" if head.begins_with("say") else "replace"
+			var key: String = "trade" if head.contains("trade") else ("wearer" if head.begins_with("say") else "replace")
 			for id: String in err.trim_prefix(head).split(", ", false):
 				out.append(Move.make(Move.PLAY_CARD, slot, {"card": cid, key: id}))
 			return out

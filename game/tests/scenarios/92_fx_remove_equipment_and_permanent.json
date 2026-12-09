@@ -1,0 +1,30 @@
+{
+  "name": "fx remove equipment (2026-12-09): after a win every Equipment with the tag comes off the loser, except one that cannot be removed",
+  "steps": [
+    {"setup": {"seed": 1}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p1:TB-001.zone": "map", "heroes.p1:TB-001.hex": [6, 8],
+      "heroes.p1:TB-001.equipment": ["TA-024", "TG-003", "TA-020"],
+      "players.p0.hand": ["TG-002"],
+      "players.p1.hand": [],
+      "players.p0.energy": 5,
+      "initiative": 0
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {"phase": "battle", "to_act": 0}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-002", "hero": "p0:TA-001"}},
+    {"pass_round": true},
+    {"expect": {"pending.0.type": "damage"}},
+    {"move": {"type": "damage_to", "player": 1, "target": "p1:TB-001", "cards": []}},
+    {"expect": {
+      "heroes.p1:TB-001.equipment": ["TG-003", "TA-020"],
+      "players.p1.graveyard": {"$has": "TA-024"}
+    }}
+  ]
+}

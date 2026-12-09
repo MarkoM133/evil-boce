@@ -106,7 +106,7 @@ above holds (`energy_claims()` is true for it too) except how energy goes in
 - The move timer's safe move puts it all into the stage with the most energy already in it.
 - **Tie-break** (Marko 2026-11-04): when every winning side reaches its stages in the same End phase, the side that put more energy into stages over the whole match wins (`PlayerState.energy_invested`: everything banked into stages, over the goal and later lost included; result `stages_energy`, event `tie_broken {by, totals, winner_team}`); equal totals, or a win by KO at the same time, stay a draw. With Stay claims a simultaneous win stays a draw.
 
-## Playing cards (`play_card {"card", "hero"?, "replace"?}`)
+## Playing cards (`play_card {"card", "hero"?, "replace"?, "wearer"?, "trade"?}`)
 
 - Costs energy (`PlayerState.energy`, refilled to min(turn, 8) every Draw).
 - Played in the colour of the **context heroes**: outside a battle the activated hero; in a
@@ -412,6 +412,45 @@ The same evening the cards got their words (`docs/fx-keywords.md`, "Words that c
 - **Small ones:** `stays`, `in_a_battle`, `_late_draws`, `_pair_bonus`, `stage_word` (SILENCE, KB_BONUS, KO_DRAW
   on the card of the stage a hero stands on), a card's own cost floor (`FxRuntime.min_cost`), and a turn's cost
   change marked NEXT being used up by the first card it fits.
+
+## What the second quest set added to the engine (built 2026-12-09)
+
+The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tests/test_dq2_fx.gd` and scenarios
+91–94. What they needed from the engine:
+
+- **Who KO'd whom** (`GameState.kos`: turn, hero, the team of the hero that dealt it; `RulesEngine.ko_count`), for
+  "if you KO'd an Opponent's Hero last turn". A KO nobody dealt (a trap, the damage of a ring-out) is nobody's.
+- **Counts on cards in play** (`GameState.counters`, by `"slot|card id"`), for TALLY.
+- **Things that outlive the turn** (`GameState.lasting`): a price set for next turn (moved into `turn_mods` as that
+  turn begins, `_start_lasting`), and a battle prize, which `_resolve_battle` hands to the winning side as a
+  one-card discount that waits until it is used.
+- **What a card's price used up**: `FxRuntime.cost_uses` lists every change that counts for a play (passives, the
+  turn's changes, lasting ones); `_play` spends the one-card ones (`spend_cost_uses`). `card_cost` takes a set price
+  (SET_COST) when it is the lower one, never under 1.
+- **Cards that stay on** (`RulesEngine.permanent`): REMOVE_EVO and REMOVE_EQUIP never offer or take them; a ring-out
+  keeps an Equipment marked `RING_OUT`; a KO takes everything as before.
+- **REQUIRE on any card type**: asked in `_play` before the card's own branch (an Action's is asked with what its
+  effect needs, as before).
+- **A trade with the play** (TRADE_IN): `play_card` takes `trade` (`hand`, `hero`, `none`); without it the engine
+  answers `say what to trade: …`, the same way it asks who takes an Equipment. The HUD and the bot answer it.
+- **The ability a hero has now** (`RulesEngine.ability_card`): its own card's, or this turn one copied over it
+  (COPY_ABILITY, a turn mod). `FxRuntime.sources` reads it; stats, tags and size still come from `stat_card`.
+- **A locked stage** (`StageState.locked_until`): `no_roll` and `no_battle` ask it for every hero standing there,
+  and `energy_stages` leaves the stage out. **A terrain for some turns** (`terrain_override_until`), taken off in
+  `_end_phase`.
+- **Revive** (`RulesEngine.revive`): the hero is back in its start zone with the HP named; the match scene brings
+  its ball back the way a replay stepping back over a KO does.
+- **Weight from Equipment** (`_worn_weight`, read by `weight`): only an Equipment's own unconditional
+  `PASSIVE: BUFF EQUIPPED WGT n`; `_resize` runs as Equipment goes on and off.
+- **Walking instead of a throw** (WALK): asked as the Roll phase starts, before the aims. The hero that walked has
+  `no_roll` for the turn, so it takes no aim (`must_aim`, and an AIM for it is refused); when nobody is left to
+  throw the phase goes on to Postroll. The walk is seen before the others aim.
+- **A look at the deck** (DIG, SCRY) is a decision marked `private`: the network host blanks its options, cards and
+  prompt for every other seat.
+- **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers
+  them); `_resolve_battle` keeps the HP of every hero as the winner is named (`hp_then`).
+- **Not built**: a ball that passes through balls and walls (it needs a rule for stopping on a taken hex), and a
+  mark on the table for a locked stage, a copied ability or a walk on offer (the log says them).
 
 ## Assumptions
 

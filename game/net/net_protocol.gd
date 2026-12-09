@@ -122,6 +122,12 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and str(dec.get("kind", "")) == "card":
 			dec["options"] = _blank(JsonUtil.as_array(dec.get("options", [])).size())
 			pending[i] = dec
+		# A look at cards of the deck (DIG, SCRY) is for the player who looks: the others learn only that it waits.
+		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and JsonUtil.as_bool(dec.get("private", false)):
+			dec["options"] = _blank(JsonUtil.as_array(dec.get("options", [])).size())
+			dec["cards"] = _blank(JsonUtil.as_array(dec.get("cards", [])).size())
+			dec["prompt"] = "Looking at cards"
+			pending[i] = dec
 		# A roll offer lists cards from the hand of whoever it is for; the others see an empty
 		# offer, not even how much is on it (everyone gets one, GDD 8).
 		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and str(dec.get("type", "")) == RulesEngine.DECISION_ROLL_OFFER:

@@ -2945,9 +2945,9 @@ func _refresh_hand() -> void:
 
 
 ## Messages from the engine that still mean "you can play it" (it asks for a choice after).
-const PLAY_ASKS: Array[String] = ["choose an assist to replace", "say who takes it"]
+const PLAY_ASKS: Array[String] = ["choose an assist to replace", "say who takes it", "say what to trade"]
 ## The engine's question and the move field that answers it (play_question).
-const PLAY_QUESTIONS: Dictionary = {"say who takes it: ": "wearer", "choose an assist to replace: ": "replace"}
+const PLAY_QUESTIONS: Dictionary = {"say who takes it: ": "wearer", "choose an assist to replace: ": "replace", "say what to trade: ": "trade"}
 
 
 ## A play the engine takes only with one more answer (2026-11-23): which hero an Equipment goes on when it is handed
@@ -2960,6 +2960,10 @@ func play_question(slot: int, data: Dictionary) -> Dictionary:
 	for head: String in PLAY_QUESTIONS:
 		if err.begins_with(head):
 			var key: String = PLAY_QUESTIONS[head]
+			if key == "trade":
+				# A card that costs less for another card put into the graveyard (TRADE_IN): from where, or not at all.
+				return {"key": key, "options": Array(err.trim_prefix(head).split(", ", false)), "kind": "trade", "prompt": "Trade a card in",
+					"name": RulesEngine._trade_name(engine.catalog.get_card(str(data.get("card", "")))).trim_prefix("{").trim_suffix("}")}
 			return {"key": key, "options": Array(err.trim_prefix(head).split(", ", false)), "kind": "hero" if key == "wearer" else "card",
 				"prompt": "Who takes it" if key == "wearer" else "Which Assist goes"}
 	return {}
@@ -2993,6 +2997,9 @@ func _draw_play_ask() -> void:
 		if str(q.get("kind", "")) == "hero":
 			var h: HeroState = state.hero(id)
 			text = "%s   HP %d" % [hero_name(h).to_upper(), h.hp] if h != null else id
+		elif str(q.get("kind", "")) == "trade":
+			var traded: String = str(q.get("name", "the card")).to_upper()
+			text = {"hand": "%s FROM YOUR HAND" % traded, "hero": "%s FROM YOUR HERO" % traded}.get(id, "KEEP IT · PAY IN FULL")
 		var b: Button = _option_button(text, func() -> void:
 			_play_ask = {}
 			_dialog.visible = false
@@ -5410,11 +5417,34 @@ func _describe(e: Dictionary) -> String:
 			return "%s is saved: %d HP" % [hero_l, 0 if str(e.get("by", "")) == "undead" else 1]
 		"card_undone":
 			return "%s is undone" % _card_name(str(e.get("card", "")))
+		# The second quest set (2026-12-09).
+		"revived":
+			return "%s is back with %d HP" % [hero_l, JsonUtil.as_int(e.get("hp", 0))]
+		"hp_set":
+			return "%s is at %d HP" % [hero_l, JsonUtil.as_int(e.get("hp", 0))]
+		"ability_copied":
+			return "%s has %s's ability this turn" % [hero_l, _hero_label(str(e.get("from", "")))]
+		"stage_locked":
+			var ls: StageState = state.stage(str(e.get("stage", "")))
+			return "%s is locked: no Roll, no battle, no Energy" % _card_name(ls.card_id if ls != null else "")
+		"tally":
+			return "%s: %d of %d" % [_card_name(str(e.get("card", ""))), JsonUtil.as_int(e.get("count", 0)), JsonUtil.as_int(e.get("of", 0))]
+		"dug":
+			return "%s looks at %d cards of the deck%s" % [player_name(JsonUtil.as_int(e.get("player", 0))), JsonUtil.as_int(e.get("seen", 0)),
+				" and takes one" if JsonUtil.as_bool(e.get("took", false)) else ""]
+		"scried":
+			return "%s looks at the top card%s" % [player_name(JsonUtil.as_int(e.get("player", 0))), " and puts it on the bottom" if JsonUtil.as_bool(e.get("bottom", false)) else ""]
+		"battle_prize":
+			return "%s: a prize for the winner of the next battle" % _card_name(str(e.get("card", "")))
+		"prize_won":
+			return "%s wins the prize of %s" % [player_name(JsonUtil.as_int(e.get("player", 0))), _card_name(str(e.get("card", "")))]
 		"stage_cursed":
 			var cs: StageState = state.stage(str(e.get("stage", "")))
 			return "%s is cursed: no Battle cards for the other side" % _card_name(cs.card_id if cs != null else "")
 		"terrain":
 			var ts: StageState = state.stage(str(e.get("stage", "")))
+			if JsonUtil.as_bool(e.get("ended", false)):
+				return "%s is its own ground again" % _card_name(ts.card_id if ts != null else "")
 			return "%s is now %s" % [_card_name(ts.card_id if ts != null else ""), str(e.get("terrain", ""))]
 		"stage_drained":
 			var ds: StageState = state.stage(str(e.get("stage", "")))
@@ -5783,6 +5813,9 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"special_core_placed", "special_core_used", "bodies_swapped", "bodies_back", "rewound", "infected", "cured", "cloud_placed", \
 				"cloud_gone", "zippers_placed", "zippers_gone", "slowed", "aims_peek", "kick_ready", "kicked":
 			return dot + _esc(_describe(e)) + "."
+		# The second quest set (2026-12-09): the plain sentence too.
+		"revived", "hp_set", "ability_copied", "stage_locked", "tally", "dug", "scried", "battle_prize", "prize_won":
+			return dot + _esc(_describe(e)) + "."
 		"infection", "cloud_hit":
 			return ""
 		# DQ1 (2026-11-22).
@@ -5790,6 +5823,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return ""
 		"terrain":
 			var tst: StageState = state.stage(str(e.get("stage", "")))
+			if JsonUtil.as_bool(e.get("ended", false)):
+				return dot + "%s is its own ground again." % _card_b(tst.card_id if tst != null else "")
 			return dot + "%s turns %s to [color=#ff9a5c]%s[/color]." % [_card_b(str(e.get("card", ""))), _card_b(tst.card_id if tst != null else ""), _esc(str(e.get("terrain", "")))]
 		"stunned":
 			var turns2: int = JsonUtil.as_int(e.get("turns", 1), 1)

@@ -1622,8 +1622,9 @@ func _sync_hero(h: HeroState) -> void:
 		b.visible = true
 		if animate and h.is_on_map():
 			_hop(h.id, from, false)
-	if _ko_shown.has(h.id):
-		# Back from a KO: a replay stepped back over it.
+	var back_from_ko: bool = _ko_shown.has(h.id)
+	if back_from_ko:
+		# Back from a KO: a replay stepped back over it, or a card brought the hero back (REVIVE).
 		_ko_shown.erase(h.id)
 		b.visible = true
 		b.set_in_play(true)
@@ -1641,7 +1642,7 @@ func _sync_hero(h: HeroState) -> void:
 			v.settle()
 			# Its ring-out: Evil Bochet catches it where it went over the edge, or picks it up where it
 			# stopped in a start zone; the ball itself is on its spot already.
-			if _bochet != null and animate and not h.is_on_map():
+			if _bochet != null and animate and not h.is_on_map() and not back_from_ko:
 				_bochet.taken_off(h.id, lay, state, was)
 			_place_view(h.id)
 	var held: bool = _bochet != null and _bochet.holds(h.id)

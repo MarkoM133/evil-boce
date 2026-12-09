@@ -1,0 +1,26 @@
+{
+  "name": "fx trade in (2026-12-09): a card that costs less for a named card put into the graveyard asks from where, and the card from the hero makes room for it",
+  "steps": [
+    {"setup": {"seed": 1}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p0:TA-001.equipment": ["TA-021"],
+      "heroes.p1:TB-002.zone": "map", "heroes.p1:TB-002.hex": [10, 2],
+      "players.p0.hand": ["TG-004", "TA-021"],
+      "players.p0.energy": 5,
+      "initiative": 0
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": false}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-004", "hero": "p0:TA-001"}, "error": "say what to trade: hand, hero, none"},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-004", "hero": "p0:TA-001", "trade": "hero"}},
+    {"expect": {
+      "heroes.p0:TA-001.equipment": ["TG-004"],
+      "players.p0.energy": 3,
+      "players.p0.hand": ["TA-021"],
+      "players.p0.graveyard": {"$has": "TA-021"}
+    }}
+  ]
+}

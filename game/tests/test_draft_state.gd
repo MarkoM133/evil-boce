@@ -52,8 +52,11 @@ func test_only_legal_cards_and_the_rest_goes_to_the_other() -> void:
 		var c: CardDef = catalog.get_card(id)
 		assert_true(c.is_colorless() or d._hero_colors(slot).has(c.color), "%s is of the picker's colours (or colorless)" % id)
 	var id: String = d.options(slot)[0]
+	var opened: int = d.pack_index
 	assert_eq(d.pick(slot, id), "")
-	assert_eq(d.current_pack().size(), before - 1, "one card left the pack")
+	# (When nobody can take what is left, the pack is over and the next one is open: then there is nothing to count.)
+	if d.pack_index == opened:
+		assert_eq(d.current_pack().size(), before - 1, "one card left the pack")
 	assert_eq(JsonUtil.as_int(JsonUtil.as_dict(d.cards[slot]).get(id, 0)), 1)
 	if d.waiting_on() >= 0 and d.current_pack().size() == before - 1:
 		assert_ne(d.waiting_on(), slot, "the other picks next (unless it had to skip)")

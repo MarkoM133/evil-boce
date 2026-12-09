@@ -90,6 +90,14 @@ var clouds: Array[Dictionary] = []
 ## Stage reveal bonuses: {"stage", "hero", "stat", "amount"}; they count while the hero stays
 ## on that stage and it is not claimed, and go away once it leaves.
 var stage_buffs: Array[Dictionary] = []
+## Every KO of the match: {"turn", "hero", "team": the team whose doing it was, -1 when nobody's} ("if you KO'd an
+## Opponent's Hero last turn", DQ2).
+var kos: Array[Dictionary] = []
+## Counts kept on cards in play, by "slot|card id" (TALLY, DQ2: so many lost battles); gone with the card.
+var counters: Dictionary = {}
+## Things that outlive the turn (DQ2): {"kind": "cost", "player", "amount" or "set", "args", "turn": the only turn it
+## counts in (-1: until used)} and {"kind": "battle_prize", "amount", "args"} (the winner of the next battle).
+var lasting: Array[Dictionary] = []
 ## The energy claim variant: this turn's End phase already put the energy into the stages.
 var energy_banked: bool = false
 ## Slot placing the next stage or core during setup.
@@ -395,6 +403,9 @@ func to_dict() -> Dictionary:
 		"zippers": zippers.duplicate(true),
 		"aim_peek": Array(aim_peek),
 		"stage_buffs": stage_buffs.duplicate(true),
+		"kos": kos.duplicate(true),
+		"counters": counters.duplicate(true),
+		"lasting": lasting.duplicate(true),
 		"energy_banked": energy_banked,
 		"setup_turn": setup_turn,
 		"winner": winner,
@@ -493,6 +504,13 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.zippers.append(JsonUtil.as_dict(x))
 	for x: Variant in JsonUtil.as_array(d.get("aim_peek", [])):
 		s.aim_peek.append(JsonUtil.as_int(x))
+	for x: Variant in JsonUtil.as_array(d.get("kos", [])):
+		s.kos.append(JsonUtil.as_dict(x))
+	var counts: Dictionary = JsonUtil.as_dict(d.get("counters", {}))
+	for k: Variant in counts:
+		s.counters[str(k)] = JsonUtil.as_int(counts[k])
+	for x: Variant in JsonUtil.as_array(d.get("lasting", [])):
+		s.lasting.append(JsonUtil.as_dict(x))
 	s.energy_banked = JsonUtil.as_bool(d.get("energy_banked", false))
 	s.setup_turn = JsonUtil.as_int(d.get("setup_turn", 0))
 	s.winner = JsonUtil.as_int(d.get("winner", -1), -1)

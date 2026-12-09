@@ -471,7 +471,7 @@ func _apply_start(s: GameState, m: Move) -> String:
 			return why
 		if not roll and h.zone == HeroState.ZONE_STRIP:
 			return "a hero in the start zone must roll"
-		if roll and h.has_status("no_roll"):
+		if roll and no_roll(s, h):
 			return "this hero cannot Roll this turn: it may Stay"
 		# A hero hidden in a companion comes out as it is activated (GDD 10, 2026-11-21): onto a free hex next to
 		# it (`hex` picks which; the first free one otherwise), and from there it rolls or stays like any hero.
@@ -501,7 +501,7 @@ func activation_error(s: GameState, h: HeroState) -> String:
 	if h.tie_turns > 0:
 		return "hero is locked in a battle"
 	# "Can't Roll next turn": it may be activated to Stay, and a hero in its start zone has to Roll.
-	if h.has_status("no_roll") and h.zone == HeroState.ZONE_STRIP:
+	if no_roll(s, h) and h.zone == HeroState.ZONE_STRIP:
 		return "hero cannot Roll this turn, and from the start zone it has to"
 	return ""
 
@@ -514,6 +514,9 @@ func _apply_roll_phase(s: GameState, m: Move) -> String:
 			return "waiting for the roll"
 		if not s.choices.get(m.player, false) or s.active_hero(m.player) == null:
 			return "you are not rolling"
+		# A hero that is not thrown this turn (it walked instead, or a card moved it) takes no aim.
+		if not _rollers(s).has(s.active_hero(m.player)):
+			return "your hero is not thrown this turn"
 		if s.aims.has(m.player):
 			return "already aimed"
 		# A player that sees the others' aims aims after them.
@@ -1286,7 +1289,7 @@ func stage_word(s: GameState, h: HeroState, verb: String) -> int:
 # --- bad effects (GDD 10, JO1, 2026-11-30) -----------------------------------------------
 
 ## Statuses that are bad effects when an opponent put them on: they hurt or limit a hero over time.
-const BAD_STATUSES: Array[String] = ["infected", "no_roll", "no_claim", "no_energy", "no_battle", "stun", "doomed"]
+const BAD_STATUSES: Array[String] = ["infected", "no_roll", "no_claim", "no_energy", "no_battle", "stun", "doomed", "no_cards"]
 
 
 ## Takes every bad effect an opponent's card or ability put on `h` off: the statuses above and half speed. What its
@@ -1468,10 +1471,11 @@ func aim_wait(s: GameState, slot: int) -> bool:
 	return false
 
 
-## Whether player `slot` has to aim now: its hero rolls, it has not aimed, and it is not waiting for the others' aims.
+## Whether player `slot` has to aim now: its hero rolls, it has not aimed, and it is not waiting for the others' aims
+## nor for a choice (a hero that may walk instead, DQ2).
 func must_aim(s: GameState, slot: int) -> bool:
 	return s.phase == GameState.PHASE_ROLL and s.choices.get(slot, false) and not s.aims.has(slot) \
-			and s.active_hero(slot) != null and not aim_wait(s, slot)
+			and s.active_hero(slot) != null and not aim_wait(s, slot) and s.pending.is_empty() and _rollers(s).has(s.active_hero(slot))
 
 
 # --- Half speed (GDD 10, JO1, 2026-11-30) ------------------------------------------------
@@ -1804,6 +1808,12 @@ func _continue(s: GameState) -> void:
 				else:
 					_set_phase(s, GameState.PHASE_ROLL)
 			GameState.PHASE_ROLL:
+				# Nobody is thrown after all (the only hero that Rolls walked instead, DQ2): on to Postroll, as when
+				# nobody Rolls.
+				if not s.rolled and not s.awaiting_roll and _rollers(s).is_empty():
+					_start_card_round(s)
+					_set_phase(s, GameState.PHASE_POSTROLL)
+					continue
 				if not _all_aims_in(s):
 					return
 				if not s.rolled:
@@ -1893,6 +1903,7 @@ func _set_phase(s: GameState, phase: String) -> void:
 		_infection(s)
 		_late_draws(s)
 		_doom(s)
+		_end_hp(s)
 		_late_heals(s)
 		_returns(s)
 	match phase:
@@ -1928,7 +1939,7 @@ func _rollers(s: GameState) -> Array[HeroState]:
 		if s.choices.get(slot, false):
 			var h: HeroState = s.active_hero(slot)
 			# "They cannot roll this turn" (a card moved the hero instead).
-			if h != null and not h.is_ko() and not h.has_status("no_roll"):
+			if h != null and not h.is_ko() and not no_roll(s, h):
 				out.append(h)
 	return out
 
@@ -1948,6 +1959,7 @@ func _start_card_round(s: GameState) -> void:
 
 func _draw_phase(s: GameState) -> void:
 	s.reset_turn_data()
+	_start_lasting(s)
 	for h: HeroState in s.heroes:
 		if not h.turn_bonus.is_empty():
 			h.turn_bonus.clear()
@@ -2052,13 +2064,13 @@ func _find_battles(s: GameState) -> void:
 				seeds.append(h)
 	for seed: HeroState in seeds:
 		# "Your Hero can't be in a Battle this turn": it starts none and joins none.
-		if taken.has(seed.id) or seed.has_status("no_battle"):
+		if taken.has(seed.id) or no_battle(s, seed):
 			continue
 		var members: Array[HeroState] = [seed]
 		if seed.tie_turns > 0:
 			for lid: String in seed.locked_with:
 				var l: HeroState = s.hero(lid)
-				if l != null and l.is_on_map() and not taken.has(l.id) and not l.has_status("no_battle"):
+				if l != null and l.is_on_map() and not taken.has(l.id) and not no_battle(s, l):
 					members.append(l)
 		# The starters: the seed (or the locked group) and the enemies in range with it. Then
 		# whoever is in range with a starter of the other team joins, allies of the seed too
@@ -2094,7 +2106,7 @@ func _joiners(s: GameState, against: Array[HeroState], taken: PackedStringArray,
 		members: Array[HeroState]) -> Array[HeroState]:
 	var out: Array[HeroState] = []
 	for other: HeroState in s.heroes:
-		if not other.is_on_map() or taken.has(other.id) or members.has(other) or out.has(other) or other.has_status("no_battle"):
+		if not other.is_on_map() or taken.has(other.id) or members.has(other) or out.has(other) or no_battle(s, other):
 			continue
 		for m: HeroState in against:
 			if not s.same_team(m, other) and (in_range(s, m, other) or in_range(s, other, m)):
@@ -2207,6 +2219,12 @@ func _resolve_battle(s: GameState, index: int) -> void:
 		_battle_tie(s, members)
 		return
 	b["winner_team"] = best
+	# The HP on the table as the winner is named, before the hits ("… with half their HP or less", WIN_HALF, DQ2).
+	var hp_then: Dictionary = {}
+	for h: HeroState in members:
+		hp_then[h.id] = [h.hp, max_hp(s, h)]
+	b["hp_then"] = hp_then
+	_give_battle_prize(s, members, best)
 	var winners: Array[HeroState] = []
 	var losers: Array[HeroState] = []
 	for h: HeroState in members:
@@ -2382,6 +2400,10 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if h.has_status("stone"):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "stone"})
 		return
+	# "… can't take DMG or be knocked back outside of the Battle Phase" (WARDED, DQ2).
+	if s.phase != GameState.PHASE_BATTLE and has_status(s, h, "warded"):
+		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "warded"})
+		return
 	# A hero waiting for its player's answer to a KO takes no more.
 	if h.has_status("dying"):
 		return
@@ -2482,6 +2504,8 @@ func fall(s: GameState, h: HeroState, by: String) -> void:
 	var was: StageState = begin_move(s, h)
 	knock_out(s, h)
 	var source: HeroState = s.hero(by)
+	# Whose doing it was ("if you KO'd an Opponent's Hero last turn", DQ2): the team of the hero that dealt it.
+	s.kos.append({"turn": s.turn, "hero": h.id, "team": s.team_of(source.owner) if source != null else -1})
 	end_move(s, h, was, s.team_of(source.owner) if source != null else -1)
 	_drop_dead_targets(s)
 	_check_win(s)
@@ -2564,9 +2588,15 @@ func ring_out(s: GameState, h: HeroState, reason: String) -> void:
 		return
 	h.zone = HeroState.ZONE_STRIP
 	var p: PlayerState = s.player(h.owner)
+	# "… is not removed when X is ringed out" (PERMANENT RING_OUT, DQ2): that Equipment stays on.
+	var stays_on: PackedStringArray = PackedStringArray()
 	for cid: String in h.equipment:
-		p.graveyard.append(cid)
-	h.equipment = PackedStringArray()
+		if permanent(cid, true):
+			stays_on.append(cid)
+		else:
+			p.graveyard.append(cid)
+	h.equipment = stays_on
+	_resize(s, h)
 	_scatter_cores(s, h)
 	h.tie_turns = 0
 	h.locked_with = PackedStringArray()
@@ -2663,6 +2693,8 @@ func pass_only(s: GameState, slot: int) -> bool:
 ## energy claim variant (end_move).
 func knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: int = -1) -> void:
 	if steps <= 0 or not h.is_on_map() or has_status(s, h, "immune_kb"):
+		return
+	if s.phase != GameState.PHASE_BATTLE and has_status(s, h, "warded"):
 		return
 	if s.settings.knockback == "physics":
 		s.pending_knockbacks.append({"hero": h.id, "dir": dir, "steps": steps, "by_team": by_team})
@@ -2775,6 +2807,7 @@ func _end_phase(s: GameState) -> void:
 	if s.is_over():
 		return
 	_expire_temp_evolutions(s)
+	_expire_terrains(s)
 	_expire_clouds(s)
 	_expire_walls(s)
 	_drop_tokens(s)
@@ -2922,7 +2955,8 @@ func _bank_energy(s: GameState) -> void:
 func energy_stages(s: GameState, slot: int) -> Array[StageState]:
 	var out: Array[StageState] = []
 	for st: StageState in s.stages:
-		if not st.placed or st.is_claimed() or contested(s, st):
+		# A locked stage takes no Energy (LOCK_STAGE, DQ2).
+		if not st.placed or st.is_claimed() or contested(s, st) or st.locked_until >= s.turn:
 			continue
 		for h: HeroState in s.heroes_on_stage(st):
 			# "They can't put Energy into a Stage this turn": that hero opens no stage for its player.
@@ -2993,6 +3027,8 @@ func _put_energy_ring(s: GameState, slot: int, st: StageState, n: int) -> void:
 	if left > 0:
 		info["wasted"] = left
 	s.event("stage_energy", info)
+	if filled + taken > 0:
+		fx.on_energy_put(s, slot, st)
 
 
 ## `n` energy of `slot` into `st`, up to the goal (more is lost).
@@ -3013,6 +3049,8 @@ func _put_energy(s: GameState, slot: int, st: StageState, n: int) -> void:
 	if n > added:
 		info["wasted"] = n - added
 	s.event("stage_energy", info)
+	if added > 0:
+		fx.on_energy_put(s, slot, st)
 
 
 ## A stage is claimed by the first player whose energy in it reached the goal (a "cannot claim"
@@ -3193,12 +3231,34 @@ func weight(h: HeroState) -> int:
 		over.append(h.temp_evo)
 	for i: int in range(h.evolutions.size() - 1, -1, -1):
 		over.append(h.evolutions[i])
+	var base: int = -1
 	for id: String in over:
 		var c: CardDef = catalog.get_card(id)
 		if c != null and c.wt_set:
-			return c.wt
-	var own: CardDef = catalog.get_card(h.card_id)
-	return own.wt if own != null else 2
+			base = c.wt
+			break
+	if base < 0:
+		var own: CardDef = catalog.get_card(h.card_id)
+		base = own.wt if own != null else 2
+	return base + _worn_weight(h)
+
+
+## The weight the hero's Equipment adds ("The equipped Hero gets +1 Weight": PASSIVE: BUFF EQUIPPED WGT 1, DQ2). Only
+## an Equipment's own line without a condition counts, so the weight needs nothing but the hero.
+func _worn_weight(h: HeroState) -> int:
+	var total: int = 0
+	for cid: String in h.equipment:
+		var c: CardDef = catalog.get_card(cid)
+		if c == null or not equipment_works(h, cid):
+			continue
+		for e: FxEffect in c.effects_when("PASSIVE"):
+			if not e.cond.is_empty():
+				continue
+			for a: Dictionary in e.actions:
+				var args: PackedStringArray = a["args"]
+				if str(a["verb"]) == "BUFF" and str(a["target"]) == "EQUIPPED" and args.size() >= 2 and args[0] == "WGT":
+					total += args[1].to_int()
+	return total
 
 
 ## After a hero's evolutions changed: it fills seven hexes from BIG_WT on, one under it. Growing (Marko
@@ -3377,6 +3437,214 @@ func _farthest(spots: Array[Vector2i], away_from: Vector2i, from: Vector2i) -> V
 	return best
 
 
+## DQ2 (2026-12-09) ---------------------------------------------------------------------------------------------
+
+## The card whose ability the hero has now: this turn one a card gave it in place of its own (COPY_ABILITY), else
+## the card its stats come from. Stats, tags and size always come from stat_card.
+func ability_card(s: GameState, h: HeroState) -> CardDef:
+	if h == null:
+		return null
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "ability" and str(m.get("hero", "")) == h.id:
+			var copied: CardDef = catalog.get_card(str(m.get("card", "")))
+			if copied != null:
+				return copied
+	return stat_card(h)
+
+
+## The hero's top evolution (the temporary one first), "" when it has none.
+func top_evolution(h: HeroState) -> String:
+	if h == null:
+		return ""
+	if not h.temp_evo.is_empty():
+		return h.temp_evo
+	return h.evolutions[h.evolutions.size() - 1] if not h.evolutions.is_empty() else ""
+
+
+## "This card can't be removed" (PASSIVE: PERMANENT): no card takes it off its hero; a KO still does.
+## `ring_out`: does it also stay on through a ring-out (PERMANENT RING_OUT)?
+func permanent(cid: String, ring_out: bool = false) -> bool:
+	var c: CardDef = catalog.get_card(cid)
+	if c == null:
+		return false
+	for e: FxEffect in c.effects_when("PASSIVE"):
+		for a: Dictionary in e.actions:
+			if str(a["verb"]) == "PERMANENT":
+				var args: PackedStringArray = a["args"]
+				return not ring_out or args.has("RING_OUT")
+	return false
+
+
+## The hero's Equipment with the tag ("" or "-": any), as card ids.
+func equipment_with(h: HeroState, tag: String) -> Array:
+	var out: Array = []
+	if h == null:
+		return out
+	var want: String = tag.trim_prefix("{").trim_suffix("}")
+	for cid: String in h.equipment:
+		var c: CardDef = catalog.get_card(cid)
+		if c != null and (want.is_empty() or want == "-" or c.has_trait(want)):
+			out.append(cid)
+	return out
+
+
+## Of those, what a card may take off.
+func removable_equipment(h: HeroState, tag: String) -> Array:
+	return equipment_with(h, tag).filter(func(cid: Variant) -> bool: return not permanent(str(cid)))
+
+
+## How many heroes of the other side the player's side KO'd in that turn.
+func ko_count(s: GameState, slot: int, turn: int) -> int:
+	var n: int = 0
+	for k: Dictionary in s.kos:
+		var gone: HeroState = s.hero(str(k.get("hero", "")))
+		if JsonUtil.as_int(k.get("turn", -1), -1) == turn and JsonUtil.as_int(k.get("team", -1), -1) == s.team_of(slot) \
+				and gone != null and s.team_of(gone.owner) != s.team_of(slot):
+			n += 1
+	return n
+
+
+## A KO'd hero comes back (REVIVE): in its start zone, as the base hero (the KO took its cards and cores), with
+## `hp` HP.
+func revive(s: GameState, h: HeroState, hp: int) -> void:
+	if h == null or not h.is_ko():
+		return
+	h.zone = HeroState.ZONE_STRIP
+	h.hp = clampi(hp, 1, maxi(max_hp(s, h), 1))
+	s.event("revived", {"hero": h.id, "hp": h.hp})
+
+
+## The stage the hero stands on is locked now (LOCK_STAGE): it can't Roll, can't be in a battle, and nobody puts
+## Energy into that stage.
+func stage_locked(s: GameState, h: HeroState) -> bool:
+	if h == null or not h.is_on_map():
+		return false
+	var st: StageState = s.stage_at(h.hex)
+	return st != null and st.locked_until >= s.turn
+
+
+func no_roll(s: GameState, h: HeroState) -> bool:
+	return h.has_status("no_roll") or stage_locked(s, h)
+
+
+func no_battle(s: GameState, h: HeroState) -> bool:
+	return h.has_status("no_battle") or stage_locked(s, h)
+
+
+## As the End phase starts: "at the end of the turn X is at 1 HP" (SET_HP_LATER).
+func _end_hp(s: GameState) -> void:
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) != "end_hp":
+			continue
+		var h: HeroState = s.hero(str(m.get("hero", "")))
+		if h == null or h.is_ko():
+			continue
+		var to: int = mini(JsonUtil.as_int(m.get("hp", 1)), max_hp(s, h))
+		if h.hp != to:
+			h.hp = to
+			s.event("hp_set", {"hero": h.id, "hp": to})
+
+
+## A terrain a card put on a stage for some turns is gone after its last one.
+func _expire_terrains(s: GameState) -> void:
+	for st: StageState in s.stages:
+		if st.terrain_override_until >= 0 and s.turn >= st.terrain_override_until:
+			st.terrain_override = ""
+			st.terrain_override_until = -1
+			s.event("terrain", {"stage": st.id, "terrain": "", "ended": true})
+
+
+## As a turn begins: what was kept for it ("the next card you play next turn costs 1 Energy") starts to count;
+## what was for a turn that is over is gone.
+func _start_lasting(s: GameState) -> void:
+	for i: int in range(s.lasting.size() - 1, -1, -1):
+		var m: Dictionary = s.lasting[i]
+		var turn: int = JsonUtil.as_int(m.get("turn", -1), -1)
+		if turn < 0:
+			continue
+		s.lasting.remove_at(i)
+		if turn != s.turn:
+			continue
+		# "If you KO'd an Opponent's Hero": in the turn that just ended.
+		if JsonUtil.as_bool(m.get("if_ko", false)) and ko_count(s, JsonUtil.as_int(m.get("player", -1), -1), s.turn - 1) <= 0:
+			continue
+		s.turn_mods.append(m)
+
+
+## "The winner of the next Battle …" (BATTLE_PRIZE): each player of the winning side in this battle gets it, for
+## the next card it fits.
+func _give_battle_prize(s: GameState, members: Array[HeroState], team: int) -> void:
+	for i: int in range(s.lasting.size() - 1, -1, -1):
+		var m: Dictionary = s.lasting[i]
+		if str(m.get("kind", "")) != "battle_prize":
+			continue
+		s.lasting.remove_at(i)
+		var given: PackedInt32Array = PackedInt32Array()
+		for h: HeroState in members:
+			if s.team_of(h.owner) != team or given.has(h.owner):
+				continue
+			given.append(h.owner)
+			s.lasting.append({"kind": "cost", "player": h.owner, "amount": JsonUtil.as_int(m.get("amount", 0)), "args": m.get("args", []),
+				"turn": -1, "card": m.get("card", "")})
+			s.event("prize_won", {"player": h.owner, "card": m.get("card", ""), "amount": JsonUtil.as_int(m.get("amount", 0))})
+
+
+## Set while a TRADE_IN card's price is worked out for a play whose player keeps the card it could trade.
+var _no_trade: bool = false
+
+
+static func _trade_name(card: CardDef) -> String:
+	if card == null:
+		return ""
+	for e: FxEffect in card.effects:
+		for a: Dictionary in e.actions:
+			if str(a["verb"]) == "TRADE_IN":
+				var args: PackedStringArray = a["args"]
+				return args[0]
+	return ""
+
+
+## How a TRADE_IN card's trade can be made now: "hand" (a card called that is in the hand), "hero" (the hero the
+## card is played for wears one). Empty: the card has no such line, or there is nothing to trade.
+func trade_ways(s: GameState, p: PlayerState, card: CardDef, hero: HeroState) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var name: String = _trade_name(card)
+	if name.is_empty() or _no_trade:
+		return out
+	if not trade_in_card(s, p, card, hero, "hand").is_empty():
+		out.append("hand")
+	if not trade_in_card(s, p, card, hero, "hero").is_empty():
+		out.append("hero")
+	return out
+
+
+## The card that would go to the graveyard that way, "" when none.
+func trade_in_card(_s: GameState, p: PlayerState, card: CardDef, hero: HeroState, way: String) -> String:
+	var name: String = _trade_name(card)
+	if name.is_empty():
+		return ""
+	var from: PackedStringArray = p.hand if way == "hand" else (hero.equipment if hero != null else PackedStringArray())
+	for cid: String in from:
+		if cid != card.id and FxRuntime._named(catalog.get_card(cid), name):
+			return cid
+	return ""
+
+
+func _trade_away(s: GameState, p: PlayerState, hero: HeroState, cid: String, way: String) -> void:
+	if cid.is_empty():
+		return
+	if way == "hero" and hero != null and hero.equipment.has(cid):
+		hero.equipment.remove_at(hero.equipment.find(cid))
+		p.graveyard.append(cid)
+		clamp_hp(s, hero)
+		s.event("equipment_removed", {"card": cid, "hero": hero.id, "why": "traded"})
+		_resize(s, hero)
+	elif p.hand.has(cid):
+		p.hand.remove_at(p.hand.find(cid))
+		p.graveyard.append(cid)
+		s.event("discard", {"player": p.slot, "card": cid, "why": "traded"})
+
+
 ## The card whose stats the hero uses: its own, or the top evolution's; a temporary evolution is over both.
 func stat_card(h: HeroState) -> CardDef:
 	if not h.temp_evo.is_empty():
@@ -3499,7 +3767,7 @@ func card_context_heroes(s: GameState, slot: int) -> Array[HeroState]:
 
 ## play_card {"card": id, "hero": target id (optional when only one fits), "replace": assist id}.
 func _play_card(s: GameState, m: Move) -> String:
-	return _play(s, m.player, m.str_arg("card"), m.str_arg("hero"), false, null, m.str_arg("replace"), m.str_arg("wearer"))
+	return _play(s, m.player, m.str_arg("card"), m.str_arg("hero"), false, null, m.str_arg("replace"), m.str_arg("wearer"), false, m.str_arg("trade"))
 
 
 ## FREE_PLAY: a card from the hand goes on `on` without paying its cost (colour and context
@@ -3516,7 +3784,7 @@ func free_play_error(s: GameState, slot: int, cid: String, on: HeroState) -> Str
 
 ## `wearer`: for an Equipment that goes on another friendly hero (EQUIP_OTHER), the hero that takes it.
 func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, forced: HeroState,
-		replace: String = "", wearer: String = "", reaction: bool = false) -> String:
+		replace: String = "", wearer: String = "", reaction: bool = false, trade: String = "") -> String:
 	var p: PlayerState = s.player(slot)
 	# A token (GDD 10, 2026-11-14) is played like a card from the hand, from beside it.
 	if not p.hand.has(cid) and not p.tokens.has(cid):
@@ -3589,7 +3857,27 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			return "that hero cannot take this card now"
 	# The cost depends on the hero the card is played for (a colorless card's bonus): with no
 	# target picked (an Assist), the cheapest of the heroes that fit.
-	var cost: int = 0 if free else card_cost(s, p, card, target if target != null else _cheapest_for(s, p, card, same_colour))
+	var payer_hero: HeroState = target if target != null else _cheapest_for(s, p, card, same_colour)
+	# A card that costs less for a named card put into the graveyard from the hand or from the hero (TRADE_IN, DQ2):
+	# asked with the play, as who wears an Equipment is.
+	var trade_card: String = ""
+	var ways: PackedStringArray = PackedStringArray() if free else trade_ways(s, p, card, payer_hero)
+	if not ways.is_empty():
+		if not ways.has(trade) and trade != "none":
+			return "say what to trade: " + ", ".join(ways) + ", none"
+		if trade != "none":
+			trade_card = trade_in_card(s, p, card, payer_hero, trade)
+	_no_trade = trade_card.is_empty()
+	var cost: int = 0 if free else card_cost(s, p, card, payer_hero)
+	_no_trade = false
+	var price_uses: Array[Dictionary] = []
+	if not free:
+		price_uses = fx.cost_uses(s, p, card, payer_hero)
+	# "Play this card only if …" on a card of any type (an Action's is asked below, with what its effect needs).
+	if card.type != "Action":
+		var barred: String = _requirement(s, slot, target, card)
+		if not barred.is_empty():
+			return barred
 	# A stage cursed by an opposing side: no Battle Phase cards for a hero standing on it, for the rest of the match.
 	if s.phase == GameState.PHASE_BATTLE and target != null and target.is_on_map():
 		var under: StageState = s.stage_at(target.hex)
@@ -3619,7 +3907,9 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 						takes = h
 				if takes == null:
 					return "say who takes it: " + ", ".join(_ids(fits))
-			if takes.equipment.size() >= s.settings.equipment_limit:
+			# A card traded in from the hero that takes it has left room for this one.
+			var freed: int = 1 if trade == "hero" and not trade_card.is_empty() and takes == payer_hero else 0
+			if takes.equipment.size() - freed >= s.settings.equipment_limit:
 				return "hero already has %d equipment" % s.settings.equipment_limit
 			if takes.equipment.has(cid):
 				return "hero already has that equipment"
@@ -3627,9 +3917,13 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			var gear_cost: int = _cost_damage(s, slot, takes, card)
 			if gear_cost > 0 and takes.hp <= gear_cost:
 				return "cannot pay %d damage" % gear_cost
+			_trade_away(s, p, payer_hero, trade_card, trade)
+			trade_card = ""
 			_take_from_hand(p, cid)
 			takes.equipment.append(cid)
 			s.event("equipped", {"card": cid, "hero": takes.id})
+			# An Equipment may weigh (WGT): the hero's size follows.
+			_resize(s, takes)
 			if gear_cost > 0:
 				hero_damage(s, takes, gear_cost, false, "", cid)
 		"Evolution":
@@ -3725,15 +4019,11 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			_note_played(s, slot, cid, target.id, box)
 		_:
 			return "%s cards cannot be played" % card.type
+	_trade_away(s, p, payer_hero, trade_card, trade)
 	p.energy -= cost
-	# "The next Evolution you play this turn costs 2 Energy less": a turn's cost change marked NEXT is for one card.
-	for i: int in s.turn_mods.size():
-		var cm: Dictionary = s.turn_mods[i]
-		var cm_args: PackedStringArray = JsonUtil.as_strings(cm.get("args", []))
-		if str(cm.get("kind", "")) == "cost" and JsonUtil.as_int(cm.get("player", -1)) == slot and cm_args.has("NEXT") \
-				and FxRuntime._cost_filter_ok(cm_args, card):
-			s.turn_mods.remove_at(i)
-			break
+	# "The next Evolution you play this turn costs 2 Energy less": what is for one card (a change marked NEXT, a set
+	# price, a once-per-turn discount, a battle's prize) is used up by the card it counted for.
+	fx.spend_cost_uses(s, price_uses)
 	s.turn_plays.append({"player": slot, "card": cid, "hero": target.id if target != null else "", "phase": s.phase,
 		"battle": s.battle_index if s.phase == GameState.PHASE_BATTLE else -1})
 	_run_play_effects(s, slot, target, card)
@@ -4095,7 +4385,10 @@ func card_cost(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 	if card.cost <= 0:
 		return maxi(card.cost + mod, 0)
 	# A discount never takes a card under 1; a card may name a higher floor of its own (MIN_COST).
-	return maxi(card.cost + mod, maxi(1, fx.min_cost(card)))
+	var cost: int = maxi(card.cost + mod, maxi(1, fx.min_cost(card)))
+	# "The next card you play costs 1 Energy" (SET_COST, DQ2): that price when it is the lower one.
+	var set_to: int = fx.set_cost(s, p, card, hero)
+	return mini(cost, maxi(set_to, 1)) if set_to >= 0 else cost
 
 
 ## The heroes in the card round's context that this card may go to now (colour and first tag).
@@ -4265,6 +4558,7 @@ func remove_equipment(s: GameState, h: HeroState, cid: String) -> void:
 	s.player(h.owner).graveyard.append(cid)
 	clamp_hp(s, h)
 	s.event("equipment_removed", {"card": cid, "hero": h.id})
+	_resize(s, h)
 
 
 ## All current stats, for display.

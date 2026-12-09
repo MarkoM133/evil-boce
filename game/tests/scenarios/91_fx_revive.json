@@ -1,0 +1,27 @@
+{
+  "name": "fx revive (2026-12-09): a card brings a KO'd hero of its player back into its start zone with the HP it names; with nobody out it is not played",
+  "steps": [
+    {"setup": {"seed": 1}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p1:TB-002.zone": "map", "heroes.p1:TB-002.hex": [10, 2],
+      "players.p0.hand": ["TG-001", "TG-001"],
+      "players.p0.energy": 5,
+      "initiative": 0
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": false}},
+    {"expect": {"phase": "preroll", "to_act": 0}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-001"}, "error": "no KO'd hero"},
+    {"set": {"heroes.p0:TA-002.zone": "ko", "heroes.p0:TA-002.hp": 0}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-001"}},
+    {"expect": {
+      "heroes.p0:TA-002.zone": "strip",
+      "heroes.p0:TA-002.hp": 5,
+      "players.p0.energy": 4,
+      "players.p0.hand": ["TG-001"]
+    }}
+  ]
+}

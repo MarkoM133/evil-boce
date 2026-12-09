@@ -1266,6 +1266,73 @@
       ],
       "text": "x",
       "fx": "PREROLL: HEAL SELF 1"
+    },
+    {
+      "id": "TG-001",
+      "name": "Second Wind",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: REVIVE 5"
+    },
+    {
+      "id": "TG-002",
+      "name": "Disarm",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "bonus": {
+        "pwr": 9000
+      },
+      "text": "x",
+      "fx": "BATTLE IF WIN: REMOVE_EQUIP ENEMY {Sword} ALL"
+    },
+    {
+      "id": "TG-003",
+      "name": "Old Sash",
+      "type": "Equipment",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General",
+        "Sword"
+      ],
+      "text": "x",
+      "fx": "PASSIVE: PERMANENT RING_OUT"
+    },
+    {
+      "id": "TG-004",
+      "name": "Great Sword",
+      "type": "Equipment",
+      "color": "Red",
+      "cost": 4,
+      "traits": [
+        "General"
+      ],
+      "bonus": {
+        "pwr": 2000
+      },
+      "text": "x",
+      "fx": "PLAY: TRADE_IN {Red Cloak} -2"
+    },
+    {
+      "id": "TG-005",
+      "name": "Plate",
+      "type": "Equipment",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PASSIVE: BUFF EQUIPPED WGT 1\nROLL: WALK EQUIPPED 3"
     }
   ]
 }

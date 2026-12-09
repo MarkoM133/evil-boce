@@ -22,18 +22,21 @@ extends RefCounted
 ## WOULD_KO (Team Bucciarati, 2026-11-30): a card in the hand with such a line may be played, in any phase, as the
 ## hero it is played for would be KO'd ("When X would be KO'd, you may play this card from your hand"), and at no
 ## other time. On an Action the line's actions are what the card does; on an Evolution the line is bare.
-const WHENS: Array[String] = ["PLAY", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO"]
+## START (DQ2, 2026-12-09): a card in play whose line fires as the Start phase begins, before anyone picks a hero.
+const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
 	"WIN_ALLY", "LOSE_BELOW", "TAG",
 	# Team Bucciarati (2026-11-30): LOSE waits for the battle like WIN ("If you lose this Battle, …"); STAYS: the hero
 	# is its player's activated hero and Stays this turn (with REQUIRE: "Play this card only if your Hero Stays").
-	"LOSE", "STAYS"]
+	"LOSE", "STAYS",
+	# DQ2 (2026-12-09), see docs/fx-keywords.md, "Words that came with DQ2".
+	"HAS_EVO", "OPP_TAG", "TWO_ON_ONE", "NO_BATTLE", "PUT_ENERGY", "KO_LAST_TURN", "IN_PLAY", "ALLIES", "GRAVE_CARD", "WIN_HALF"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
-const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW", "LOSE"]
+const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW", "LOSE", "WIN_HALF"]
 ## Verbs of a BATTLE IF WIN line that arm as the card is played and count only on a win: they change how the win
 ## itself is dealt (the hit, where the loser flies), which is over by the time the other IF WIN lines run.
 const ARMED_VERBS: Array[String] = ["FULL_HIT", "HIT_ALL", "AIM_KNOCKBACK"]
@@ -141,6 +144,24 @@ const VERBS: Dictionary[String, Array] = {
 	"SILENCE": [false, 0],      # SILENCE  (stage, passive: in a battle the heroes on it have no ability)
 	"KB_BONUS": [false, 1],     # KB_BONUS <n>  (stage, passive: a battle's knockback on it is n more)
 	"KO_DRAW": [false, 1],      # KO_DRAW <n>  (stage, passive: the player of a hero KO'd on it draws n)
+	# DQ2 (2026-12-09), see docs/fx-keywords.md:
+	"PERMANENT": [false, 0],    # PERMANENT [RING_OUT]  (passive, on an Evolution or Equipment: no card removes it; RING_OUT: it stays through a ring-out too)
+	"REMOVE_EQUIP": [true, 1],  # REMOVE_EQUIP <target> {Tag} [ALL]  (an Equipment with the tag comes off that hero; ALL: every one)
+	"UNEQUIP": [false, 2],      # UNEQUIP <hero id> {Tag}  (which Equipment of a REMOVE_EQUIP; written by the runtime)
+	"REVIVE": [false, 1],       # REVIVE <n>  (a KO'd hero of the player comes back in its start zone as the base hero with n HP)
+	"DIG": [false, 2],          # DIG <n> {Tag}  (look at the top n cards of the deck; one with the tag may go to the hand, the rest to the bottom in a random order)
+	"SCRY": [false, 0],         # SCRY  (the player looks at the top card of the deck and may put it on the bottom)
+	"SET_HP_LATER": [true, 1],  # SET_HP_LATER <target> <n>  (as the End phase starts those heroes are at n HP)
+	"SET_COST": [true, 1],      # SET_COST <ME|OPP> <n> [filters] [LATER] [IF_KO]  (the next card it fits costs n: this turn, or LATER next turn; IF_KO: only if the player KO'd an opponent's hero this turn)
+	"TALLY": [false, 1],        # TALLY <n>  (counts on the card whose line it is; the actions after it run on the n-th time only)
+	"LOCK_STAGE": [false, 1],   # LOCK_STAGE <turns>  (heroes on the stage SELF stands on can't Roll, be in a battle or put Energy into it)
+	"COPY_ABILITY": [true, 0],  # COPY_ABILITY <target> [TURN]  (this turn SELF has that hero's ability in place of its own)
+	"TRADE_IN": [false, 2],     # TRADE_IN {Card name} <n>  (on the card itself: a card called that may go from the hand or the hero to the graveyard, then this card costs ±n)
+	"MELT": [false, 1],         # MELT {Tag} [{Tag that counts twice}]  (any number of the player's equipped cards with the tag go to the graveyard; COUNT is how much)
+	"TUCK": [false, 1],         # TUCK <n>  (the Assist whose line it is goes into its player's deck as the n-th card from the top)
+	"BATTLE_PRIZE": [false, 1], # BATTLE_PRIZE <n> [filters]  (the winner of the next battle plays their next card that fits for ±n)
+	"WALK": [true, 1],          # WALK <target> <n>  (ROLL line of a card in play: as the Roll phase starts, that hero, if it Rolls, may move up to n spaces instead of being thrown)
+	"DISCARD_FOR_LAST": [false, 0], # DISCARD_FOR_LAST  (the player discards half the cost, rounded up, of the last Battle Phase card an opponent played in this battle)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]
@@ -157,9 +178,10 @@ const HERO_TARGETS: Array[String] = ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "A
 ## Targets that are one hero the player picks (asked for when several fit).
 const PICKED_TARGETS: Array[String] = ["ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY"]
 const PLAYER_TARGETS: Array[String] = ["ME", "OPP"]
-const STATS: Array[String] = ["PWR", "DMG", "KB", "RNG", "HP"]
+## WGT (DQ2): the hero's weight, under PASSIVE only ("The equipped Hero gets +1 Weight").
+const STATS: Array[String] = ["PWR", "DMG", "KB", "RNG", "HP", "WGT"]
 const COUNTERS: Array[String] = ["TRAIT_EQUIPPED", "CORES", "MISSING_HP", "ENERGY", "LOW_HP_FRIENDLY", "LOW_HP_OTHER_FRIENDLY", "COUNT",
-	"OPP_IN_BATTLE", "HP", "GRAVE"]
+	"OPP_IN_BATTLE", "HP", "GRAVE", "OPP_HP"]
 
 var when: String = "PLAY"
 var once: bool = false
