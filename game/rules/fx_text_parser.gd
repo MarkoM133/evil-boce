@@ -156,7 +156,7 @@ static func parse(card: CardDef) -> Dictionary:
 			continue
 		# "If Dai has 5 or less HP, his Evolution cards cost 2 Energy less and heal him 3 HP.": a cheaper Evolution
 		# while he is that low, and a heal as one is played for him then.
-		var low_evo: RegExMatch = _rx("^if self has (\\d+) or less hp, (?:his|her|its|their) evolution cards cost (\\d+) energy less and heal (?:him|her|it|them) (\\d+) hp$").search(low)
+		var low_evo: RegExMatch = _rx("^if self has (\\d+) (?:or less hp|hp or less), (?:his|her|its|their) evolution cards cost (\\d+) energy less and heal (?:him|her|it|them) (\\d+) hp$").search(low)
 		if low_evo != null:
 			lines.append("PASSIVE IF LOW_HP %s: COST ME -%s EVOLUTION FOR_SELF" % [low_evo.get_string(1), low_evo.get_string(2)])
 			lines.append("PLAYED IF TAG ANY EVOLUTION FOR_SELF HP_BEFORE %s: HEAL SELF %s" % [low_evo.get_string(1), low_evo.get_string(3)])
@@ -363,7 +363,7 @@ static func _parse_sentence(sentence: String, card: CardDef, prev: FxEffect = nu
 	# The phase the sentence names, for a line that watches cards being played (read before "m" is used again).
 	var in_phase: Array = ["PHASE", e.when] if m != null else []
 	# "Battle Phase: If Hyunckel would take 5 or less DMG, you may put this Assist into the graveyard instead."
-	m = _rx("^if (.+?) would take (\\d+) or less dmg, you may put this assist into the graveyard instead$").search(low)
+	m = _rx("^if (.+?) would take (\\d+) (?:or less dmg|dmg or less), you may put this assist into the graveyard instead$").search(low)
 	if m != null and not _subject(m.get_string(1)).is_empty():
 		e.when = "PASSIVE"
 		e.actions = [_act("SHIELD", _subject(m.get_string(1)), [m.get_string(2)])]
@@ -394,7 +394,7 @@ static func _parse_sentence(sentence: String, card: CardDef, prev: FxEffect = nu
 		e.when = "PLAYED"
 		watch.append_array(in_phase)
 		e.set_cond("TAG", watch)
-	m = _rx("^if self has (\\d+) or less hp, (.*)$").search(low)
+	m = _rx("^if self has (\\d+) (?:or less hp|hp or less), (.*)$").search(low)
 	if m != null:
 		e.set_cond("LOW_HP", [m.get_string(1)])
 		low = m.get_string(2)
@@ -648,7 +648,7 @@ static func _match(low: String) -> Array[Dictionary]:
 	m = _rx("^if the last battle phase card your opponent played (?:is|was) an? \\{([^}]+)\\} card, put it into the graveyard$").search(low)
 	if m != null:
 		return [_act("NEGATE_LAST", "", ["{%s}" % m.get_string(1)])]
-	m = _rx("^if the last battle phase card your opponent played was played for a hero with (\\d+) or more range, put it into the graveyard$").search(low)
+	m = _rx("^if the last battle phase card your opponent played was played for a hero with (\\d+) (?:or more range|range or more), put it into the graveyard$").search(low)
 	if m != null:
 		return [_act("NEGATE_LAST", "", ["RANGE", m.get_string(1)])]
 	# Assists taken and gained.
@@ -778,7 +778,9 @@ static func _match(low: String) -> Array[Dictionary]:
 	if _rx("^(?:your )?opponent's heroes (?:can't|cannot) claim a stage this turn$").search(low) != null:
 		return [_act("NO_CLAIM", "OPP", [])]
 	# "deactivate a Core to play a {Sword} Equipment with a cost of 3 or less without paying its cost" (Zoro)
-	m = _rx("^(?:deactivate a core to )?play an? (?:\\{([^}]+)\\} )?(action|equipment|assist)?(?: card)? ?with a cost of (\\d+) or less (?:without paying its cost|for free)$").search(low)
+	# The cost may name Energy ("a cost of 2 Energy or less"), the kind of card may be left out ("a {Mage} card"), and
+	# the cost may be the verb ("that costs 3 Energy or less": the form of the text guide since 2026-12-09).
+	m = _rx("^(?:deactivate a core to )?play an? (?:\\{([^}]+)\\} )?(?:(action|equipment|assist)|card)?(?: card)? ?(?:with a cost of|that costs?) (\\d+)(?: energy)? or less (?:without paying its cost|for free)$").search(low)
 	if m != null:
 		var args: Array = [m.get_string(3)]
 		if not m.get_string(1).is_empty():
@@ -841,7 +843,7 @@ static func _match(low: String) -> Array[Dictionary]:
 
 	# "Your {Haki} cards cost 1 less to play", "Your Equipment cards cost 1 Energy less", "Your {Fire} and {Explosion}
 	# cards that cost 3 cost 1 Energy less" (2026-11-22: several tags, a card type, a printed cost).
-	m = _rx("^your (?:\\{([^}]+)\\}(?: (?:and|or) \\{([^}]+)\\})? )?(equipment |evolution |action |assist )?cards(?: that cost (\\d+))? cost (\\d+) (?:energy )?(less|more)(?: to play)?$").search(low)
+	m = _rx("^your (?:\\{([^}]+)\\}(?: (?:and|or) \\{([^}]+)\\})? )?(equipment |evolution |action |assist )?cards(?: that cost (\\d+)(?: energy)?)? cost (\\d+) (?:energy )?(less|more)(?: to play)?$").search(low)
 	if m != null:
 		var cost_args: Array = [("-" if m.get_string(6) == "less" else "") + m.get_string(5)]
 		for g: int in [1, 2]:
@@ -1004,7 +1006,7 @@ static func _counter(raw: String) -> PackedStringArray:
 	if m != null:
 		return PackedStringArray(["GRAVE", _trait_case("{%s}" % m.get_string(2)), m.get_string(1) if not m.get_string(1).is_empty() else "1"])
 	# "friendly Hero who has 5 or less HP" / "with 5 HP or less"; "other" leaves the hero itself out.
-	m = _rx("^(other )?friendly (?:character|hero) (?:who has (\\d+) or less hp|with (\\d+) hp or less)$").search(s)
+	m = _rx("^(other )?friendly (?:character|hero) (?:who has (\\d+) (?:or less hp|hp or less)|with (\\d+) hp or less)$").search(s)
 	if m != null:
 		var n: String = m.get_string(2) if not m.get_string(2).is_empty() else m.get_string(3)
 		return PackedStringArray(["LOW_HP_OTHER_FRIENDLY" if not m.get_string(1).is_empty() else "LOW_HP_FRIENDLY", n])

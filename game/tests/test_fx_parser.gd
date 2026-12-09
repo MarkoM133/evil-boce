@@ -159,6 +159,15 @@ func test_wording_2026_11_05() -> void:
 		"BATTLE IF OPP_EQUIPPED {Sword}: BUFF SELF PWR 1000\nBATTLE BONUS IF OPP_EQUIPPED {Sword}: BUFF SELF PWR 1000")
 	_assert_fx(_fx("Hero", "Zoro", "Postroll Phase Once Per Turn: Zoro may deactivate a Core to play a {Sword} Equipment with a cost of 3 or less without paying its cost."),
 		"POSTROLL ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; FREE_PLAY 3 {Sword} Equipment")
+	# The cost with the word Energy, the kind of card left out, and a line break after the phase.
+	_assert_fx(_fx("Hero", "Zoro", "Postroll Phase Once Per Turn: Zoro may deactivate a Core to play a {Sword} Equipment with a cost of 3 Energy or less without paying its cost."),
+		"POSTROLL ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; FREE_PLAY 3 {Sword} Equipment")
+	_assert_fx(_fx("Hero", "Quill", "Battle Phase Once Per Turn: \nQuill may deactivate a Core to play a {Mage} card with a cost of 2 Energy or less without paying its cost."),
+		"BATTLE ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; FREE_PLAY 2 {Mage}")
+	# A cost that is a condition names Energy too ("cards that cost 3 Energy cost 1 Energy less").
+	for cost_text: String in ["that cost 3 cost 1 Energy less", "that cost 3 Energy cost 1 Energy less"]:
+		_assert_fx(_fx("Assist", "Ember", "Battle Phase: Your {Fire} and {Explosion} cards %s." % cost_text),
+			"PASSIVE: COST ME -1 {Fire} {Explosion} COSTS 3")
 	_assert_fx(_fx("Action", "Full Body Armament Haki", "Preroll Phase: Your Hero is immune to Knockback this turn.\nBlue Bonus: They take 1 less DMG from each source.", {"color": "None", "bonusColors": ["Blue"]}),
 		"PREROLL: STATUS SELF IMMUNE_KB TURN\nPREROLL BONUS: DAMAGE_MOD SELF -1 TURN")
 	_assert_fx(_fx("Action", "Parage Shot", "Battle Phase: If you win this Battle, remove the top Evolution from the Opponent's Hero in this Battle."), "BATTLE IF WIN: REMOVE_EVO ENEMY")
@@ -262,3 +271,27 @@ func test_tags_and_names() -> void:
 func test_bare_stat_line() -> void:
 	_assert_fx(_fx("Combo", "Flares", "Battle Phase: \n+4 DMG\nAs an additional cost, your Hero takes 3 DMG.\n{Ember} Bonus: Do not pay the additional cost."),
 		"BATTLE: BUFF SELF DMG 4\nPASSIVE: COST_DAMAGE 3\nPASSIVE INSTEAD BONUS {Ember}: COST_DAMAGE 0")
+
+## Text guide, 2026-12-09: a stat or Energy stands right after its number and "or less" / "or more" closes the phrase
+## ("5 HP or less", "that costs 3 Energy or less"). The older order is read the same way.
+func test_a_stat_stands_right_after_its_number() -> void:
+	var pairs: Array = [
+		["Hero", "Shanks", "Shanks gets +1000 Power for each other friendly Hero who has 5 or less HP.",
+			"Shanks gets +1000 Power for each other friendly Hero who has 5 HP or less."],
+		["Hero", "Dai", "If Dai has 5 or less HP, his Evolution cards cost 2 Energy less and heal him 3 HP.",
+			"If Dai has 5 HP or less, his Evolution cards cost 2 Energy less and heal him 3 HP."],
+		["Assist", "Bartos", "Battle Phase: If Hyunckel would take 5 or less DMG, you may put this Assist into the graveyard instead.",
+			"Battle Phase: If Hyunckel would take 5 DMG or less, you may put this Assist into the graveyard instead."],
+		["Action", "Wave Slash", "Battle Phase: If the last Battle Phase card your Opponent played was played for a Hero with 4 or more Range, put it into the graveyard.",
+			"Battle Phase: If the last Battle Phase card your Opponent played was played for a Hero with 4 Range or more, put it into the graveyard."],
+		["Hero", "Zoro", "Postroll Phase Once Per Turn: Zoro may deactivate a Core to play a {Sword} Equipment with a cost of 3 or less without paying its cost.",
+			"Postroll Phase Once Per Turn: Zoro may deactivate a Core to play a {Sword} Equipment that costs 3 Energy or less without paying its cost."],
+		["Hero", "Quill", "Battle Phase Once Per Turn: Quill may deactivate a Core to play a {Mage} card with a cost of 2 or less without paying its cost.",
+			"Battle Phase Once Per Turn: Quill may deactivate a Core to play a {Mage} card that costs 2 Energy or less without paying its cost."],
+	]
+	for p: Array in pairs:
+		var was: CardDef = _fx(str(p[0]), str(p[1]), str(p[2]), {"traits": ["Hyunckel"]})
+		var now: CardDef = _fx(str(p[0]), str(p[1]), str(p[3]), {"traits": ["Hyunckel"]})
+		assert_ne(was.fx, "", "the older order is read: %s" % p[2])
+		assert_eq(now.fx, was.fx, "text: %s" % p[3])
+		assert_eq(now.unparsed.size(), 0, "unparsed: %s" % ", ".join(now.unparsed))

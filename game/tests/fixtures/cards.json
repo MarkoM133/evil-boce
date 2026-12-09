@@ -1203,6 +1203,69 @@
         "General"
       ],
       "text": "Postroll Phase: The Terrain of a Stage your Hero stands on becomes Fire."
+    },
+    {
+      "id": "TA-063",
+      "name": "Quebec",
+      "type": "Hero",
+      "color": "Red",
+      "wt": 2,
+      "stats": {
+        "hp": 10,
+        "dmg": 3,
+        "pwr": 2000,
+        "rng": 3,
+        "kb": 2
+      },
+      "traits": [
+        "Mage"
+      ],
+      "text": "x",
+      "fx": "BATTLE ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; FREE_PLAY 2 {Mage}"
+    },
+    {
+      "id": "TF-060",
+      "name": "Spark",
+      "type": "Action",
+      "color": "Red",
+      "cost": 2,
+      "traits": [
+        "Mage & Brave Hero",
+        "Fire"
+      ],
+      "bonus": {
+        "pwr": 2000
+      },
+      "text": "x",
+      "fx": "BATTLE:"
+    },
+    {
+      "id": "TF-061",
+      "name": "Big Spark",
+      "type": "Action",
+      "color": "Red",
+      "cost": 3,
+      "traits": [
+        "Mage & Brave Hero",
+        "Fire"
+      ],
+      "bonus": {
+        "pwr": 3000
+      },
+      "text": "x",
+      "fx": "BATTLE:"
+    },
+    {
+      "id": "TF-062",
+      "name": "Mend",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "Mage"
+      ],
+      "text": "x",
+      "fx": "PREROLL: HEAL SELF 1"
     }
   ]
 }
