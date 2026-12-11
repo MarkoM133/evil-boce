@@ -801,6 +801,12 @@ static func _match(low: String) -> Array[Dictionary]:
 		if not target.is_empty():
 			return [_act("STATUS", target, ["IMMUNE_KB", "TURN"])]
 
+	# "Move a Stage you are standing on up to 5 spaces (It may be placed outside of the central area but not in 3
+	# space of another Stage)." (MOVE_STAGE, DQ2): the brackets say what the verb does anyway.
+	m = _rx("^move (?:a|the) stage (?:you are|your hero is|self is) standing on up to (\\d+) spaces?(?:\\s*\\(.*\\))?$").search(low)
+	if m != null:
+		return [_act("MOVE_STAGE", "", [m.get_string(1)])]
+
 	# "This turn, when your Hero Rolls, their ball passes through other balls and Walls and doesn't pick up Cores."
 	# (GHOST, DQ2).
 	if _rx("^(?:this turn,? )?when (?:your hero|self) rolls,? (?:their|its|his|her) ball passes through other balls and walls and (?:doesn't|does not) pick up cores$").search(low) != null:

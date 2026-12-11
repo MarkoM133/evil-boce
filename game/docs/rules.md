@@ -457,6 +457,14 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   closest to where it stood (`_walk_end`, Marko 2026-12-11; `walk_blocked` when that is its own hex); it is still
   not thrown. The bot walks when the best hex it can walk to scores within `Bot.WALK_SURE` of its best throw
   (a walk cannot miss).
+- **A stage that is moved** (MOVE_STAGE, Marko 2026-12-11; `stage_move_options`, `move_stage`): a hex choice of
+  where its middle goes (the decision carries `stage`). Only `center` changes on the stage, so all that is its own
+  goes with it. Heroes and companions whose hex it covers ride (`moved` with `by: "stage"`, no claim is lost:
+  nobody left the stage). Walls under it lose those hexes (`wall_broken`, then `wall_gone` for an empty one); a
+  hero under a rider goes to the free hex of the stage nearest to it (`by: "stage_push"`); cores under it go to a
+  random free hex in rings 2 to 4 round the new middle (`GameState.random_int`, so replays and guests agree).
+  Assumed: a wall of several hexes loses only the hexes under the stage; a hero the stage has no free hex for
+  goes to the nearest free hex beside it; a destination that would put a rider's ball off the map is not offered.
 - **A look at the deck** (DIG, SCRY) is a decision marked `private`: the network host blanks its options, cards and
   prompt for every other seat.
 - **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers

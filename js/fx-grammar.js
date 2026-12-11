@@ -42,7 +42,7 @@ export const VERBS = {
   DRAW_LATER: [true, 1], SOFT_WALL: [false, 0], SILENCE: [false, 0], KB_BONUS: [false, 1], KO_DRAW: [false, 1],
   // DQ2 (2026-12-09): game/docs/fx-keywords.md, "Words that came with DQ2".
   PERMANENT: [false, 0], REMOVE_EQUIP: [true, 1], UNEQUIP: [false, 2], REVIVE: [false, 1], DIG: [false, 2], SCRY: [false, 0],
-  SET_HP_LATER: [true, 1], SET_COST: [true, 1], TALLY: [false, 1], LOCK_STAGE: [false, 1], COPY_ABILITY: [true, 0], TRADE_IN: [false, 2],
+  SET_HP_LATER: [true, 1], SET_COST: [true, 1], TALLY: [false, 1], LOCK_STAGE: [false, 1], MOVE_STAGE: [false, 1], COPY_ABILITY: [true, 0], TRADE_IN: [false, 2],
   MELT: [false, 1], TUCK: [false, 1], BATTLE_PRIZE: [false, 1], WALK: [true, 1], DISCARD_FOR_LAST: [false, 0],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).

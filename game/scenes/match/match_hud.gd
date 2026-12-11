@@ -5721,7 +5721,17 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			# A walk in place of a throw says so itself ("walked").
 			if str(e.get("by", "")) == "walk":
 				return ""
+			# Carried by a stage that is moved: the stage's line says it. Landed on by one: it makes room.
+			if str(e.get("by", "")) == "stage":
+				return ""
+			if str(e.get("by", "")) == "stage_push":
+				return dot + "%s makes room on the stage." % _hero_b(hero)
 			return dot + "%s moves." % _hero_b(hero)
+		"stage_moved":
+			var moved_st: StageState = state.stage(str(e.get("stage", "")))
+			return dot + "%s is moved, with everything that stands on it." % (_card_b(moved_st.card_id) if moved_st != null else "A stage")
+		"wall_broken":
+			return dot + "A wall breaks under the stage."
 		"walked":
 			var far: int = JsonUtil.as_int(e.get("steps", 0))
 			return dot + "%s walks %d hex%s instead of being thrown." % [_hero_b(hero), far, "" if far == 1 else "es"]

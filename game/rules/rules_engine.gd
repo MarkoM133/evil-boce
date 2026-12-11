@@ -3683,6 +3683,141 @@ func revive(s: GameState, h: HeroState, hp: int) -> void:
 	s.event("revived", {"hero": h.id, "hp": h.hp})
 
 
+## MOVE_STAGE (DQ2, Marko 2026-12-11): the centres stage `st` may be moved to, up to `reach` hexes from where it
+## lies. It lands whole on the map, anywhere (not only in the middle third), as far from the other stages as the
+## setup asks, and with every hero that rides it still on the map. A locked stage does not move; a claimed one does.
+func stage_move_options(s: GameState, st: StageState, reach: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if st == null or not st.placed or st.locked_until >= s.turn:
+		return out
+	var gap: int = s.settings.effective_stage_gap()
+	var riders: Array[HeroState] = s.heroes_on_stage(st)
+	for a: Vector2i in Hex.spiral(st.center, reach):
+		if a == st.center:
+			continue
+		var ok: bool = true
+		for cell: Vector2i in Hex.spiral(a, 1):
+			if not s.map().contains(cell):
+				ok = false
+		for other: StageState in s.stages:
+			if other != st and other.placed and Hex.distance(a, other.center) < gap + 3:
+				ok = false
+		for h: HeroState in riders:
+			for cell: Vector2i in Hex.spiral(h.hex + a - st.center, 1 if h.big else 0):
+				if not s.map().contains(cell):
+					ok = false
+		if ok:
+			out.append(a)
+	return out
+
+
+## MOVE_STAGE: stage `st` goes to `to` with all that is its own (the Energy in it, its claim, its terrain, its
+## lock) and with everything that stands on it: every hero and companion whose hex it covers, each on the same hex
+## of the stage as before. Anything may lie where it lands:
+## - walls under it (and under a hero it carries) are broken, hex by hex;
+## - a hero or companion standing there stays where it is, now on the stage; one that a carried hero lands on moves
+##   to the free hex of the stage nearest to it, or the nearest free hex when the stage has none: no DMG, no
+##   ring-out, nothing lost;
+## - cores under it fly off, each to a random free hex off every stage within 3 of this one (nearer rings first
+##   when there is none; the match's seed, so every seat sees the same).
+func move_stage(s: GameState, st: StageState, to: Vector2i, card: String = "") -> void:
+	if st == null or not st.placed or to == st.center:
+		return
+	var from: Vector2i = st.center
+	var delta: Vector2i = to - from
+	var riders: Array[HeroState] = s.heroes_on_stage(st)
+	var carried: Array[CompanionState] = []
+	for c: CompanionState in s.companions:
+		if st.covers(c.hex):
+			carried.append(c)
+	st.center = to
+	s.event("stage_moved", {"stage": st.id, "from": Hex.to_json(from), "to": Hex.to_json(to), "card": card})
+	for h: HeroState in riders:
+		h.hex += delta
+		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex), "by": "stage"})
+	for c: CompanionState in carried:
+		var c_from: Vector2i = c.hex
+		c.hex += delta
+		s.event("companion_moved", {"id": c.id, "from": Hex.to_json(c_from), "hex": Hex.to_json(c.hex), "why": "stage"})
+	# What it lands on: the hexes of the stage and of all it carries.
+	var landed: Dictionary[Vector2i, bool] = {}
+	for cell: Vector2i in st.footprint():
+		landed[cell] = true
+	var taken: Dictionary[Vector2i, bool] = {}
+	for h: HeroState in riders:
+		for cell: Vector2i in s.footprint(h):
+			landed[cell] = true
+			taken[cell] = true
+	for c: CompanionState in carried:
+		taken[c.hex] = true
+	for i: int in range(s.walls.size() - 1, -1, -1):
+		var w: WallState = s.walls[i]
+		var broken: Array = []
+		for cell: Vector2i in w.hexes.duplicate():
+			if landed.has(cell):
+				w.hexes.erase(cell)
+				broken.append(Hex.to_json(cell))
+		if broken.is_empty():
+			continue
+		s.event("wall_broken", {"id": w.id, "hexes": broken, "by": "stage"})
+		if w.hexes.is_empty():
+			s.event("wall_gone", {"id": w.id})
+			s.walls.remove_at(i)
+	# Who stood where a carried one now stands makes room.
+	for h: HeroState in s.heroes:
+		if not h.is_on_map() or riders.has(h):
+			continue
+		var under: bool = false
+		for cell: Vector2i in s.footprint(h):
+			if taken.has(cell):
+				under = true
+		if not under:
+			continue
+		h.hex = _seat_by_stage(s, st, h)
+		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex), "by": "stage_push"})
+		arrive(s, h)
+	for c: CompanionState in s.companions:
+		if carried.has(c) or not taken.has(c.hex):
+			continue
+		var spots: Array[Vector2i] = _nearest_free(s, c.hex, null)
+		if spots.is_empty():
+			continue
+		var c_was: Vector2i = c.hex
+		c.hex = spots[0]
+		s.event("companion_moved", {"id": c.id, "from": Hex.to_json(c_was), "hex": Hex.to_json(c.hex), "why": "stage"})
+	for c: CoreState in s.cores:
+		if c.place != CoreState.ON_FIELD or not st.covers(c.hex):
+			continue
+		var spots: Array[Vector2i] = []
+		for k: int in range(2, s.settings.map_size * 2):
+			for cell: Vector2i in Hex.ring(to, k):
+				if s.map().contains(cell) and _core_spot_error(s, c, cell, -1).is_empty():
+					spots.append(cell)
+			# Rings 2 to 4 are the hexes within 3 of the stage; farther only when none of those is free.
+			if k >= 4 and not spots.is_empty():
+				break
+		if spots.is_empty():
+			continue
+		c.hex = spots[s.random_int(spots.size())]
+		s.event("core_moved", {"core": c.id, "hex": Hex.to_json(c.hex), "why": "stage"})
+	for h: HeroState in riders:
+		arrive(s, h)
+
+
+## Where a hero that a moved stage's passenger landed on goes: the free hex of the stage nearest to it, else the
+## nearest free hex.
+func _seat_by_stage(s: GameState, st: StageState, h: HeroState) -> Vector2i:
+	var best: Vector2i = h.hex
+	var found: bool = false
+	for cell: Vector2i in st.footprint():
+		if s.is_free(cell, h.big, h) and (not found or Hex.distance(cell, h.hex) < Hex.distance(best, h.hex)):
+			best = cell
+			found = true
+	if found:
+		return best
+	return nearest_free(s, h.hex, h)
+
+
 ## The stage the hero stands on is locked now (LOCK_STAGE): it can't Roll, can't be in a battle, and nobody puts
 ## Energy into that stage.
 func stage_locked(s: GameState, h: HeroState) -> bool:

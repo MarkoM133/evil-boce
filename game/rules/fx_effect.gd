@@ -155,6 +155,7 @@ const VERBS: Dictionary[String, Array] = {
 	"SET_COST": [true, 1],      # SET_COST <ME|OPP> <n> [filters] [LATER] [IF_KO]  (the next card it fits costs n: this turn, or LATER next turn; IF_KO: only if the player KO'd an opponent's hero this turn)
 	"TALLY": [false, 1],        # TALLY <n>  (counts on the card whose line it is; the actions after it run on the n-th time only)
 	"LOCK_STAGE": [false, 1],   # LOCK_STAGE <turns>  (heroes on the stage SELF stands on can't Roll, be in a battle or put Energy into it)
+	"MOVE_STAGE": [false, 1],   # MOVE_STAGE <reach>  (the stage SELF stands on moves up to that many hexes, with all that stands on it)
 	"COPY_ABILITY": [true, 0],  # COPY_ABILITY <target> [TURN]  (this turn SELF has that hero's ability in place of its own)
 	"TRADE_IN": [false, 2],     # TRADE_IN {Card name} <n>  (on the card itself: a card called that may go from the hand or the hero to the graveyard, then this card costs ±n)
 	"MELT": [false, 1],         # MELT {Tag} [{Tag that counts twice}]  (any number of the player's equipped cards with the tag go to the graveyard; COUNT is how much)

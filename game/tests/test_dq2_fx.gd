@@ -70,6 +70,7 @@ const CARDS: Array = [
 	{"id": "TQ-027", "name": "Ward", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: STATUS SELF WARDED TURN; HEAL SELF 1"},
 	{"id": "TQ-028", "name": "Smoke", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "POSTROLL: REQUIRE ON_STAGE\nPOSTROLL: LOCK_STAGE 2"},
+	{"id": "TQ-070", "name": "Lever", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: MOVE_STAGE 5"},
 	{"id": "TQ-035", "name": "Mudslide", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 1000},
 		"fx": "BATTLE: TERRAIN Mud ENEMY 2"},
 	# Abilities.
@@ -1282,3 +1283,133 @@ func test_the_bot_walks_onto_a_stage_in_reach() -> void:
 	var positions_t: Dictionary[String, Vector2] = {}
 	var throw: Move = Bot.new(1, Bot.Level.HARD).next_move(engine, t, 0, positions_t, tuning)
 	assert_true(throw.data.has("dir"))
+
+
+# --- A stage that is moved (Marko 2026-12-11) ---------------------------------------------------------
+
+func test_a_stage_is_moved_with_all_that_stands_on_it_and_all_that_is_its_own() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var a: HeroState = s.hero(ALPHA)
+	assert_ne(_play(s, 0, "TQ-070"), "", "the hero stands on no stage")
+	var st: StageState = _stage(s, "TS-001", a.hex + Hex.DIRECTIONS[0])
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 2)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 3, 2)
+	st.progress = {0: 5, 1: 3}
+	st.terrain_override = "Mud"
+	var other: StageState = _stage(s, "TS-002", st.center + Hex.DIRECTIONS[1] * 9)
+	assert_true(st.covers(a.hex) and st.covers(e.hex) and not st.covers(b.hex))
+	assert_eq(_play(s, 0, "TQ-070"), "")
+	var ask: Dictionary = _ask(s)
+	assert_eq(str(ask.get("kind", "")), "hex")
+	var options: Array = JsonUtil.as_array(ask.get("options", []))
+	var was: Vector2i = st.center
+	assert_false(options.has(Hex.to_json(was)), "it has to move")
+	assert_true(options.has(Hex.to_json(was + Hex.DIRECTIONS[1] * 5)), "five hexes off")
+	assert_false(options.has(Hex.to_json(was + Hex.DIRECTIONS[1] * 6)), "not six")
+	var gap: int = s.settings.effective_stage_gap()
+	for o: Variant in options:
+		assert_true(Hex.distance(JsonUtil.as_hex(o), other.center) >= gap + 3, "as far from another stage as the setup asks")
+	# Outside the middle third is fine (the setup's rule is not asked).
+	var outside: bool = false
+	for o: Variant in options:
+		if not s.in_middle_third(JsonUtil.as_hex(o)):
+			outside = true
+	assert_true(outside)
+	var to: Vector2i = was + Hex.DIRECTIONS[4] * 3
+	var a_was: Vector2i = a.hex
+	var e_was: Vector2i = e.hex
+	var b_was: Vector2i = b.hex
+	assert_ne(_choose(s, 0, Hex.to_json(was + Hex.DIRECTIONS[1] * 6)), "", "an answer that is not on offer")
+	assert_eq(_choose(s, 0, Hex.to_json(to)), "")
+	assert_eq(st.center, to)
+	assert_eq(a.hex, a_was + Hex.DIRECTIONS[4] * 3, "its own hero rides it")
+	assert_eq(e.hex, e_was + Hex.DIRECTIONS[4] * 3, "and the opponent's on it")
+	assert_eq(b.hex, b_was, "a hero beside it stays")
+	assert_eq(st.progress, {0: 5, 1: 3}, "the Energy in it")
+	assert_eq(st.terrain_override, "Mud", "its terrain")
+	assert_eq(_events(s, "stage_moved").size(), 1)
+	assert_eq(_events(s, "stage_knocked_off").size(), 0, "nobody left the stage")
+	assert_eq(GameState.from_dict(s.to_dict()).stages[0].center, to)
+
+
+func test_a_claimed_stage_moves_and_a_locked_one_does_not() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var a: HeroState = s.hero(ALPHA)
+	var st: StageState = _stage(s, "TS-001", a.hex)
+	st.claimed_by = 1
+	assert_eq(_play(s, 0, "TQ-070"), "", "a claimed stage, the opponent's too")
+	assert_eq(_choose(s, 0, Hex.to_json(st.center + Hex.DIRECTIONS[0] * 2)), "")
+	assert_eq(st.claimed_by, 1)
+	assert_true(st.covers(a.hex))
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	var lt: StageState = _stage(t, "TS-001", t.hero(ALPHA).hex)
+	lt.locked_until = t.turn
+	assert_ne(_play(t, 0, "TQ-070"), "", "a locked stage stays")
+	assert_true(engine.stage_move_options(t, lt, 5).is_empty())
+	lt.center += Hex.DIRECTIONS[0] * 9
+	lt.locked_until = -1
+	assert_ne(_play(t, 0, "TQ-070"), "", "not standing on it")
+
+
+func test_a_moved_stage_breaks_walls_seats_heroes_and_scatters_cores() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var a: HeroState = s.hero(ALPHA)
+	var st: StageState = _stage(s, "TS-001", a.hex)
+	var to: Vector2i = st.center + Hex.DIRECTIONS[0] * 4
+	# A wall of two hexes, one under where the stage lands; a hero on the hex the carried one lands on; a hero on
+	# another hex of that spot; two cores there and one beside it.
+	var w := WallState.new()
+	w.id = "wall:1"
+	w.hexes.append(to + Hex.DIRECTIONS[1])
+	w.hexes.append(to + Hex.DIRECTIONS[1] * 2)
+	s.walls.append(w)
+	var whole := WallState.new()
+	whole.id = "wall:2"
+	whole.hexes.append(to + Hex.DIRECTIONS[2])
+	s.walls.append(whole)
+	var e: HeroState = _put(s, ECHO, 0, 0)
+	e.hex = to
+	var f: HeroState = _put(s, FOXTROT, 0, 0)
+	f.hex = to + Hex.DIRECTIONS[3]
+	var cores: Array[CoreState] = []
+	for i: int in 3:
+		var c := CoreState.new()
+		c.id = "core:t%d" % i
+		c.card_id = "CR1-001"
+		c.owner = 1
+		c.place = CoreState.ON_FIELD
+		c.hex = to + [Hex.DIRECTIONS[4], Hex.DIRECTIONS[5], Hex.DIRECTIONS[5] * 2][i]
+		s.cores.append(c)
+		cores.append(c)
+	var beside: Vector2i = cores[2].hex
+	var e_hp: int = e.hp
+	assert_eq(_play(s, 0, "TQ-070"), "")
+	assert_true(JsonUtil.as_array(_ask(s).get("options", [])).has(Hex.to_json(to)), "anything may lie where it lands")
+	assert_eq(_choose(s, 0, Hex.to_json(to)), "")
+	assert_eq(a.hex, to)
+	assert_eq(w.hexes, [to + Hex.DIRECTIONS[1] * 2] as Array[Vector2i], "the wall hex under it is broken, the rest stands")
+	assert_false(s.walls.has(whole), "a wall wholly under it is gone")
+	assert_eq(s.walls.size(), 1)
+	assert_ne(e.hex, to, "the hero the carried one landed on made room")
+	assert_true(st.covers(e.hex), "on the stage")
+	assert_eq(Hex.distance(e.hex, to), 1)
+	assert_eq(e.hp, e_hp, "no DMG")
+	assert_true(e.is_on_map(), "no ring-out")
+	assert_eq(f.hex, to + Hex.DIRECTIONS[3], "a hero on another hex of it stays, now on the stage")
+	for i: int in 2:
+		assert_false(st.covers(cores[i].hex), "a core under it flew off")
+		assert_true(Hex.distance(cores[i].hex, to) <= 4, "within 3 of the stage")
+		assert_null(s.stage_at(cores[i].hex))
+		assert_null(s.hero_at(cores[i].hex))
+	assert_ne(cores[0].hex, cores[1].hex)
+	assert_eq(cores[2].hex, beside, "a core beside it stays")
+	# The same seed, the same hexes: every seat sees the cores land alike.
+	assert_eq(_events(s, "core_moved").size(), 2)
+
+
+func test_the_stage_move_is_read_from_the_cards_text() -> void:
+	assert_eq(catalog.get_card("TQ-070").unparsed.size(), 0)
+	var worded: CardDef = CardDef.from_card({"id": "TQ-071", "name": "Lever", "type": "Action", "color": "Red", "cost": 6,
+		"text": "Preroll Phase: Move a Stage you are standing on up to 5 spaces (It may be placed outside of the central area but not in 3 space of another Stage)."})
+	assert_eq(worded.fx, "PREROLL: MOVE_STAGE 5")
+	assert_eq(worded.unparsed.size(), 0, ", ".join(worded.unparsed))

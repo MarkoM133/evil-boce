@@ -1333,6 +1333,18 @@
       ],
       "text": "x",
       "fx": "PASSIVE: BUFF EQUIPPED WGT 1\nROLL: WALK EQUIPPED 3"
+    },
+    {
+      "id": "TG-006",
+      "name": "Lever",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: MOVE_STAGE 5"
     }
   ]
 }

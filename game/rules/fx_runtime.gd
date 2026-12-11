@@ -1704,6 +1704,19 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		"LOCK_STAGE":
 			if engine.stage_under(s, me) == null:
 				return {"error": "your hero is not on a stage"}
+		"MOVE_STAGE":
+			# Any stage it stands on, a claimed one too; not a locked one.
+			var mine: StageState = s.stage_at(me.hex) if me != null and me.is_on_map() else null
+			if mine == null or not mine.placed:
+				return {"error": "your hero is not on a stage"}
+			if mine.locked_until >= s.turn:
+				return {"error": "the stage is locked"}
+			var centres: Array = []
+			for mid: Vector2i in engine.stage_move_options(s, mine, args[0].to_int()):
+				centres.append(Hex.to_json(mid))
+			if centres.is_empty():
+				return {"error": "nowhere to move the stage"}
+			return {"player": player, "kind": "hex", "options": centres, "stage": mine.id, "prompt": "Move the stage up to %s: click where its middle goes" % args[0]}
 		"MELT":
 			var ore: Array = _meltable(s, player, args)
 			if ore.is_empty():
@@ -2004,6 +2017,12 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				_handed_on = true
 			else:
 				s.counters.erase(tally_key)
+			return ""
+		"MOVE_STAGE":
+			var carried: StageState = s.stage_at(me.hex) if me != null and me.is_on_map() else null
+			if carried == null or answer == null:
+				return "your hero is not on a stage"
+			engine.move_stage(s, carried, JsonUtil.as_hex(answer), str(ctx.get("card", "")))
 			return ""
 		"LOCK_STAGE":
 			var shut: StageState = engine.stage_under(s, me)
