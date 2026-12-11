@@ -463,7 +463,14 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   behind the hit (`_team_behind`). The winner's knockback is settled as its hits land (`battle["kb_from"]`: who
   knocks each loser back and which way), before the lines that waited for the battle's end run, so a loser's
   "knock the Opponent's Hero back" does not carry the winner out of reach of its own knockback.
-- **Not built**: a ball that passes through balls and walls (it needs a rule for stopping on a taken hex), and a
+- **A ghost ball** (`STATUS <t> GHOST TURN`, `RulesEngine.ghost_roll`; built 2026-12-11): the match scene gives it
+  to the ball (`BallBody.ghost`). While a throw of it lasts the ball is on a layer of its own (`LAYER_GHOST`) and
+  its mask names only the ground, so it passes through the other balls and the walls (walls moved to
+  `LAYER_WALLS` for that) and the scene counts no core for it; a knock moves it as any ball. It stops as ever and
+  the usual snap puts it on the nearest free hex. `apply_roll` puts a thrown ghost down last, ignores cores the
+  result names, and moves an end hex that is taken or in a wall to `nearest_free` (ring by ring), so an outcome
+  from anywhere else is safe too.
+- **Not built**: a
   mark on the table for a locked stage, a copied ability or a walk on offer (the log says them).
 
 ## Assumptions

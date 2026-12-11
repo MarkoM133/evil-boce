@@ -801,6 +801,11 @@ static func _match(low: String) -> Array[Dictionary]:
 		if not target.is_empty():
 			return [_act("STATUS", target, ["IMMUNE_KB", "TURN"])]
 
+	# "This turn, when your Hero Rolls, their ball passes through other balls and Walls and doesn't pick up Cores."
+	# (GHOST, DQ2).
+	if _rx("^(?:this turn,? )?when (?:your hero|self) rolls,? (?:their|its|his|her) ball passes through other balls and walls and (?:doesn't|does not) pick up cores$").search(low) != null:
+		return [_act("STATUS", "SELF", ["GHOST", "TURN"])]
+
 	# "Flazzard ignores Terrain, except Ramp" / "The Terrain of a Stage your Hero stands on becomes Fire" (2026-11-22).
 	m = _rx("^(.*?)\\s*ignores? terrain,? except ramps?$").search(low)
 	if m != null:

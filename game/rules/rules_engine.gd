@@ -930,15 +930,33 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 		return "not waiting for a roll"
 	var causes: Dictionary[String, int] = roll_causes(s, o)
 	_note_kicks(s, o)
+	# A thrown ball that passes through everything this turn (GHOST) is put down last, when the others lie where
+	# they stopped: on a taken hex or in a wall it sits on the nearest free hex (Marko 2026-12-09).
+	var ghosts: Array[RollResult] = []
 	for r: RollResult in o.results:
 		_apply_companion_result(s, r)
 		var h: HeroState = s.hero(r.ball_id)
 		if h == null or h.is_ko():
 			continue
+		if r.thrown and ghost_roll(s, h):
+			ghosts.append(r)
+			continue
 		var by_team: int = causes.get(r.ball_id, -1)
 		_apply_result(s, h, r, by_team)
 		# "If X rolls, this Evolution goes to the graveyard."
 		if r.thrown and not h.is_ko() and has_status(s, h, "brittle"):
+			remove_evolution(s, h, true)
+	for r: RollResult in ghosts:
+		var h: HeroState = s.hero(r.ball_id)
+		if h.is_ko():
+			continue
+		var lands: RollResult = r
+		if not r.ring_out and r.strip_entered < 0 and r.end_area == BallWorld.Area.MAP and not s.is_free(r.end_hex, h.big, h):
+			lands = RollResult.from_dict(r.to_dict())
+			lands.end_hex = nearest_free(s, r.end_hex, h)
+		var ghost_team: int = causes.get(r.ball_id, -1)
+		_apply_result(s, h, lands, ghost_team)
+		if not h.is_ko() and has_status(s, h, "brittle"):
 			remove_evolution(s, h, true)
 	_unstack_companions(s)
 	# A thrown hero that never left its start strip (too weak a throw) throws again, as if
@@ -979,6 +997,24 @@ func arrive(s: GameState, h: HeroState, moved: bool = true) -> void:
 		reveal_stage(s, st, h)
 	if moved:
 		_enter_clouds(s, h)
+
+
+## GHOST (DQ2): this turn the hero's ball, when it is thrown, passes through the other balls and the walls and picks
+## up no cores. The match scene gives it to the ball (BallBody.ghost). A knockback moves it as any other ball.
+func ghost_roll(s: GameState, h: HeroState) -> bool:
+	return h != null and has_status(s, h, "ghost")
+
+
+## The free hex nearest to `a` for hero `h` (`a` itself when it is free): ring by ring, the first free one in a
+## ring's order; `a` when the map has none.
+func nearest_free(s: GameState, a: Vector2i, h: HeroState) -> Vector2i:
+	if s.is_free(a, h.big, h):
+		return a
+	for k: int in range(1, s.settings.map_size * 2):
+		for cell: Vector2i in Hex.ring(a, k):
+			if s.is_free(cell, h.big, h):
+				return cell
+	return a
 
 
 ## Who moved each ball of a roll, as a team: a thrown ball its own; a ball it did not throw the
@@ -1050,7 +1086,8 @@ func _apply_result(s: GameState, h: HeroState, r: RollResult, by_team: int = -1,
 
 ## `knocked`: the hero was knocked back; that is a move even when something stopped it where it stood.
 func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = false, by_team: int = -1) -> void:
-	for cid: String in r.cores_picked:
+	# "… their ball … doesn't pick up Cores": a thrown ghost ball leaves what it rolled over where it lies.
+	for cid: String in (PackedStringArray() if r.thrown and ghost_roll(s, h) else r.cores_picked):
 		var c: CoreState = s.core(cid)
 		if c != null and c.place == CoreState.ON_FIELD:
 			pick_core(s, h, c)

@@ -423,7 +423,10 @@ card is still played; a number: for that many turns, this one counted, then the 
 `STATUS <t> NO_CARDS <n>` (no card is played for that hero; CLEANSE takes it off) and `STATUS <t> WARDED TURN`
 (outside the Battle phase the hero takes no DMG and no knockback from its opponent: a hero, a card or a trap of
 the other side, a ring-out the other side's ball caused; the DMG its own card costs, its own side's doing and
-terrain still reach it). A `RANGE` line with `FRIENDLY` or
+terrain still reach it), and `STATUS <t> GHOST TURN` (this turn the hero's ball, when it is thrown, passes
+through the other balls and the walls and picks up no cores; it stops as any ball does, and on a taken hex or in
+a wall it sits on the nearest free hex; a knockback moves it as usual. "This turn, when your Hero Rolls, their
+ball passes through other balls and Walls and doesn't pick up Cores."). A `RANGE` line with `FRIENDLY` or
 `SELF_OR_FRIENDLY` in the Battle phase reaches any friendly hero in range, in the battle or not.
 
 ## Choices

@@ -1505,6 +1505,8 @@ func _sync() -> void:
 		if _bodies.has(h.id):
 			_bodies[h.id].ignores_terrain = engine.ignores_terrain(state, h)
 			_bodies[h.id].pace = engine.pace(state, h)
+			# A ball that passes through balls and walls when it is thrown this turn.
+			_bodies[h.id].ghost = engine.ghost_roll(state, h)
 	_rebuild_tokens()
 	# The bands first: they say which battle the table still shows (MatchHud.shown_battle).
 	hud.scan_log()
@@ -2523,10 +2525,10 @@ func _rebuild_tokens() -> void:
 	for w: WallState in state.walls:
 		for a: Vector2i in w.hexes:
 			# A wall is solid for the physics too: a physics knockback bounces off it and the sim
-			# counts the hit (RollResult.walls_hit). A static body on the ground layer the balls see,
+			# counts the hit (RollResult.walls_hit). A static body on the walls layer the balls see (a ghost ball does not),
 			# with the drawn prism inside.
 			var body := StaticBody3D.new()
-			body.collision_layer = BallBody.LAYER_GROUND
+			body.collision_layer = BallBody.LAYER_WALLS
 			body.collision_mask = 0
 			body.add_to_group("walls")
 			body.set_meta("wall", w.id)
@@ -3233,7 +3235,8 @@ func _physics_process(delta: float) -> void:
 		var at: Vector3 = arena.hex_center(c.hex)
 		for id: String in _bodies:
 			var b: BallBody = _bodies[id]
-			if b.motion != BallBody.Motion.MOVING or arena.area_at(b.global_position) != BallWorld.Area.MAP:
+			# A ghost ball picks up nothing on its way.
+			if b.motion != BallBody.Motion.MOVING or b.ghosting() or arena.area_at(b.global_position) != BallWorld.Area.MAP:
 				continue
 			var d: float = Vector2(b.global_position.x - at.x, b.global_position.z - at.z).length()
 			if d < b.radius() + CORE_RADIUS:

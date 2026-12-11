@@ -21,6 +21,12 @@ enum Motion { RESTING, MOVING, SNAPPING, OUT }
 
 const LAYER_GROUND: int = 1
 const LAYER_BALLS: int = 2
+## Walls stand on a layer of their own, so a ball that passes through them still lies on the ground.
+const LAYER_WALLS: int = 4
+## A thrown ghost ball: no ball's mask names it, and its own names only the ground.
+const LAYER_GHOST: int = 8
+## What a ball that is not a ghost runs into.
+const SOLID_MASK: int = LAYER_GROUND | LAYER_BALLS | LAYER_WALLS
 
 var ball_id: String = ""
 var wt: int = 2
@@ -53,6 +59,11 @@ var ignores_terrain: bool = false
 var pace: float = 1.0
 ## A hit woke the ball: its first speed is cut to its pace in the next physics step.
 var _pace_due: bool = false
+## A ghost ball (set by whoever runs the game): while a throw of it lasts it passes through the other balls and the
+## walls. It stops as any ball does, and the snap puts it on the nearest free hex. A knock moves it as usual.
+var ghost: bool = false
+## The throw that is under way is a ghost's (ghosting()).
+var _ghosting: bool = false
 ## A kick waiting for the next physics step: the degrees to turn by (NAN: none).
 var _kick_due: float = NAN
 ## The ball hit a soft wall (a wall body with the meta "soft"): it stops where it is in the next physics step.
@@ -73,7 +84,7 @@ func setup(id: String, wt_: int, world_: BallWorld) -> void:
 	world = world_
 	tuning = world_.tuning
 	collision_layer = LAYER_BALLS
-	collision_mask = LAYER_GROUND | LAYER_BALLS
+	collision_mask = SOLID_MASK
 	axis_lock_angular_x = true
 	axis_lock_angular_y = true
 	axis_lock_angular_z = true
@@ -103,8 +114,9 @@ func setup(id: String, wt_: int, world_: BallWorld) -> void:
 ## pairs two bodies when either one's mask names the other (Marko 2026-11-09: a thrown ball
 ## stopped dead two hexes on, against a KO hero's ball that was no longer drawn).
 func set_in_play(on: bool) -> void:
+	_ghosting = false
 	collision_layer = LAYER_BALLS if on else 0
-	collision_mask = (LAYER_GROUND | LAYER_BALLS) if on else 0
+	collision_mask = SOLID_MASK if on else 0
 	if not on:
 		planted = false
 		freeze = true
@@ -112,6 +124,19 @@ func set_in_play(on: bool) -> void:
 
 func in_play() -> bool:
 	return collision_layer != 0
+
+
+## Whether the ball is in a throw that passes through balls and walls (it picks up nothing on the way either).
+func ghosting() -> bool:
+	return _ghosting
+
+
+func _set_ghosting(on: bool) -> void:
+	if _ghosting == on or not in_play():
+		return
+	_ghosting = on
+	collision_layer = LAYER_GHOST if on else LAYER_BALLS
+	collision_mask = LAYER_GROUND if on else SOLID_MASK
 
 
 func radius() -> float:
@@ -135,6 +160,7 @@ func set_wt(value: int) -> void:
 ## Teleports the ball to rest at `pos` (ground level is y = 0).
 func place(pos: Vector3) -> void:
 	_kill_snap()
+	_set_ghosting(false)
 	freeze = false
 	linear_velocity = Vector3.ZERO
 	global_position = Vector3(pos.x, radius(), pos.z)
@@ -151,6 +177,7 @@ func launch(dir: Vector3, power: float) -> void:
 	_kill_snap()
 	freeze = false
 	planted = false
+	_set_ghosting(ghost)
 	_begin(true, p)
 	sleeping = false
 	linear_velocity = flat * tuning.launch_speed(wt) * pow(p, tuning.power_exponent) * pace
@@ -328,6 +355,7 @@ func _track(pos: Vector3, delta: float) -> void:
 
 
 func _go_out(reason: String) -> void:
+	_set_ghosting(false)
 	motion = Motion.OUT
 	_result.ring_out = true
 	_result.ring_out_reason = reason
@@ -361,6 +389,7 @@ func _start_snap() -> void:
 
 func _on_snapped() -> void:
 	_snap_tween = null
+	_set_ghosting(false)
 	freeze = false
 	linear_velocity = Vector3.ZERO
 	motion = Motion.RESTING
