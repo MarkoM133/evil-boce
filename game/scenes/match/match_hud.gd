@@ -10,6 +10,8 @@ extends Control
 signal pass_pressed(slot: int)
 ## Start: the chosen hero and whether it rolls are locked in (CONFIRM).
 signal pick_confirmed(slot: int, hero_id: String, roll: bool)
+## Knight Armor (Marko's pick W1): the walk picked on the table is confirmed in place of a throw.
+signal walk_confirmed(slot: int, to: Vector2i)
 ## A Roll / Stay under a hovered ball picked that hero (Start).
 signal ball_choice_made(hero_id: String)
 signal keep_pressed(slot: int, keep: bool)
@@ -80,6 +82,14 @@ const PLATE_TAG_TIME: float = 1.8
 ## An ability tab's name: the room it has (the tab less its slanted sides) and the smallest letters.
 const ABILITY_NAME_W: float = 126.0
 const ABILITY_NAME_MIN: int = 12
+## The widest the small line over an ability's name may be (the tab's inside).
+const ABILITY_HEAD_W: float = 150.0
+## The most letters the Galdandy line under a won battle's band takes on one line (pick G3).
+const HALF_LINE_MAX: int = 32
+## A copied ability (Morph, Marko's pick M1, 2026-12-11): a purple tab with a light rim.
+const COPIED := Color("6b2fa3")
+const COPIED_EDGE := Color("d79bff")
+const COPIED_NOTE := Color("ffd6f0")
 ## The setup tray while the other player places: darker, not see-through.
 const TRAY_WAITING := Color(0.42, 0.42, 0.42, 1.0)
 ## Phase call-outs stay a little longer, to be read.
@@ -346,6 +356,8 @@ var pick_rolls: Dictionary = {}
 ## Start phase, a hero hidden in a companion: the hex it comes out on, per slot (Marko 2026-11-22; the match sets it
 ## from a click on a lit hex).
 var pick_exits: Dictionary = {}
+## Slot -> hex a local player clicked to walk to (pick W1), until CONFIRM WALK, a throw or a right click.
+var pick_walks: Dictionary = {}
 var _piles: VBoxContainer
 var _prompt_card: PanelContainer
 ## The graveyard pile, left of the hand.
@@ -1878,8 +1890,8 @@ func _hero_abilities(h: HeroState) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	# Only the card the hero is now: an evolution replaces the ability of the card under it (GDD 10;
 	# Marko 2026-11-09: an evolved Luffy still showed the base card's ability, which the engine
-	# never offers).
-	var card: CardDef = engine.stat_card(h)
+	# never offers). An ability copied this turn (Morph) stands in for its own, as the engine has it.
+	var card: CardDef = engine.ability_card(state, h)
 	if card == null:
 		return out
 	var n: int = 0
@@ -1900,11 +1912,15 @@ func _ability_tabs(h: HeroState, active: bool, right: bool) -> Control:
 	# Nor for a hero that is out (Marko 2026-11-09: the bolt hung by a KO hero).
 	if list.is_empty() or h.is_ko():
 		return null
+	# An ability copied from another hero this turn (Morph, Marko's pick M1, 2026-12-11): purple, with whose it is.
+	var from: HeroState = copied_from(h)
 	if not active:
 		var names := PackedStringArray()
 		for a: Dictionary in list:
 			names.append(_ability_title(a))
-		var fold: UiShape = UiShape.chip("⚡", Palette.SURFACE_2, Palette.MUTED, 16, 30.0, 10.0)
+		if from != null:
+			names.append("Copied from %s this turn" % hero_name(from))
+		var fold: UiShape = UiShape.chip("⚡", COPIED if from != null else Palette.SURFACE_2, Color.WHITE if from != null else Palette.MUTED, 16, 30.0, 10.0)
 		fold.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		fold.tooltip_text = "\n".join(names)
 		fold.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1941,10 +1957,13 @@ func _ability_tabs(h: HeroState, active: bool, right: bool) -> Control:
 				status = "NOT YOUR TURN"
 			else:
 				status = "NOT NOW"
-		var bg: Color = Palette.GOLD if can else (Palette.PANEL_SOLID if used else Palette.SURFACE_2)
-		var fg: Color = Color.BLACK if can else (Palette.DIM if used else Palette.FG)
+		var bg: Color = Palette.GOLD if can else (Palette.PANEL_SOLID if used else (COPIED if from != null else Palette.SURFACE_2))
+		var fg: Color = Color.BLACK if can else (Palette.DIM if used else (Color.WHITE if from != null else Palette.FG))
 		var tab := PanelContainer.new()
 		var sb: StyleBoxFlat = UiTheme.slant(bg, 24, 6)
+		if from != null:
+			sb.border_color = COPIED_EDGE
+			sb.set_border_width_all(3)
 		if used:
 			sb.border_color = Palette.LINE
 			sb.set_border_width_all(2)
@@ -1957,9 +1976,18 @@ func _ability_tabs(h: HeroState, active: bool, right: bool) -> Control:
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tab.add_child(v)
 		var head: String = "ABILITY" + ("  ·  ONCE PER TURN" if e.once else "")
-		if not compact:
-			v.add_child(UiTheme.label(head, 11, fg if can else Palette.MUTED, false))
-		elif e.once and not used:
+		if from != null:
+			# The whole line when it fits the tab; a long name drops "THIS TURN" first, then is cut.
+			head = "COPIED FROM %s  ·  THIS TURN" % hero_name(from).to_upper()
+			if UiTheme.display_italic().get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > ABILITY_HEAD_W:
+				head = "COPIED FROM %s" % hero_name(from).to_upper()
+		if not compact or from != null:
+			var head_l: Label = UiTheme.label(head, 11, fg if can else (Color(1, 1, 1, 0.8) if from != null else Palette.MUTED), false)
+			head_l.clip_text = true
+			head_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			head_l.custom_minimum_size.x = minf(ABILITY_HEAD_W, UiTheme.display_italic().get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x)
+			v.add_child(head_l)
+		if (compact or from != null) and e.once and not used:
 			status += "  ·  ONCE PER TURN"
 		# The whole name, in smaller letters when it must (Marko 2026-11-09: "GOMU GOMU NO G…"); only a
 		# name too long even then is cut.
@@ -1971,7 +1999,7 @@ func _ability_tabs(h: HeroState, active: bool, right: bool) -> Control:
 		name_l.clip_text = true
 		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		v.add_child(name_l)
-		var st: Label = UiTheme.label(status, 11, Color.BLACK if can else (Palette.HP if used else Palette.ACCENT), false)
+		var st: Label = UiTheme.label(status, 11, Color.BLACK if can else (Palette.HP if used else (COPIED_NOTE if from != null else Palette.ACCENT)), false)
 		v.add_child(st)
 		for c: Node in v.get_children():
 			(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1989,6 +2017,14 @@ func _ability_tabs(h: HeroState, active: bool, right: bool) -> Control:
 			glow.tween_property(tab, "self_modulate", Color.WHITE, 0.8)
 		col.add_child(tab)
 	return col
+
+
+## The hero whose ability `h` has copied this turn (COPY_ABILITY), or null.
+func copied_from(h: HeroState) -> HeroState:
+	for m: Dictionary in state.turn_mods:
+		if str(m.get("kind", "")) == "ability" and str(m.get("hero", "")) == h.id:
+			return state.hero(str(m.get("from", "")))
+	return null
 
 
 ## The ball stopped and a "Roll Phase:" card or ability is on offer: the card shows big, the
@@ -2057,8 +2093,12 @@ const EFFECT_COLORS: Dictionary = {"infected": Color("c77dff")}
 ## (the chips under the panel and the arc of icons over the head, MatchStatusArc, both show these).
 func lasting_effects(h: HeroState) -> Array[Array]:
 	var items: Array[Array] = []
+	var walked: bool = h.statuses.has("no_roll") and walked_this_turn(h)
 	for k: String in h.statuses:
 		if EFFECT_NO_CHIP.has(k):
+			continue
+		# A walk in place of the throw (Knight Armor) is why it is not thrown, not a status on it.
+		if k == "no_roll" and walked:
 			continue
 		var turns: int = h.statuses[k]
 		var label: String = str(EFFECT_NAMES.get(k, k.to_upper()))
@@ -2078,12 +2118,72 @@ func lasting_effects(h: HeroState) -> Array[Array]:
 	if not h.swap_with.is_empty():
 		var other: HeroState = state.hero(h.swap_with)
 		items.append(["SWAPPED · %s" % (hero_name(other).to_upper() if other != null else "?"), Palette.FG, false, "swapped"])
+	var half: String = half_hp_card(h)
+	if not half.is_empty():
+		items.append(["HALF HP OR LESS · %s" % half.to_upper(), Palette.GOLD, false, "half_hp"])
 	var sorted: Array[Array] = []
 	for want: bool in [true, false]:
 		for it: Array in items:
 			if it[2] == want:
 				sorted.append(it)
 	return sorted
+
+
+## The hero walked in place of its throw this turn (event `walked`).
+func walked_this_turn(h: HeroState) -> bool:
+	for i: int in range(state.log.size() - 1, -1, -1):
+		var e: Dictionary = state.log[i]
+		if JsonUtil.as_int(e.get("turn", -1), -1) != state.turn:
+			return false
+		if str(e.get("type", "")) == "walked" and str(e.get("hero", "")) == h.id:
+			return true
+	return false
+
+
+## Galdandy (Marko's pick G3, 2026-12-11): the line under a won battle's band when the winners have a card that pays
+## off a win against a hero at half its HP or less, and a loser was (its HP as the winner was named, `then` from the
+## battle event): "LUFFY HAD 4/8 · HALF OR LESS". "" otherwise.
+func _half_hp_line(then: Dictionary, winners: int) -> String:
+	var pays: bool = false
+	for src: Dictionary in engine.fx.sources(state):
+		var slot: int = JsonUtil.as_int(src["player"], -1)
+		if slot < 0 or state.team_of(slot) != winners:
+			continue
+		var pays_card: CardDef = src["card"]
+		for e: FxEffect in pays_card.effects:
+			if e.cond == "WIN_HALF":
+				pays = true
+	if not pays:
+		return ""
+	for id: Variant in then:
+		var h: HeroState = state.hero(str(id))
+		var was: Array = JsonUtil.as_array(then[id])
+		if h == null or state.team_of(h.owner) == winners or was.size() != 2:
+			continue
+		if JsonUtil.as_int(was[0]) * 2 <= JsonUtil.as_int(was[1]):
+			var line: String = "%s HAD %d/%d  ·  HALF OR LESS" % [hero_name(h).to_upper(), JsonUtil.as_int(was[0]), JsonUtil.as_int(was[1])]
+			# A long name: two lines, broken where it reads ("HALF OR / LESS" was cut by the band's width).
+			if line.length() > HALF_LINE_MAX:
+				line = line.replace("  ·  ", "\n")
+			return line
+	return ""
+
+
+## Galdandy (Marko's pick H1, 2026-12-11): an opponent's hero at half its HP or less is marked for a player who sees
+## this screen and has a card in play that pays off a win against such a hero (`WIN_HALF`). Its name, or "". The
+## other side never sees it.
+func half_hp_card(h: HeroState) -> String:
+	if h == null or not h.is_on_map() or h.is_ko() or h.hp * 2 > engine.max_hp(state, h):
+		return ""
+	for src: Dictionary in engine.fx.sources(state):
+		var slot: int = JsonUtil.as_int(src["player"], -1)
+		if slot < 0 or not local_slots.has(slot) or state.team_of(slot) == state.team_of(h.owner):
+			continue
+		var card: CardDef = src["card"]
+		for e: FxEffect in card.effects:
+			if e.cond == "WIN_HALF":
+				return card.name
+	return ""
 
 
 func _effect_chips(h: HeroState, right: bool) -> Control:
@@ -2385,6 +2485,18 @@ func _refresh_prompt() -> void:
 			GameState.PHASE_ROLL:
 				_prompt.text = "Throw %s" % hero_name(state.active_hero(slot))
 				_detail.text = ("%s: " % who if many else "") + "drag the lit ball back and let go. Right click cancels."
+				# Knight Armor (pick W1): a lit hex walks instead; nobody sees which before the throws.
+				var walker: HeroState = state.active_hero(slot)
+				var opts: Array[Vector2i] = engine.walk_options(state, slot)
+				if not opts.is_empty():
+					var reach: int = engine.walk_reach(state, walker)
+					if pick_walks.has(slot) and opts.has(pick_walks[slot]):
+						var to: Vector2i = pick_walks[slot]
+						_prompt.text = "Walk %s" % hero_name(walker)
+						_detail.text = ("%s: " % who if many else "") + "it walks to the ringed hex instead of rolling. Click another lit hex to change it, drag the ball to throw instead. Right click cancels."
+						_action("CONFIRM WALK", func() -> void: walk_confirmed.emit(slot, to), &"Primary")
+					else:
+						_detail.text = ("%s: " % who if many else "") + "drag the lit ball back and let go, or click a lit hex to walk there instead (up to %d). Nobody sees it before the throws." % reach
 		break
 	if _in_card_round():
 		var slot: int = state.to_act
@@ -4649,7 +4761,8 @@ func _banner_for(e: Dictionary) -> void:
 			# Who won, said on its own for two seconds (playtest 2026-10-30).
 			if not tie and best >= 0:
 				var who: String = sides[best].get_slice("\n", 0)
-				banner("%s %s THE FIGHT!" % [who, "WINS" if not who.contains(" + ") else "WIN"], Palette.team(best).darkened(0.2), "", "", 2.0)
+				banner("%s %s THE FIGHT!" % [who, "WINS" if not who.contains(" + ") else "WIN"], Palette.team(best).darkened(0.2), "",
+					_half_hp_line(JsonUtil.as_dict(e.get("hp", {})), best), 2.0)
 			battle_resolved.emit(index, -1 if tie else best)
 		"damage":
 			# A battle's hit, said out loud: who takes how much (playtest 2026-10-30).

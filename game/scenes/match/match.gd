@@ -153,6 +153,19 @@ var _status_arc: MatchStatusArc
 ## The Assists in play as figures on the table (AssistFigures); the first sync puts them down without a show.
 var _assist_figs: AssistFigures
 var _assist_figs_seen: bool = false
+## Locked stages on the table (chains and a padlock); the first sync after a load draws them without the show.
+var _stage_locks: StageLocks
+var _stage_locks_seen: bool = false
+## Walks in place of a throw (Knight Armor, Marko's picks W1 and W6). The hex picked and not yet confirmed is drawn
+## here (prints and a dashed ring only this screen sees); the walks made this turn leave their prints here too.
+var _walk_pick: Node3D
+var _walk_marks: Node3D
+var _walk_marks_turn: int = -1
+## Hero id -> [from, to] of a walk the table has not shown yet; "turn|hero|log index" of those it has.
+var _walk_due: Dictionary = {}
+var _walks_shown: Dictionary = {}
+## Heroes whose waddle is on: the throws wait for them.
+var _walking: Dictionary[String, bool] = {}
 ## Evil Bochet under the table, or null (_build_bochet).
 var _bochet: Bochet
 ## The battle music is on (the battle camera was on a battle last frame).
@@ -369,6 +382,16 @@ func _ready() -> void:
 	_tokens = Node3D.new()
 	_tokens.name = "Tokens"
 	add_child(_tokens)
+	_stage_locks = StageLocks.new()
+	_stage_locks.name = "StageLocks"
+	add_child(_stage_locks)
+	_stage_locks.setup(arena, tuning.hex_size)
+	_walk_pick = Node3D.new()
+	_walk_pick.name = "WalkPick"
+	add_child(_walk_pick)
+	_walk_marks = Node3D.new()
+	_walk_marks.name = "WalkMarks"
+	add_child(_walk_marks)
 	_runner = RollRunner.new()
 	_runner.name = "RollRunner"
 	_runner.finished.connect(_on_roll_finished)
@@ -651,6 +674,10 @@ func _build_hud() -> void:
 			return
 		_apply(Move.make(Move.PLAY_CARD, slot, data)))
 	hud.targeting_changed.connect(_refresh_target_fx)
+	# Knight Armor (Marko's pick W1): CONFIRM WALK sends the walk as this player's aim, secret like a throw.
+	hud.walk_confirmed.connect(func(slot: int, to: Vector2i) -> void:
+		hud.pick_walks.erase(slot)
+		_apply(Move.make(Move.AIM, slot, {"walk": Hex.to_json(to)})))
 	hud.pick_confirmed.connect(func(slot: int, hero_id: String, roll: bool) -> void:
 		var data: Dictionary = {"hero": hero_id, "roll": roll}
 		# A hero hidden in a companion comes out where its player clicked (Marko 2026-11-22); with one exit, there.
@@ -1496,6 +1523,7 @@ func _sync() -> void:
 		for a: Vector2i in w.hexes:
 			world.blocked[a] = true
 	_sync_companions()
+	_find_walks()
 	if _assist_figs != null:
 		_assist_figs.sync(state, _quiet or not _assist_figs_seen)
 		_assist_figs_seen = true
@@ -1508,6 +1536,9 @@ func _sync() -> void:
 			# A ball that passes through balls and walls when it is thrown this turn.
 			_bodies[h.id].ghost = engine.ghost_roll(state, h)
 	_rebuild_tokens()
+	if _stage_locks != null:
+		_stage_locks.sync(state, not _quiet and _stage_locks_seen)
+		_stage_locks_seen = true
 	# The bands first: they say which battle the table still shows (MatchHud.shown_battle).
 	hud.scan_log()
 	# Not "": an empty highlight must still clear the last one (the setup zones stayed lit).
@@ -1529,7 +1560,7 @@ func _sync() -> void:
 		for b: BallBody in _comp_bodies.values():
 			b.freeze = true
 		return
-	if state.awaiting_roll and not _runner.is_running() and not _launching:
+	if state.awaiting_roll and not _runner.is_running() and not _launching and _walking.is_empty():
 		_launch_roll()
 	elif not state.pending_knockbacks.is_empty() and not _runner.is_running() and not _launching:
 		_launch_knockbacks()
@@ -1634,8 +1665,15 @@ func _sync_hero(h: HeroState) -> void:
 		v.revive()
 	var target: Vector3 = arena.hex_center(h.hex) if h.is_on_map() else _strip_spot(h)
 	var here := Vector3(b.global_position.x, 0, b.global_position.z)
-	if here.distance_to(target) > 0.05:
-		if h.is_on_map() and arena.area_at(b.global_position) == BallWorld.Area.MAP:
+	# A ball waddling its walk (W6) gets there by itself.
+	if here.distance_to(target) > 0.05 and not _walking.has(h.id):
+		if animate and _walk_due.has(h.id) and h.is_on_map():
+			var walk: Array = _walk_due[h.id]
+			_walk_due.erase(h.id)
+			var w_from: Vector2i = walk[0]
+			var w_to: Vector2i = walk[1]
+			_waddle(h, w_from, w_to)
+		elif h.is_on_map() and arena.area_at(b.global_position) == BallWorld.Area.MAP:
 			_slide(b, target, v)
 		else:
 			var lay: Vector3 = b.global_position
@@ -1903,6 +1941,172 @@ func _exit_choice() -> Dictionary:
 		if exits.size() > 1:
 			return {"slot": slot, "hero": h.id, "exits": exits}
 	return {}
+
+
+## Knight Armor (pick W1): a player at this screen (not a bot) who still aims and may walk instead:
+## {"slot", "hero", "options"}, or {}. A pick no longer on offer is dropped.
+func _walk_choice() -> Dictionary:
+	if state == null or state.phase != GameState.PHASE_ROLL or state.awaiting_roll or _replay != null \
+			or _runner.is_running() or _launching:
+		return {}
+	for slot: int in hud.local_slots:
+		if bots.has(slot) or not engine.must_aim(state, slot):
+			continue
+		var opts: Array[Vector2i] = engine.walk_options(state, slot)
+		if opts.is_empty():
+			continue
+		if hud.pick_walks.has(slot) and not opts.has(hud.pick_walks[slot]):
+			hud.pick_walks.erase(slot)
+		return {"slot": slot, "hero": state.active_hero(slot).id, "options": opts}
+	return {}
+
+
+## The walk picked and not confirmed (pick W1): gold prints stepping onto the hex and a dashed ring round it, seen
+## only on this screen.
+func _draw_walk_pick() -> void:
+	for c: Node in _walk_pick.get_children():
+		c.queue_free()
+	var wk: Dictionary = _walk_choice()
+	if wk.is_empty():
+		hud.pick_walks.clear()
+		return
+	var slot: int = wk["slot"]
+	if not hud.pick_walks.has(slot):
+		return
+	var h: HeroState = state.hero(str(wk["hero"]))
+	var to: Vector2i = hud.pick_walks[slot]
+	_walk_pick.add_child(_walk_prints(arena.hex_center(h.hex), arena.hex_center(to), true))
+
+
+## Boot prints on the felt from a to b, in the walking side's gold. With `goal` only the last pair, stepping onto
+## b, and a dashed ring round it (the pick); else a line of prints the whole way (a walk made).
+func _walk_prints(a: Vector3, b: Vector3, goal: bool) -> MeshInstance3D:
+	var hs: float = tuning.hex_size
+	var lo := Vector2(minf(a.x, b.x) - hs, minf(a.z, b.z) - hs)
+	var hi := Vector2(maxf(a.x, b.x) + hs, maxf(a.z, b.z) + hs)
+	var dir := Vector2(b.x - a.x, b.z - a.z).normalized()
+	var side := Vector2(-dir.y, dir.x)
+	var ang: float = rad_to_deg(atan2(dir.y, dir.x)) + 90.0
+	var body: String = ""
+	var steps: int = 2 if goal else 4
+	for i: int in steps:
+		var f: float = 1.0 if goal else (float(i) + 0.5) / float(steps)
+		var c := Vector2(lerpf(a.x, b.x, f), lerpf(a.z, b.z, f)) + side * (0.22 if i % 2 == 0 else -0.22) * hs
+		if goal and i == 1:
+			c += dir * 0.3 * hs
+		body += '<g transform="translate(%.3f %.3f) rotate(%.1f)"><ellipse cx="0" cy="-0.1" rx="0.13" ry="0.2" fill="#ffd36a"/><ellipse cx="0" cy="0.22" rx="0.1" ry="0.1" fill="#ffd36a"/></g>' % [c.x, c.y, ang]
+	if goal:
+		body += '<circle cx="%.3f" cy="%.3f" r="%.3f" fill="none" stroke="#ffd36a" stroke-width="0.09" stroke-dasharray="0.28 0.18"/>' % [b.x, b.z, hs * 0.72]
+	return JO1Looks.ground(body, lo, hi, 0.06)
+
+
+## The walks this state has made that the table has not shown (events `walked`, this turn): each is waddled
+## (W6) when its hero's ball is synced. A load, a replay jump or a quiet redraw only marks them shown.
+func _find_walks() -> void:
+	if _walk_marks_turn != state.turn:
+		for c: Node in _walk_marks.get_children():
+			c.queue_free()
+		_walk_marks_turn = state.turn
+	if state.phase != GameState.PHASE_ROLL or not hud.pick_walks.is_empty() and _walk_choice().is_empty():
+		hud.pick_walks.clear()
+	_draw_walk_pick()
+	for i: int in range(state.log.size() - 1, maxi(-1, state.log.size() - 40), -1):
+		var e: Dictionary = state.log[i]
+		if JsonUtil.as_int(e.get("turn", -1), -1) != state.turn:
+			break
+		if str(e.get("type", "")) != "walked":
+			continue
+		var key: String = "%d|%s|%d" % [state.turn, str(e.get("hero", "")), i]
+		if _walks_shown.has(key):
+			continue
+		_walks_shown[key] = true
+		if _quiet:
+			continue
+		_walk_due[str(e.get("hero", ""))] = [JsonUtil.as_hex(e.get("from", null)), JsonUtil.as_hex(e.get("to", null))]
+
+
+## W6: the closed ball waddles hex by hex along the line from `from` to `to`, tipping to one side and then the other
+## with a low step, prints behind it; at the end a tag says the walk ("KNIGHT ARMOR · WALKED 3"). The throws wait
+## until it stands.
+func _waddle(h: HeroState, from: Vector2i, to: Vector2i) -> void:
+	var b: BallBody = _bodies[h.id]
+	var v: BallView = _views.get(h.id)
+	var id: String = h.id
+	_walking[id] = true
+	_sliding[id] = true
+	b.freeze = true
+	if v != null and (v.is_open() or v.state == BallView.State.OPENING):
+		v.close(true)
+		await get_tree().create_timer(BallView.CLOSE_TIME_FAST).timeout
+	var path: Array[Vector2i] = _hex_line(from, to)
+	var y: float = b.global_position.y
+	var q0: Quaternion = v.quaternion if v != null else Quaternion.IDENTITY
+	var step_time: float = 0.36 * GameSettings.anim_scale()
+	for k: int in range(1, path.size()):
+		if not is_instance_valid(b):
+			return
+		var start: Vector3 = b.global_position
+		var goal: Vector3 = arena.hex_center(path[k])
+		goal.y = y
+		var fwd: Vector3 = (goal - start).normalized()
+		var side: float = 1.0 if k % 2 == 1 else -1.0
+		var tw: Tween = create_tween()
+		tw.tween_method(func(t: float) -> void:
+			var p: Vector3 = start.lerp(goal, t)
+			p.y += sin(t * PI) * 0.22
+			if v != null and fwd.length() > 0.01:
+				v.quaternion = Quaternion(fwd, side * 0.32 * sin(t * PI)) * q0
+			b.global_position = p, 0.0, 1.0, step_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		await tw.finished
+		if v != null:
+			v.quaternion = q0
+		_walk_marks.add_child(_walk_prints(arena.hex_center(path[k - 1]), arena.hex_center(path[k]), false))
+		await get_tree().create_timer(0.06).timeout
+	if not is_instance_valid(b):
+		return
+	b.place(arena.hex_center(to))
+	if v != null:
+		v.land()
+		v.settle()
+	_sliding.erase(id)
+	_walking.erase(id)
+	var tag: Node3D = JO1Looks.tag("%s  ·  WALKED %d" % [_walk_card_name(h).to_upper(), Hex.distance(from, to)], Palette.GOLD, Color.BLACK, 0.4)
+	tag.position = arena.hex_center(to) + Vector3(0, 2.2, 0)
+	tag.scale = Vector3.ONE * 0.01
+	_walk_marks.add_child(tag)
+	var tt: Tween = tag.create_tween()
+	tt.tween_property(tag, "scale", Vector3.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tt.tween_interval(2.2)
+	tt.tween_property(tag, "scale", Vector3.ONE * 0.01, 0.2)
+	tt.tween_callback(tag.queue_free)
+	var hs: HeroState = state.hero(id) if state != null else null
+	if v != null and hs != null and _shows_figure(hs) and not v.is_open():
+		v.open()
+	# The last walk done: the throws go (they waited, see _sync).
+	if _walking.is_empty() and state.awaiting_roll and _replay == null and net_role != "client" \
+			and not _runner.is_running() and not _launching:
+		_launch_roll()
+
+
+## The hexes on the straight line from a to b, both ends included.
+func _hex_line(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var n: int = Hex.distance(a, b)
+	var out: Array[Vector2i] = [a]
+	for i: int in range(1, n + 1):
+		var t: float = float(i) / float(n)
+		# A hair off the middle, so a line along a hex edge does not flip between its two sides.
+		out.append(Hex.cube_round(lerpf(float(a.x) + 1e-6, float(b.x) + 1e-6, t), lerpf(float(a.y) + 2e-6, float(b.y) + 2e-6, t)))
+	return out
+
+
+## The card that lets this hero walk (the first in play with a WALK it reaches), for the tag; "WALK" without one.
+func _walk_card_name(h: HeroState) -> String:
+	for src: Dictionary in engine.fx.sources(state):
+		var card: CardDef = src["card"]
+		for e: FxEffect in card.effects_when("ROLL"):
+			if e.has_verb("WALK") and (src["hero"] == h or src["hero"] == null):
+				return card.name
+	return "Walk"
 
 
 ## The HIDE ability of this companion that a player at this screen (not a bot) may use now, or {}.
@@ -3069,6 +3273,17 @@ func _refresh_range() -> void:
 		cells.clear()
 		for cid: String in hud.choice_cores:
 			cells.append(state.core(cid).hex)
+	elif not _walk_choice().is_empty():
+		# Knight Armor (pick W1): the hexes it may walk to are lit; the one picked is marked.
+		var wk: Dictionary = _walk_choice()
+		var opts: Array[Vector2i] = wk["options"]
+		cells.clear()
+		cells.append_array(opts)
+		var slot_w: int = wk["slot"]
+		var picked_w: Variant = hud.pick_walks.get(slot_w, null)
+		if picked_w != null:
+			marked.append(picked_w)
+		key += "walk:%d:%s:%s" % [slot_w, str(opts), str(picked_w)]
 	elif not _exit_choice().is_empty():
 		var ex: Dictionary = _exit_choice()
 		var exits: Array[Vector2i] = ex["exits"]
@@ -3881,6 +4096,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			# The ball still to throw lights up again (Marko 2026-11-01: the beam was gone).
 			_refresh_target_fx()
 			return
+		# A walk picked and not confirmed: a right click takes it back.
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not _walk_choice().is_empty() and hud.pick_walks.has(_walk_choice()["slot"]):
+			hud.pick_walks.erase(_walk_choice()["slot"])
+			_range_key = "-"
+			_draw_walk_pick()
+			hud.refresh()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseMotion and not _setup_item().is_empty():
 		var g: Variant = _ground_under_mouse()
 		if g != null:
@@ -4012,6 +4235,20 @@ func _on_left(pressed: bool) -> void:
 					if c != null and c.hex == at:
 						_apply(Move.make(Move.CHOOSE, hud.choice_slot, {"value": cid}))
 						return
+		# Knight Armor (pick W1): a click on a lit hex picks the walk; a ball under the mouse is still the throw.
+		var wk: Dictionary = _walk_choice()
+		if not wk.is_empty() and _hero_under_mouse().is_empty():
+			var gw: Variant = _ground_under_mouse()
+			if gw != null:
+				var gwp: Vector3 = gw
+				var at_w: Vector2i = arena.hex_at(gwp)
+				var opts_w: Array[Vector2i] = wk["options"]
+				if opts_w.has(at_w):
+					hud.pick_walks[wk["slot"]] = at_w
+					_range_key = "-"
+					_draw_walk_pick()
+					hud.refresh()
+					return
 		# A hidden hero picked in the Start phase: a click on a lit hex says where it comes out (Marko 2026-11-22).
 		var ex: Dictionary = _exit_choice()
 		if not ex.is_empty():
@@ -4089,6 +4326,9 @@ func _release_aim() -> void:
 		_refresh_target_fx()
 		return
 	var h: HeroState = state.hero(ball.ball_id)
+	# A throw instead of the walk picked (pick W1): the walk is gone.
+	hud.pick_walks.erase(h.owner)
+	_draw_walk_pick()
 	_apply(Move.make(Move.AIM, h.owner, {"dir": [dir.x, dir.z], "power": power}))
 
 
@@ -4221,6 +4461,11 @@ func _update_status_arcs() -> void:
 		var aid: String = str(state.active[slot])
 		if not want.has(aid):
 			want.append(aid)
+	# While a battle is fought its heroes show theirs too: a hero at half HP for Galdandy is what the fight is about.
+	if state.phase == GameState.PHASE_BATTLE and state.battle_index >= 0 and state.battle_index < state.battles.size():
+		for bid: String in JsonUtil.as_strings(state.battles[state.battle_index].get("heroes", [])):
+			if not want.has(bid) and not hud.half_hp_card(state.hero(bid)).is_empty():
+				want.append(bid)
 	var list: Array = []
 	for id: String in want:
 		var h: HeroState = state.hero(id)

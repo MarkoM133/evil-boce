@@ -72,6 +72,9 @@ static func _icon(key: String, col: Color) -> Texture2D:
 			sign = '<path d="M-5 -5L5 5M5 -5L-5 5" stroke="%s" stroke-width="2.4"/>' % c
 		"no_energy":
 			sign = '<path d="M1 -7L-4 1H0L-1 7L4 -1H0Z" fill="%s"/><line x1="-6" y1="6" x2="6" y2="-6" stroke="%s" stroke-width="1.6"/>' % [c, c]
+		"half_hp":
+			# A heart, its left half filled (Galdandy, pick H1).
+			sign = '<path d="M0 7L-6.5 0.5A3.8 3.8 0 0 1 0 -4A3.8 3.8 0 0 1 6.5 0.5Z" fill="none" stroke="%s" stroke-width="1.8"/><path d="M0 7L-6.5 0.5A3.8 3.8 0 0 1 0 -4Z" fill="%s"/>' % [c, c]
 		"doomed":
 			sign = '<text y="5" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="14" fill="%s">!</text>' % c
 		_:

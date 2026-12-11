@@ -2319,9 +2319,13 @@ func _resolve_battle(s: GameState, index: int) -> void:
 		elif power[t] == best_pow:
 			tie = true
 	var fighters: Array = []
+	# The HP on the table as the winner is named, before the hits ("… with half their HP or less", WIN_HALF, DQ2);
+	# the event carries it too, for the band that names the winner.
+	var hp_then: Dictionary = {}
 	for h: HeroState in members:
 		fighters.append(h.id)
-	s.event("battle", {"index": index, "power": power.duplicate(), "heroes": fighters})
+		hp_then[h.id] = [h.hp, max_hp(s, h)]
+	s.event("battle", {"index": index, "power": power.duplicate(), "heroes": fighters, "hp": hp_then.duplicate(true)})
 	# A hero that gave the battle up leaves its friends in it to lose it (Marko and the other author, 2026-11-23): its
 	# side cannot win, they take the hit as losers, it goes unhit and is ringed out after the battle.
 	if best < 0:
@@ -2333,10 +2337,6 @@ func _resolve_battle(s: GameState, index: int) -> void:
 		_battle_tie(s, members)
 		return
 	b["winner_team"] = best
-	# The HP on the table as the winner is named, before the hits ("… with half their HP or less", WIN_HALF, DQ2).
-	var hp_then: Dictionary = {}
-	for h: HeroState in members:
-		hp_then[h.id] = [h.hp, max_hp(s, h)]
 	b["hp_then"] = hp_then
 	_give_battle_prize(s, members, best)
 	var winners: Array[HeroState] = []

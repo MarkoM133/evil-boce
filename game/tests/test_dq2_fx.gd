@@ -384,6 +384,12 @@ func test_win_half_looks_at_the_losers_hp_as_the_winner_is_named() -> void:
 	_stronger(s, ALPHA)
 	_fight(s)
 	assert_true(_triggered(s, "TQ-010"), "5 of 10 is half")
+	# The battle event carries the HP as the winner is named, for the band that names the winner.
+	var told: Array = []
+	for e: Dictionary in s.log:
+		if str(e.get("type", "")) == "battle":
+			told = JsonUtil.as_array(JsonUtil.as_dict(e.get("hp", {})).get(ECHO, []))
+	assert_eq(told, [5, 10])
 	var t: GameState = _state()
 	t.player(0).assists.append("TQ-010")
 	t.hero(ECHO).hp = 6
