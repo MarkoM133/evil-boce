@@ -1132,37 +1132,77 @@ func test_a_hero_that_rolls_may_walk_instead_of_being_thrown() -> void:
 	a.equipment.append("TQ-050")
 	s.choices = {0: true, 1: true}
 	engine._set_phase(s, GameState.PHASE_ROLL)
-	var ask: Dictionary = _ask(s)
-	assert_eq(str(ask.get("kind", "")), "hex")
-	var options: Array = JsonUtil.as_array(ask.get("options", []))
-	assert_true(options.has(Hex.to_json(a.hex)), "its own hex: it is thrown as usual")
-	assert_true(options.has(Hex.to_json(a.hex + Hex.DIRECTIONS[1] * 3)))
-	assert_false(options.has(Hex.to_json(a.hex + Hex.DIRECTIONS[1] * 4)))
-	var to: Vector2i = a.hex + Hex.DIRECTIONS[1] * 2
-	assert_eq(_choose(s, 0, Hex.to_json(to)), "")
-	assert_eq(a.hex, to)
-	assert_false(engine._rollers(s).has(a), "it is not thrown this turn")
+	assert_true(s.pending.is_empty(), "nothing is asked: the walk goes where an aim goes")
+	var was: Vector2i = a.hex
+	var options: Array[Vector2i] = engine.walk_options(s, 0)
+	assert_false(options.has(was))
+	assert_true(options.has(was + Hex.DIRECTIONS[1] * 3))
+	assert_false(options.has(was + Hex.DIRECTIONS[1] * 4))
+	assert_true(engine.walk_options(s, 1).is_empty(), "a hero without the card")
+	var to: Vector2i = was + Hex.DIRECTIONS[1] * 2
+	assert_ne(engine.apply(s, Move.make(Move.AIM, 0, {"walk": Hex.to_json(was + Hex.DIRECTIONS[1] * 4)})), "")
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"walk": Hex.to_json(to)})), "")
+	# Secret until the others have aimed: it stands where it stood, the log says nothing, and another seat's state
+	# shows an aim it cannot read.
+	assert_eq(a.hex, was)
+	assert_true(_events(s, "walked").is_empty())
+	assert_false(s.awaiting_roll)
+	var seen: Dictionary = NetProtocol.redact(s.to_dict(), 1, catalog)
+	assert_eq(JsonUtil.as_dict(JsonUtil.as_dict(seen.get("aims", {})).get("0", {"x": 1})), {})
+	var saved: GameState = GameState.from_dict(s.to_dict())
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+	assert_eq(a.hex, to, "made as the throws go off")
+	assert_eq(_events(s, "walked").size(), 1)
+	assert_true(s.awaiting_roll)
+	assert_eq(Array(s.pending_rolls), [ECHO], "only the other hero is thrown")
+	assert_false(engine._rollers(s).has(a))
 	assert_false(engine.stays(s, a), "walking is its Roll, not a Stay")
-	# Clicking the hero: thrown as usual.
+	assert_eq(engine.apply(saved, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+	assert_eq(saved.hero(ALPHA).hex, to, "and from a saved game")
+	# Throwing it instead: an aim as ever.
 	var t: GameState = _state(GameState.PHASE_PREROLL)
 	var b: HeroState = t.hero(ALPHA)
 	b.equipment.append("TQ-050")
 	t.choices = {0: true, 1: true}
 	engine._set_phase(t, GameState.PHASE_ROLL)
-	assert_eq(_choose(t, 0, Hex.to_json(b.hex)), "")
-	assert_true(engine._rollers(t).has(b))
-	# A hero that Stays, or cannot Roll, is not asked.
+	assert_eq(engine.apply(t, Move.make(Move.AIM, 0, {"dir": [1.0, 0.0], "power": 0.5})), "")
+	assert_eq(engine.apply(t, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+	assert_eq(t.pending_rolls.size(), 2)
+	# A hero that Stays, cannot Roll, or is still in its start zone has no walk.
 	var u: GameState = _state(GameState.PHASE_PREROLL)
 	u.hero(ALPHA).equipment.append("TQ-050")
 	u.choices = {0: false, 1: true}
 	engine._set_phase(u, GameState.PHASE_ROLL)
-	assert_true(u.pending.is_empty())
+	assert_true(engine.walk_options(u, 0).is_empty())
 	var v: GameState = _state(GameState.PHASE_PREROLL)
 	v.hero(ALPHA).equipment.append("TQ-050")
 	v.hero(ALPHA).statuses["no_roll"] = 1
 	v.choices = {0: true, 1: true}
 	engine._set_phase(v, GameState.PHASE_ROLL)
-	assert_true(v.pending.is_empty())
+	assert_true(engine.walk_options(v, 0).is_empty())
+	var w: GameState = _state(GameState.PHASE_PREROLL)
+	w.hero(ALPHA).equipment.append("TQ-050")
+	w.hero(ALPHA).zone = HeroState.ZONE_STRIP
+	w.choices = {0: true, 1: true}
+	engine._set_phase(w, GameState.PHASE_ROLL)
+	assert_true(engine.walk_options(w, 0).is_empty())
+	# Two heroes that walk onto the same hex: the initiative player's gets it, the other stays where it stands
+	# (and is still not thrown).
+	var x: GameState = _state(GameState.PHASE_PREROLL)
+	var xa: HeroState = x.hero(ALPHA)
+	var xe: HeroState = _near(x, ECHO, ALPHA, 0, 2)
+	xa.equipment.append("TQ-050")
+	xe.equipment.append("TQ-050")
+	x.choices = {0: true, 1: true}
+	x.initiative = 0
+	engine._set_phase(x, GameState.PHASE_ROLL)
+	var mid: Vector2i = xa.hex + Hex.DIRECTIONS[0]
+	var e_was: Vector2i = xe.hex
+	assert_eq(engine.apply(x, Move.make(Move.AIM, 1, {"walk": Hex.to_json(mid)})), "")
+	assert_eq(engine.apply(x, Move.make(Move.AIM, 0, {"walk": Hex.to_json(mid)})), "")
+	assert_eq(xa.hex, mid)
+	assert_eq(xe.hex, e_was)
+	assert_eq(x.phase, GameState.PHASE_POSTROLL, "nobody is left to throw")
 
 
 # --- Saved games ------------------------------------------------------------------------------------

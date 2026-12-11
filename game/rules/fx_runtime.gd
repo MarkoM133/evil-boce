@@ -85,7 +85,8 @@ func fire_phase(s: GameState, phase: String) -> void:
 		if when == "BATTLE" and src["hero"] == null:
 			continue
 		for e: FxEffect in card.effects_when(when):
-			if e.optional:
+			# A walk in place of the throw is not fired: its player picks it where an aim goes (RulesEngine.walk_options).
+			if e.optional or e.has_verb("WALK"):
 				continue
 			var ctx: Dictionary = _ctx_of(src)
 			if not cond_ok(s, ctx, e):
@@ -1065,6 +1066,22 @@ func damage_mod(s: GameState, h: HeroState) -> int:
 	return total
 
 
+## WALK: how far a card in play lets `h` walk in place of its throw (the most any of them says), 0 when none does.
+func walk_reach(s: GameState, h: HeroState) -> int:
+	var most: int = 0
+	for src: Dictionary in sources(s):
+		var card: CardDef = src["card"]
+		var ctx: Dictionary = _ctx_of(src)
+		for e: FxEffect in card.effects_when("ROLL"):
+			if not e.has_verb("WALK") or not cond_ok(s, ctx, e):
+				continue
+			for a: Dictionary in e.actions:
+				var args: PackedStringArray = a["args"]
+				if str(a["verb"]) == "WALK" and _passive_applies(s, src, str(a["target"]), h):
+					most = maxi(most, args[0].to_int())
+	return most
+
+
 ## Cost change for player `p` playing `card` now, for `hero` (null: no hero named; then "cards played for X" does
 ## not count).
 func cost_mod(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = null) -> int:
@@ -1687,15 +1704,6 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		"LOCK_STAGE":
 			if engine.stage_under(s, me) == null:
 				return {"error": "your hero is not on a stage"}
-		"WALK":
-			# Only the hero that Rolls this turn is asked, and only with somewhere to go; its own hex means "throw it".
-			if me == null or s.phase != GameState.PHASE_ROLL or not engine._rollers(s).has(me):
-				return {}
-			var walk: Array = _move_options(s, me, args[0].to_int())
-			if walk.is_empty():
-				return {}
-			walk.push_front(Hex.to_json(me.hex))
-			return {"player": me.owner, "kind": "hex", "options": walk, "prompt": "Walk up to %s, or click your hero to throw it" % args[0]}
 		"MELT":
 			var ore: Array = _meltable(s, player, args)
 			if ore.is_empty():
@@ -1915,19 +1923,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			# Read where they count: RulesEngine.permanent, own_cost and the play itself.
 			return ""
 		"WALK":
-			# As the Roll phase starts: the hero that Rolls walks instead of being thrown. That is its Roll (it does
-			# not Stay); it is not thrown this turn.
-			if me == null or answer == null or JsonUtil.as_hex(answer) == me.hex or not engine._rollers(s).has(me):
-				return ""
-			var walk_to: Vector2i = JsonUtil.as_hex(answer)
-			if not s.is_free(walk_to, me.big, me):
-				return "that hex is taken"
-			var walked_from: StageState = engine.begin_move(s, me)
-			me.hex = walk_to
-			me.statuses["no_roll"] = 1
-			s.event("moved", {"hero": me.id, "hex": Hex.to_json(walk_to), "by": "walk"})
-			engine.arrive(s, me)
-			engine.end_move(s, me, walked_from, s.team_of(player))
+			# Read where it counts: the hero's player picks the walk where an aim goes (RulesEngine.walk_options), in
+			# secret, and it is made as the throws go off (_reveal_walks).
 			return ""
 		"REMOVE_EQUIP":
 			var which: Array[Dictionary] = []

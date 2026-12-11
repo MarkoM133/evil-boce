@@ -29,7 +29,7 @@ engine is shaped and which gaps it had to fill on its own (see **Assumptions**).
 | `mulligan` | `mulligan {keep}` | both decided → turn 1 |
 | `start` | `select {hero, roll}` (`hero ""` only when none can be activated; `roll` false = Stay, refused for a hero in the start zone) | all selected; draw 1 and energy = min(turn, 8) happened on entering |
 | `preroll` | `pass`, (`play_card`) | round passed |
-| `roll` | `aim {dir, power}` (or `aim {skip: true}`: a missed roll, the hero stays put), then the sim's `apply_roll`; then a `roll_offer` decision per player with a "Roll Phase:" option (`use_ability`, `play_card` or `pass`) | aims in, balls stopped, offers answered |
+| `roll` | `aim {dir, power}` (or `aim {skip: true}`: a missed roll, the hero stays put; or `aim {walk: [q, r]}`: a walk in place of the throw, for a hero a card lets walk), then the sim's `apply_roll`; then a `roll_offer` decision per player with a "Roll Phase:" option (`use_ability`, `play_card` or `pass`) | aims in, balls stopped, offers answered |
 | `postroll` | `pass`, (`play_card`) | round passed |
 | `battle` | per battle: `pass` round, then `damage_to` decisions | last battle done |
 | `end` | — (automatic); with energy claims a `stage_energy {split}` decision when a player's heroes stand on more than one open stage | claims (or energy into stages), status timers, win check, next turn |
@@ -446,9 +446,15 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   its ball back the way a replay stepping back over a KO does.
 - **Weight from Equipment** (`_worn_weight`, read by `weight`): only an Equipment's own unconditional
   `PASSIVE: BUFF EQUIPPED WGT n`; `_resize` runs as Equipment goes on and off.
-- **Walking instead of a throw** (WALK): asked as the Roll phase starts, before the aims. The hero that walked has
-  `no_roll` for the turn, so it takes no aim (`must_aim`, and an AIM for it is refused); when nobody is left to
-  throw the phase goes on to Postroll. The walk is seen before the others aim.
+- **Walking instead of a throw** (WALK; secret since Marko's ruling of 2026-12-09): nothing is asked. The hero's
+  player sends the walk where an aim goes, `aim {walk: [q, r]}`, one of `RulesEngine.walk_options(s, slot)` (the
+  free hexes within the card's reach; none for a hero that Stays, cannot Roll or is in its start zone). It sits in
+  `GameState.aims` like a throw, so no other seat reads it (`NetProtocol.redact`; a seat that sees aims sees it).
+  When every aim is in, `_reveal_walks` makes the walks, the initiative player's first (events `walked {hero, from,
+  to, steps}` and `moved {by: "walk"}`): the hero gets `no_roll` for the turn, its aim becomes `{skip: true,
+  walked: true}` so the table throws nothing for it, and whoever is left is thrown; with nobody left the phase goes
+  on to Postroll. A hex another walk took first keeps the hero where it stands (`walk_blocked`); it is still not
+  thrown. The bot does not walk yet.
 - **A look at the deck** (DIG, SCRY) is a decision marked `private`: the network host blanks its options, cards and
   prompt for every other seat.
 - **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers

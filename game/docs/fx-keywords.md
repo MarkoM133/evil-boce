@@ -404,7 +404,7 @@ it weighs that much more (its ball, its mass and, from weight 4, its seven hexes
 | `MELT {Tag} [{Tag}]` | any number of the player's equipped cards with the first tag go to the graveyard, one question each; a card with the second tag counts twice. `PER COUNT` after it is how much; with none put away the rest of the line does not happen |
 | `TUCK <n>` | the Assist whose line it is goes into its player's deck as the n-th card from the top |
 | `BATTLE_PRIZE <n> [filters]` | each player on the winning side of the next battle with a winner plays their next card that fits for ±n |
-| `WALK <t> <n>` | a `ROLL` line of a card in play: as the Roll phase starts, that hero, if it Rolls this turn, may move up to n spaces instead of being thrown (its own hex: thrown as usual). Walking is its Roll: it does not Stay, and a hero that can't Roll is not asked |
+| `WALK <t> <n>` | a `ROLL` line of a card in play: that hero, if it Rolls this turn, may move up to n spaces instead of being thrown. Its player picks the walk in secret where the aim goes, and it is made as the throws go off. Walking is its Roll: it does not Stay; a hero that can't Roll, or is in its start zone, has no walk |
 | `DISCARD_FOR_LAST` | the player discards half the printed cost, rounded up, of the last Battle Phase card an opponent played in this battle; not offered with too few cards in the hand. Followed by `NEGATE_LAST` |
 
 **COST filters** (after the amount, with the others): `FOR {Name}` (cards played for a hero called that or

@@ -5605,7 +5605,15 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"reverse_roll":
 			return dot + "%s goes back to where it stood." % _hero_b(hero)
 		"moved":
+			# A walk in place of a throw says so itself ("walked").
+			if str(e.get("by", "")) == "walk":
+				return ""
 			return dot + "%s moves." % _hero_b(hero)
+		"walked":
+			var far: int = JsonUtil.as_int(e.get("steps", 0))
+			return dot + "%s walks %d hex%s instead of being thrown." % [_hero_b(hero), far, "" if far == 1 else "es"]
+		"walk_blocked":
+			return dot + "%s cannot walk: the hex was taken. It is not thrown." % _hero_b(hero)
 		"swapped":
 			return dot + "%s and %s swap places." % [_hero_b(hero), _hero_b(str(e.get("with", "")))]
 		"knockback":

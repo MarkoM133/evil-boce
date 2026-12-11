@@ -522,6 +522,14 @@ func _apply_roll_phase(s: GameState, m: Move) -> String:
 		# A player that sees the others' aims aims after them.
 		if aim_wait(s, m.player):
 			return "the opponent aims first"
+		# A walk in place of the throw (WALK, DQ2; Marko 2026-12-09): picked in secret where the others aim, an aim
+		# like any other until the throws go off.
+		if m.data.has("walk"):
+			var to: Vector2i = JsonUtil.as_hex(m.data["walk"])
+			if not walk_options(s, m.player).has(to):
+				return "your hero cannot walk there"
+			s.aims[m.player] = {"walk": Hex.to_json(to)}
+			return ""
 		# A missed roll (the timer ran out, GDD 8): the hero is not thrown and stays where it is.
 		if JsonUtil.as_bool(m.data.get("skip", false)):
 			s.aims[m.player] = {"skip": true}
@@ -1816,6 +1824,9 @@ func _continue(s: GameState) -> void:
 					continue
 				if not _all_aims_in(s):
 					return
+				# The walks come out with the throws: they are made first, then whoever is left is thrown.
+				if not s.rolled and _reveal_walks(s):
+					continue
 				if not s.rolled:
 					if s.pending_rolls.is_empty():
 						for h: HeroState in _rollers(s):
@@ -1942,6 +1953,53 @@ func _rollers(s: GameState) -> Array[HeroState]:
 			if h != null and not h.is_ko() and not no_roll(s, h):
 				out.append(h)
 	return out
+
+
+## How far the hero may walk in place of its throw this turn (a `ROLL: WALK <target> <n>` line of a card in play
+## that covers it); 0 when it may not, or is not thrown anyway.
+func walk_reach(s: GameState, h: HeroState) -> int:
+	if h == null or not h.is_on_map() or not _rollers(s).has(h):
+		return 0
+	return fx.walk_reach(s, h)
+
+
+## The hexes the player's activated hero may walk to in place of its throw, none when it may not walk.
+func walk_options(s: GameState, slot: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var h: HeroState = s.active_hero(slot)
+	var reach: int = walk_reach(s, h) if s.phase == GameState.PHASE_ROLL and not s.rolled and s.choices.get(slot, false) else 0
+	if reach > 0:
+		for cell: Variant in fx._move_options(s, h, reach):
+			out.append(JsonUtil.as_hex(cell))
+	return out
+
+
+## Every aim that is a walk is made, the initiative player's first; true when there was one. The hero that walked
+## is not thrown this turn (that was its Roll: it did not Stay), and its aim is left as a throw that is skipped. A
+## hex taken meanwhile (another hero walked onto it) keeps the hero where it stands.
+func _reveal_walks(s: GameState) -> bool:
+	var any: bool = false
+	var slot: int = s.initiative
+	for _n: int in s.players.size():
+		var aim: Dictionary = s.aims.get(slot, {})
+		if aim.has("walk"):
+			any = true
+			s.aims[slot] = {"skip": true, "walked": true}
+			var h: HeroState = s.active_hero(slot)
+			if h != null and h.is_on_map():
+				var to: Vector2i = JsonUtil.as_hex(aim["walk"])
+				h.statuses["no_roll"] = 1
+				if s.is_free(to, h.big, h):
+					var from: StageState = begin_move(s, h)
+					s.event("walked", {"hero": h.id, "from": Hex.to_json(h.hex), "to": Hex.to_json(to), "steps": Hex.distance(h.hex, to)})
+					h.hex = to
+					s.event("moved", {"hero": h.id, "hex": Hex.to_json(to), "by": "walk"})
+					arrive(s, h)
+					end_move(s, h, from, s.team_of(slot))
+				else:
+					s.event("walk_blocked", {"hero": h.id, "hex": Hex.to_json(to)})
+		slot = _next_slot(s, slot)
+	return any
 
 
 func _all_aims_in(s: GameState) -> bool:

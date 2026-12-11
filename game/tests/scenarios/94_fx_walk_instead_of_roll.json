@@ -1,5 +1,5 @@
 {
-  "name": "fx walk (2026-12-09): a hero that Rolls may walk a few spaces instead of being thrown; that is its Roll, it takes no aim, and the Equipment makes it heavier",
+  "name": "fx walk (2026-12-09): a hero that Rolls may walk a few spaces instead of being thrown; it picks the walk where an aim goes, that is its Roll, and with nobody left to throw the phase goes on",
   "steps": [
     {"setup": {"seed": 1}},
     {"move": {"type": "mulligan", "player": 0, "keep": true}},
@@ -13,9 +13,9 @@
     {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": true}},
     {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": false}},
     {"pass_round": true},
-    {"expect": {"phase": "roll", "pending.0.kind": "hex", "pending.0.player": 0}},
-    {"move": {"type": "aim", "player": 0, "dir": [1, 0], "power": 0.5}, "error": "Walk up to 3"},
-    {"move": {"type": "choose", "player": 0, "value": [6, 8]}},
+    {"expect": {"phase": "roll", "pending": {"$size": 0}}},
+    {"move": {"type": "aim", "player": 0, "walk": [8, 8]}, "error": "cannot walk there"},
+    {"move": {"type": "aim", "player": 0, "walk": [6, 8]}},
     {"expect": {
       "heroes.p0:TA-001.hex": [6, 8],
       "phase": "postroll"

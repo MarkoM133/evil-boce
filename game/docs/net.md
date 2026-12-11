@@ -47,7 +47,7 @@ and the card options of a decision that is not theirs. Token cards (`players.*.t
 everyone and are not part of the hand count. Everything a guest's HUD shows comes
 from this state, so there is nothing to leak.
 
-A seat that sees the other side's aims this turn (`GameState.aim_peek`, when no seat of another team has it too) gets those aims in its state; every other seat still gets only its own.
+A seat that sees the other side's aims this turn (`GameState.aim_peek`, when no seat of another team has it too) gets those aims in its state; every other seat still gets only its own. A walk picked in place of a throw (`aim {walk}`) is an aim and is hidden the same way until the throws go off.
 
 ### Versions
 
