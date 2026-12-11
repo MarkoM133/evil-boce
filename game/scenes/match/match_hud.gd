@@ -5613,7 +5613,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			var far: int = JsonUtil.as_int(e.get("steps", 0))
 			return dot + "%s walks %d hex%s instead of being thrown." % [_hero_b(hero), far, "" if far == 1 else "es"]
 		"walk_blocked":
-			return dot + "%s cannot walk: the hex was taken. It is not thrown." % _hero_b(hero)
+			return dot + "%s stays where it is: the hex it walked to was taken. It is not thrown." % _hero_b(hero)
 		"swapped":
 			return dot + "%s and %s swap places." % [_hero_b(hero), _hero_b(str(e.get("with", "")))]
 		"knockback":

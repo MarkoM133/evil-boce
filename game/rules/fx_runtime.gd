@@ -2756,7 +2756,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if me == null:
 				return "no hero to pay"
 			if args[0].to_int() > 0:
-				engine.hero_damage(s, me, args[0].to_int(), false, "", str(ctx.get("card", "")))
+				engine.hero_damage(s, me, args[0].to_int(), false, "", str(ctx.get("card", "")), s.team_of(me.owner))
 		"CHOOSE":
 			var branches: Array = JsonUtil.as_array(a.get("branches", []))
 			var index: int = JsonUtil.as_int(answer, 0)

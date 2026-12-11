@@ -453,14 +453,16 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   When every aim is in, `_reveal_walks` makes the walks, the initiative player's first (events `walked {hero, from,
   to, steps}` and `moved {by: "walk"}`): the hero gets `no_roll` for the turn, its aim becomes `{skip: true,
   walked: true}` so the table throws nothing for it, and whoever is left is thrown; with nobody left the phase goes
-  on to Postroll. A hex another walk took first keeps the hero where it stands (`walk_blocked`); it is still not
-  thrown. The bot does not walk yet.
+  on to Postroll. A hex another walk took first puts the hero on the free hex nearest to it, of those the one
+  closest to where it stood (`_walk_end`, Marko 2026-12-11; `walk_blocked` when that is its own hex); it is still
+  not thrown. The bot does not walk yet.
 - **A look at the deck** (DIG, SCRY) is a decision marked `private`: the network host blanks its options, cards and
   prompt for every other seat.
 - **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers
   them); `_resolve_battle` keeps the HP of every hero as the winner is named (`hp_then`).
-- **The rulings of 2026-12-09**: a ward (`warded_from`) keeps off only what is the other side's doing, by the team
-  behind the hit (`_team_behind`). The winner's knockback is settled as its hits land (`battle["kb_from"]`: who
+- **The rulings of 2026-12-09**: a ward (`warded_from`) lets through only what is the hero's own side's doing, by
+  the team behind the hit (`_team_behind`): its own card's cost and a ring-out it rolled itself into; terrain and
+  statuses do nothing to it either (Marko 2026-12-11). The winner's knockback is settled as its hits land (`battle["kb_from"]`: who
   knocks each loser back and which way), before the lines that waited for the battle's end run, so a loser's
   "knock the Opponent's Hero back" does not carry the winner out of reach of its own knockback.
 - **A ghost ball** (`STATUS <t> GHOST TURN`, `RulesEngine.ghost_roll`; built 2026-12-11): the match scene gives it

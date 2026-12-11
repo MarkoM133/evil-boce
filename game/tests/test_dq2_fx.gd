@@ -886,15 +886,21 @@ func test_a_ward_is_against_the_opponent_only() -> void:
 	a.hp = 5
 	assert_eq(_play(s, 0, "TQ-027"), "")
 	assert_eq(a.hp, 6)
-	engine.hero_damage(s, a, 1, false, "", "TA-040")
+	engine.hero_damage(s, a, 1, false, "", "TA-040", 0)
 	assert_eq(a.hp, 5, "what its own card costs is paid")
 	engine.hero_damage(s, a, 1, false, BRAVO)
 	assert_eq(a.hp, 4, "a friendly hero's doing")
 	engine.hero_damage(s, a, 1, false, "fire")
-	assert_eq(a.hp, 3, "terrain is nobody's")
+	engine.hero_damage(s, a, 1, false, "cloud")
+	engine.hero_damage(s, a, 1, false, RulesEngine.INFECTED)
+	assert_eq(a.hp, 4, "terrain and a status do nothing to it (Marko 2026-12-11)")
 	engine.hero_damage(s, a, 1, false, "", "TA-040", 1)
 	engine.hero_damage(s, a, 1, false, "trap")
-	assert_eq(a.hp, 3, "an opponent's card with no hero, an opponent's trap")
+	assert_eq(a.hp, 4, "an opponent's card with no hero, an opponent's trap")
+	s.phase = GameState.PHASE_END
+	engine.hero_damage(s, a, 1, false, "fire")
+	assert_eq(a.hp, 4, "in every phase but the Battle phase")
+	s.phase = GameState.PHASE_PREROLL
 	var was: Vector2i = a.hex
 	engine.knockback(s, a, 0, 2, 1)
 	assert_eq(a.hex, was)
@@ -903,13 +909,13 @@ func test_a_ward_is_against_the_opponent_only() -> void:
 	# Rung out by an opponent's ball: the ring-out costs it nothing, and nothing is asked.
 	s.player(0).hand = PackedStringArray(["TA-040"])
 	engine.ring_out(s, a, "edge", 1)
-	assert_eq(a.hp, 3)
+	assert_eq(a.hp, 4)
 	assert_true(s.pending.is_empty())
 	# By its own roll: as ever.
 	_put(s, ALPHA, 8, 10)
 	s.player(0).hand = PackedStringArray()
 	engine.ring_out(s, a, "edge", 0)
-	assert_eq(a.hp, 2)
+	assert_eq(a.hp, 3)
 
 
 func test_a_ko_by_a_ring_out_is_the_doing_of_the_ball_behind_it() -> void:
@@ -1186,8 +1192,8 @@ func test_a_hero_that_rolls_may_walk_instead_of_being_thrown() -> void:
 	w.choices = {0: true, 1: true}
 	engine._set_phase(w, GameState.PHASE_ROLL)
 	assert_true(engine.walk_options(w, 0).is_empty())
-	# Two heroes that walk onto the same hex: the initiative player's gets it, the other stays where it stands
-	# (and is still not thrown).
+	# Two heroes that walk onto the same hex: the initiative player's gets it, the other stops on the free hex
+	# beside it that is nearest to where it stood (and is still not thrown).
 	var x: GameState = _state(GameState.PHASE_PREROLL)
 	var xa: HeroState = x.hero(ALPHA)
 	var xe: HeroState = _near(x, ECHO, ALPHA, 0, 2)
@@ -1201,8 +1207,23 @@ func test_a_hero_that_rolls_may_walk_instead_of_being_thrown() -> void:
 	assert_eq(engine.apply(x, Move.make(Move.AIM, 1, {"walk": Hex.to_json(mid)})), "")
 	assert_eq(engine.apply(x, Move.make(Move.AIM, 0, {"walk": Hex.to_json(mid)})), "")
 	assert_eq(xa.hex, mid)
-	assert_eq(xe.hex, e_was)
+	assert_eq(xe.hex, e_was, "two apart on a line: its own hex is the free hex beside the taken one")
 	assert_eq(x.phase, GameState.PHASE_POSTROLL, "nobody is left to throw")
+	# From further off it comes up beside the hero that got there first.
+	var y: GameState = _state(GameState.PHASE_PREROLL)
+	var ya: HeroState = y.hero(ALPHA)
+	var ye: HeroState = _near(y, ECHO, ALPHA, 0, 4)
+	ya.equipment.append("TQ-050")
+	ye.equipment.append("TQ-050")
+	y.choices = {0: true, 1: true}
+	y.initiative = 0
+	engine._set_phase(y, GameState.PHASE_ROLL)
+	var goal: Vector2i = ya.hex + Hex.DIRECTIONS[0] * 2
+	assert_eq(engine.apply(y, Move.make(Move.AIM, 0, {"walk": Hex.to_json(goal)})), "")
+	assert_eq(engine.apply(y, Move.make(Move.AIM, 1, {"walk": Hex.to_json(goal)})), "")
+	assert_eq(ya.hex, goal)
+	assert_eq(ye.hex, goal + Hex.DIRECTIONS[0], "beside it, on its own side")
+	assert_false(engine._rollers(y).has(ye))
 
 
 # --- Saved games ------------------------------------------------------------------------------------

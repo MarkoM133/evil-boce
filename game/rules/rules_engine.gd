@@ -2013,7 +2013,8 @@ func walk_options(s: GameState, slot: int) -> Array[Vector2i]:
 
 ## Every aim that is a walk is made, the initiative player's first; true when there was one. The hero that walked
 ## is not thrown this turn (that was its Roll: it did not Stay), and its aim is left as a throw that is skipped. A
-## hex taken meanwhile (another hero walked onto it) keeps the hero where it stands.
+## hex taken meanwhile (another hero walked onto it first) puts the hero on the nearest free hex beside it, the one
+## closest to where it stands (Marko 2026-12-11).
 func _reveal_walks(s: GameState) -> bool:
 	var any: bool = false
 	var slot: int = s.initiative
@@ -2026,7 +2027,8 @@ func _reveal_walks(s: GameState) -> bool:
 			if h != null and h.is_on_map():
 				var to: Vector2i = JsonUtil.as_hex(aim["walk"])
 				h.statuses["no_roll"] = 1
-				if s.is_free(to, h.big, h):
+				to = _walk_end(s, h, to)
+				if to != h.hex:
 					var from: StageState = begin_move(s, h)
 					s.event("walked", {"hero": h.id, "from": Hex.to_json(h.hex), "to": Hex.to_json(to), "steps": Hex.distance(h.hex, to)})
 					h.hex = to
@@ -2034,9 +2036,26 @@ func _reveal_walks(s: GameState) -> bool:
 					arrive(s, h)
 					end_move(s, h, from, s.team_of(slot))
 				else:
-					s.event("walk_blocked", {"hero": h.id, "hex": Hex.to_json(to)})
+					s.event("walk_blocked", {"hero": h.id, "hex": aim["walk"]})
 		slot = _next_slot(s, slot)
 	return any
+
+
+## Where a walk to `to` ends: there, or with the hex taken on the free hex nearest to it, of those the one closest
+## to the hero (its own hex when that is the one: it stays).
+func _walk_end(s: GameState, h: HeroState, to: Vector2i) -> Vector2i:
+	if s.is_free(to, h.big, h):
+		return to
+	for k: int in range(1, s.settings.map_size * 2):
+		var best: Vector2i = h.hex
+		var found: bool = false
+		for cell: Vector2i in Hex.ring(to, k):
+			if s.is_free(cell, h.big, h) and (not found or Hex.distance(cell, h.hex) < Hex.distance(best, h.hex)):
+				best = cell
+				found = true
+		if found:
+			return best
+	return h.hex
 
 
 func _all_aims_in(s: GameState) -> bool:
@@ -2511,7 +2530,8 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if h.has_status("stone"):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "stone"})
 		return
-	# "… can't take DMG or be knocked back by your Opponent outside of the Battle Phase" (WARDED, DQ2).
+	# "… can't take DMG or be knocked back by your Opponent outside of the Battle Phase" (WARDED, DQ2): only its
+	# own side's doing reaches it.
 	if warded_from(s, h, _team_behind(s, h, by, by_team)):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "warded"})
 		return
@@ -2586,11 +2606,12 @@ func _other_team(s: GameState, h: HeroState) -> int:
 	return -1
 
 
-## WARDED (DQ2, Marko 2026-12-09): outside the Battle phase the hero takes no DMG and no knockback from its
-## opponent (`team`: whose doing it is). Its own side's doing reaches it (the DMG its own card costs is not a hit
-## at all), and so does what is nobody's: terrain, a status, a ring-out it rolled itself into.
+## WARDED (DQ2, Marko 2026-12-09 and 2026-12-11): outside the Battle phase the hero takes no DMG and no knockback
+## unless it is its own side's doing (`team`): the DMG its own card costs is paid, and a ring-out it rolled itself
+## into costs as ever. An opponent's hero, card or trap, a ring-out an opponent's ball caused, terrain and a
+## status (Fire, a Virus Cloud, Infected) do nothing to it.
 func warded_from(s: GameState, h: HeroState, team: int) -> bool:
-	return s.phase != GameState.PHASE_BATTLE and team >= 0 and team != s.team_of(h.owner) and has_status(s, h, "warded")
+	return s.phase != GameState.PHASE_BATTLE and team != s.team_of(h.owner) and has_status(s, h, "warded")
 
 
 # --- a hero that would be KO'd (GDD 10, JO1, 2026-11-30) ---------------------------------
@@ -2841,9 +2862,8 @@ func pass_only(s: GameState, slot: int) -> bool:
 func knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: int = -1) -> void:
 	if steps <= 0 or not h.is_on_map() or has_status(s, h, "immune_kb"):
 		return
-	# A warded hero is not knocked back by its opponent outside the Battle phase; a knockback with no team named is
-	# taken for one.
-	if warded_from(s, h, by_team if by_team >= 0 else _other_team(s, h)):
+	# A warded hero is knocked back outside the Battle phase only by its own side.
+	if warded_from(s, h, by_team):
 		return
 	if s.settings.knockback == "physics":
 		s.pending_knockbacks.append({"hero": h.id, "dir": dir, "steps": steps, "by_team": by_team})
@@ -4084,7 +4104,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			# An Equipment may weigh (WGT): the hero's size follows.
 			_resize(s, takes)
 			if gear_cost > 0:
-				hero_damage(s, takes, gear_cost, false, "", cid)
+				hero_damage(s, takes, gear_cost, false, "", cid, s.team_of(takes.owner))
 		"Evolution":
 			if not target.is_on_map():
 				return "a hero in the start zone cannot evolve"
@@ -4132,7 +4152,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			_resize(s, target)
 			_drop_unfit_equipment(s, target)
 			if evo_cost > 0:
-				hero_damage(s, target, evo_cost, false, "", cid)
+				hero_damage(s, target, evo_cost, false, "", cid, s.team_of(target.owner))
 		"Assist":
 			if p.assists.has(cid):
 				return "that assist is already in play"
