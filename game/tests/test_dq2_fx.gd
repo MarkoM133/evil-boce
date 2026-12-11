@@ -1406,10 +1406,12 @@ func test_a_moved_stage_breaks_walls_seats_heroes_and_scatters_cores() -> void:
 	# The same seed, the same hexes: every seat sees the cores land alike.
 	assert_eq(_events(s, "core_moved").size(), 2)
 	# The table flies them from where they lay (the events say so).
-	assert_eq(JsonUtil.as_hex(_events(s, "core_moved")[0].get("from", null)), to + Hex.DIRECTIONS[4])
+	var first_core: Dictionary = _events(s, "core_moved")[0]
+	assert_eq(JsonUtil.as_hex(first_core.get("from", null)), to + Hex.DIRECTIONS[4])
 	var pushes: Array = _events(s, "moved").filter(func(ev: Dictionary) -> bool: return str(ev.get("by", "")) == "stage_push")
 	assert_eq(pushes.size(), 1)
-	assert_eq(JsonUtil.as_hex(pushes[0].get("from", null)), to)
+	var push: Dictionary = pushes[0]
+	assert_eq(JsonUtil.as_hex(push.get("from", null)), to)
 
 
 func test_the_stage_move_is_read_from_the_cards_text() -> void:

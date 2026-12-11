@@ -463,7 +463,7 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   nobody left the stage). Walls under it lose those hexes (`wall_broken`, then `wall_gone` for an empty one); a
   hero under a rider goes to the free hex of the stage nearest to it (`by: "stage_push"`); cores under it go to a
   random free hex in rings 2 to 4 round the new middle (`GameState.random_int`, so replays and guests agree).
-  Assumed: a wall of several hexes loses only the hexes under the stage; a hero the stage has no free hex for
+  Marko 2026-12-11: a wall of several hexes loses only the hexes under the stage; a hero the stage has no free hex for
   goes to the nearest free hex beside it; a destination that would put a rider's ball off the map is not offered.
 - **A look at the deck** (DIG, SCRY) is a decision marked `private`: the network host blanks its options, cards and
   prompt for every other seat.

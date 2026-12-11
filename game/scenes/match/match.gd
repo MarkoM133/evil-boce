@@ -174,6 +174,8 @@ var _stage_moves_shown: Dictionary = {}
 var _stage_move_due: Array[Dictionary] = []
 var _flying_stages: Dictionary[String, bool] = {}
 var _carried: Dictionary[String, bool] = {}
+## Companions a stage in the air holds where they were: those that ride it (true) and those it lands on (false).
+var _carried_comps: Dictionary[String, bool] = {}
 var _held_cores: Dictionary[String, Vector2i] = {}
 ## P2: the hex under the mouse while a stage's new middle is picked, and the preview drawn for it.
 var _move_hover := Vector2i(9999, 9999)
@@ -1807,7 +1809,7 @@ func _sync_companions() -> void:
 				var tok: CompanionToken = _comp_tokens[c.id]
 				tok.scale = Vector3.ONE * 0.05
 				tok.create_tween().tween_property(tok, "scale", Vector3.ONE, 0.35 * GameSettings.anim_scale()).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		elif not _runner.is_running() and not _launching and b.motion != BallBody.Motion.MOVING \
+		elif not _runner.is_running() and not _launching and b.motion != BallBody.Motion.MOVING and not _carried_comps.has(c.id) \
 				and Vector2(b.global_position.x - at.x, b.global_position.z - at.z).length() > 0.05:
 			if _quiet:
 				b.place(at)
@@ -2266,6 +2268,10 @@ func _find_stage_moves() -> void:
 					broken.append(JsonUtil.as_hex(cell))
 			elif t == "core_moved" and str(f.get("why", "")) == "stage" and f.has("from"):
 				_held_cores[str(f.get("core", ""))] = JsonUtil.as_hex(f.get("from", null))
+			elif t == "companion_moved" and str(f.get("why", "")) == "stage" and _comp_bodies.has(str(f.get("id", ""))):
+				# On the stage before it moved: it rides; else the stage landed on it.
+				var was: Vector2i = JsonUtil.as_hex(f.get("from", null))
+				_carried_comps[str(f.get("id", ""))] = Hex.distance(was, JsonUtil.as_hex(e.get("from", null))) <= 1
 		for id: String in riders + pushed:
 			if _bodies.has(id):
 				_carried[id] = true
@@ -2312,6 +2318,14 @@ func _fly_stage(m: Dictionary) -> void:
 			pb.freeze = true
 	var riders: PackedStringArray = m["riders"]
 	var starts: Dictionary[String, Vector3] = {}
+	# Companions that ride it go up and over with it.
+	var comp_starts: Dictionary[String, Vector3] = {}
+	for cid: String in _carried_comps:
+		var cb: BallBody = _comp_bodies.get(cid)
+		if cb != null:
+			cb.freeze = true
+			if _carried_comps[cid]:
+				comp_starts[cid] = cb.global_position
 	for id: String in riders:
 		var b: BallBody = _bodies.get(id)
 		if b == null:
@@ -2330,6 +2344,10 @@ func _fly_stage(m: Dictionary) -> void:
 			var cb: BallBody = _bodies.get(id)
 			if cb != null and is_instance_valid(cb):
 				cb.global_position = starts[id] + off
+		for cid: String in comp_starts:
+			var kb: BallBody = _comp_bodies.get(cid)
+			if kb != null and is_instance_valid(kb):
+				kb.global_position = comp_starts[cid] + off
 	var t: Tween = root.create_tween()
 	t.tween_method(func(k: float) -> void: carry.call(Vector3(0, k * lift, 0)), 0.0, 1.0, 0.35 * sc).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	t.tween_method(func(k: float) -> void: carry.call(delta * k + Vector3(0, lift, 0)), 0.0, 1.0, 0.9 * sc).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
@@ -2372,6 +2390,12 @@ func _fly_stage(m: Dictionary) -> void:
 		flag.reparent(_flag_root)
 	for id: String in m["pushed"]:
 		_carried.erase(id)
+	for cid: String in comp_starts:
+		var c: CompanionState = state.companion(cid)
+		var kb: BallBody = _comp_bodies.get(cid)
+		if c != null and kb != null and is_instance_valid(kb):
+			kb.place(arena.hex_center(c.hex))
+		_carried_comps.erase(cid)
 	root.queue_free()
 	_sync()
 
@@ -2395,6 +2419,15 @@ func _stage_lands(m: Dictionary, to_w: Vector3, ruins: Array[Node3D]) -> void:
 		tok.create_tween().tween_method(func(k: float) -> void:
 			tok.position = f.lerp(goal, k) + Vector3(0, sin(k * PI) * 1.1, 0)
 			tok.rotation.x = k * TAU, 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	# A companion it lands on glides aside.
+	for cid: String in _carried_comps.keys():
+		if _carried_comps[cid]:
+			continue
+		_carried_comps.erase(cid)
+		var c: CompanionState = state.companion(cid)
+		var kb: BallBody = _comp_bodies.get(cid)
+		if c != null and kb != null:
+			_glide(kb, arena.hex_center(c.hex))
 	for id: String in m["pushed"]:
 		var h: HeroState = state.hero(id)
 		var b: BallBody = _bodies.get(id)
