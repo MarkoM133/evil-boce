@@ -455,7 +455,7 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   walked: true}` so the table throws nothing for it, and whoever is left is thrown; with nobody left the phase goes
   on to Postroll. A hex another walk took first puts the hero on the free hex nearest to it, of those the one
   closest to where it stood (`_walk_end`, Marko 2026-12-11; `walk_blocked` when that is its own hex); it is still
-  not thrown. The bot walks when the best hex it can walk to scores as well as its best throw plus `Bot.WALK_SURE`
+  not thrown. The bot walks when the best hex it can walk to scores within `Bot.WALK_SURE` of its best throw
   (a walk cannot miss).
 - **A look at the deck** (DIG, SCRY) is a decision marked `private`: the network host blanks its options, cards and
   prompt for every other seat.
