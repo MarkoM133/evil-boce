@@ -3690,7 +3690,10 @@ export function createEditor(env) {
     for (const k of ['stats', 'bonus']) if (k in d && base) out.push(chip(k.toUpperCase(), Object.entries(d[k] ?? {}).filter(([s, v]) => (base[k] ?? {})[s] !== v).map(([s, v]) => `${s.toUpperCase()} ${(base[k] ?? {})[s] ?? '–'} → ${v}`).join(', ') || 'changed'));
     if ('abilityNames' in d && base) out.push(chip('ABILITY', h('s', {}, base.abilityNames?.[0] ?? '–'), ' → ', h('span', { class: 'add' }, d.abilityNames?.[0] ?? '–')));
     if ('aliases' in d) out.push(chip('ALIASES', (d.aliases ?? []).join(', ')));
-    if ('fx' in d || 'fxStatus' in d) out.push(chip('FX', d.fx ? `confirmed${d.who ? ` by ${d.who}` : ''}` : 'removed'));
+    // Only fxStatus "check" and no fx of its own: the published fx waits to be confirmed again (its text changed).
+    if ('fx' in d && !d.fx) out.push(chip('FX', 'removed'));
+    else if (d.fx) out.push(chip('FX', d.fxStatus === 'check' ? `proposed, not confirmed: ${d.fx}` : `confirmed${d.who ? ` by ${d.who}` : ''}`));
+    else if ('fxStatus' in d) out.push(chip('FX', d.fxStatus === 'check' ? `to confirm again: ${base?.fx ?? '–'}` : `confirmed${d.who ? ` by ${d.who}` : ''}`));
     if (('art' in d || 'template' in d) && !base?.art) out.push(chip('FRAME', 'new frame (editor), art from Card Engine'));
     else if ('art' in d) out.push(chip('ART', 'new art'));
     if ('sprite' in d) out.push(chip('SPRITE', d.sprite ? 'new standee sprite' : 'sprite removed'));
@@ -3774,12 +3777,12 @@ export function createEditor(env) {
       .filter(([k, , n]) => k === 'ready' || n);
     if (!tabs.some(([k]) => k === ed.pubTab)) ed.pubTab = 'ready';
     const cardOfRow = ({ id, d, base }) => ({ ...withDraft(base ?? {}, d), id });
-    const mini = (x, note, action = null) => {
+    const mini = (x, note, action = null, extra = []) => {
       const card = cardOfRow(x);
       // The whole row opens the card in the editor (Marko 2026-11-15).
       return h('div', { class: 'ce-pub-mini', role: 'link', tabindex: 0, title: `Open ${x.id} in the editor`, onclick: () => go(x.id), onkeydown: e => { if (e.key === 'Enter') go(x.id); } },
         h('figure', {}, thumb(card, WIDE.includes(card.type) ? 84 : 60)),
-        h('div', { class: 'ce-pub-body' }, h('h4', {}, card.name || x.id, h('small', {}, ` ${x.id}`)), h('p', { class: 'muted small' }, note)),
+        h('div', { class: 'ce-pub-body' }, h('h4', {}, card.name || x.id, h('small', {}, ` ${x.id}`)), h('p', { class: 'muted small' }, note), ...extra),
         action ?? h('span', { class: 'link accent' }, 'Open'));
     };
     const readyRow = ({ id, d, base }) => {
@@ -3819,7 +3822,8 @@ export function createEditor(env) {
       const group = (title, line, xs) => xs.length ? h('section', { class: 'ce-pub-set' },
         h('div', { class: 'ce-pub-set-head' }, h('h3', {}, title, h('small', {}, ` ${xs.length} ${xs.length === 1 ? 'card' : 'cards'}`))),
         h('p', { class: 'muted small' }, line),
-        h('div', { class: 'ce-pub-minis' }, xs.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`, doneButton(x))))) : null;
+        // What changed, as on the Ready tab (Marko 2026-12-11).
+        h('div', { class: 'ce-pub-minis' }, xs.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`, doneButton(x), x.base ? changeChips(x.d, x.base) : [])))) : null;
       body = [h('p', { class: 'muted small' }, marko ? 'Cards not marked Ready yet. ✓ Ready when one is finished: it moves to the Ready tab.'
         : 'Cards not marked Ready yet. Marko marks a card Ready when it is finished.'),
         group('Changes to published cards', 'These cards are in the game as they were published; the change waits here.', draftList2.filter(x => x.base)),
