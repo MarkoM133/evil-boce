@@ -4,12 +4,15 @@
 
 // PLAYED (DQ1, 2026-11-22): karta u igri reagira na svaku odigranu kartu; IF TAG … kaže na koju.
 // WOULD_KO (JO1, 2026-11-30): a card in the hand that may be played as its hero would be KO'd.
-export const WHENS = ['PLAY', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO'];
+// START (DQ2, 2026-12-09): a line of a card in play that fires as the Start phase begins.
+export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO'];
 export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ1 (2026-11-22): uvjet smije imati više argumenata (GRAVE {Tag} 3), sve do dvotočke.
   'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG',
   // JO1 (2026-11-30): LOSE waits for the battle like WIN; STAYS: the activated hero Stays this turn.
-  'LOSE', 'STAYS'];
+  'LOSE', 'STAYS',
+  // DQ2 (2026-12-09): game/docs/fx-keywords.md, "Words that came with DQ2". WIN_HALF waits for the battle like WIN.
+  'HAS_EVO', 'OPP_TAG', 'TWO_ON_ONE', 'NO_BATTLE', 'PUT_ENERGY', 'KO_LAST_TURN', 'IN_PLAY', 'ALLIES', 'GRAVE_CARD', 'WIN_HALF'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];
 // Glagol -> [ima metu, najmanje dodatnih argumenata].
 export const VERBS = {
@@ -37,6 +40,10 @@ export const VERBS = {
   HIT_ALL: [false, 0], AIM_KNOCKBACK: [false, 0], KB_DIR: [false, 1], COPY_STATS: [true, 0], COPY_LAST: [false, 0], CLEANSE: [true, 0],
   KO_REACT: [false, 1], DISCARD_PICK: [true, 1], MIN_COST: [false, 1], CORE_LIMIT: [true, 1], JOIN: [true, 0], JOIN_HEX: [false, 1],
   DRAW_LATER: [true, 1], SOFT_WALL: [false, 0], SILENCE: [false, 0], KB_BONUS: [false, 1], KO_DRAW: [false, 1],
+  // DQ2 (2026-12-09): game/docs/fx-keywords.md, "Words that came with DQ2".
+  PERMANENT: [false, 0], REMOVE_EQUIP: [true, 1], UNEQUIP: [false, 2], REVIVE: [false, 1], DIG: [false, 2], SCRY: [false, 0],
+  SET_HP_LATER: [true, 1], SET_COST: [true, 1], TALLY: [false, 1], LOCK_STAGE: [false, 1], MOVE_STAGE: [false, 1], COPY_ABILITY: [true, 0], TRADE_IN: [false, 2],
+  MELT: [false, 1], TUCK: [false, 1], BATTLE_PRIZE: [false, 1], WALK: [true, 1], DISCARD_FOR_LAST: [false, 0],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];
@@ -45,7 +52,8 @@ export const HERO_TARGETS = ['SELF', 'EQUIPPED', 'ENEMY', 'FRIENDLY', 'ALL_FRIEN
   // JO1 (2026-11-30).
   'OTHER', 'ALL_ENEMY_IN_BATTLE', 'ALL_OTHER_IN_BATTLE', 'SELF_OR_FRIENDLY', 'LAST', 'ALL_HIDDEN'];
 export const PLAYER_TARGETS = ['ME', 'OPP'];
-export const STATS = ['PWR', 'DMG', 'KB', 'RNG', 'HP'];
+// WGT (DQ2): the weight an Equipment adds to the hero that wears it (PASSIVE: BUFF EQUIPPED WGT 1).
+export const STATS = ['PWR', 'DMG', 'KB', 'RNG', 'HP', 'WGT'];
 
 // Dijeli na `sep` izvan [...] zagrada.
 function splitTop(text, sep) {
@@ -102,7 +110,7 @@ export function actionProblem(text) {
   }
   if (args.length < minArgs) return `${verb} needs ${minArgs} more argument${minArgs === 1 ? '' : 's'}`;
   if (verb === 'CHOOSE' && branches < 2) return 'CHOOSE needs two [ ... ] branches';
-  if (verb === 'BUFF' && (!STATS.includes(args[0]) || !/^[+-]?\d+$/.test(args[1]))) return 'BUFF needs a stat (PWR, DMG, KB, RNG, HP) and a number';
+  if (verb === 'BUFF' && (!STATS.includes(args[0]) || !/^[+-]?\d+$/.test(args[1]))) return 'BUFF needs a stat (PWR, DMG, KB, RNG, HP, WGT) and a number';
   if (verb === 'TOKEN') {
     if (!PLAYER_TARGETS.includes(t[1].toUpperCase())) return 'TOKEN needs the player who gets it: ME or OPP';
     if (args.length > 1 && !/^[1-9]\d*$/.test(args[1])) return 'TOKEN takes the token card id, then how many (1 or more)';

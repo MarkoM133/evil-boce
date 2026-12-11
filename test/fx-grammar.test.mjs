@@ -175,3 +175,56 @@ test('the Team Bucciarati words read (JO1, 2026-11-30)', () => {
   assert.match(lineProblem('POSTROLL: REWIND'), /needs a target/);
   assert.match(lineProblem('BATTLE IF DRAW: HEAL SELF 1'), /IF needs one of/);
 });
+
+test('the words that came with DQ2 read (2026-12-09)', () => {
+  for (const line of [
+    'START: SCRY',
+    'BATTLE IF HAS_EVO: BUFF SELF PWR 2000',
+    'PASSIVE IF OPP_TAG {Dragon}: BUFF EQUIPPED PWR 3000',
+    'PASSIVE IF TWO_ON_ONE: BUFF SELF PWR 3000',
+    'END IF NO_BATTLE: REMOVE_EVO SELF',
+    'END IF PUT_ENERGY: HEAL SELF 1',
+    'PREROLL: REQUIRE KO_LAST_TURN',
+    'PREROLL: SET_COST ME 1 TURN NEXT',
+    'BATTLE: BUFF SELF DMG 3; SET_COST ME 1 {Sword} NEXT LATER IF_KO',
+    'PASSIVE INSTEAD IF IN_PLAY {Helper One} {Helper Two}: BUFF ALL_FRIENDLY PWR 2000 WITH {Haki} WEARS {Sword}',
+    'PASSIVE IF ALLIES {Haki} 2: BUFF ALL_FRIENDLY_IN_BATTLE PWR 1000 WITH {Haki}',
+    'PLAY: REQUIRE GRAVE_CARD {Red Blade}',
+    'BATTLE IF WIN_HALF: CHARGE ME 2',
+    'PASSIVE: PERMANENT',
+    'PASSIVE: PERMANENT RING_OUT',
+    'BATTLE IF WIN: REMOVE_EQUIP ENEMY {Armor}',
+    'BATTLE IF WIN: REMOVE_EQUIP ENEMY {Armor} ALL',
+    'PREROLL: REVIVE 5',
+    'PREROLL: COST_DAMAGE 3; REVIVE 1',
+    'BATTLE: DIG 5 {Sword}; DAMAGE_MOD SELF -1 TURN',
+    'BATTLE: BUFF SELF PWR 2000 PER HP 2; BUFF SELF DMG 1 PER HP 2; SET_HP_LATER SELF 1',
+    'BATTLE: BUFF SELF DMG 1 PER OPP_HP 2',
+    'BATTLE IF WIN: MOVE SELF 1 PER GRAVE {Sword} 4 MAY',
+    'PASSIVE: COST ME -1 FOR {Alpha}',
+    'PASSIVE: COST ME -1 {General} FOR {Alpha}',
+    'PASSIVE: COST ME -1 {Mage} FIRST',
+    'PASSIVE ONCE: COST ME -1 FOR {Alpha} IN BATTLE',
+    'POSTROLL: COST OPP 2 NOT {Mage} TURN',
+    'PASSIVE: BUFF ALL_FRIENDLY PWR 2000 WITH {Haki}',
+    'BATTLE IF LOSE: TALLY 3; KO ALL_FRIENDLY PICK BY_OPP; SACRIFICE',
+    'BATTLE IF WIN: STATUS ENEMY NO_CARDS 2 HURT',
+    'PREROLL: STATUS SELF WARDED TURN; HEAL SELF 1',
+    'PREROLL: STATUS SELF GHOST TURN',
+    'POSTROLL: LOCK_STAGE 2',
+    'PREROLL: MOVE_STAGE 5',
+    'PREROLL: COPY_ABILITY ENEMY TURN',
+    'PLAY: TRADE_IN {Red Cloak} -2',
+    'BATTLE OPTIONAL: MELT {Weapon} {Gold}; BUFF ALL_FRIENDLY DMG 2 PICK PER COUNT; TUCK 5',
+    'REVEAL: BATTLE_PRIZE -3 EQUIPMENT',
+    'BATTLE ONCE OPTIONAL: DISCARD_FOR_LAST; NEGATE_LAST',
+    'BATTLE: TERRAIN Mud ENEMY 2',
+    'PASSIVE: BUFF EQUIPPED WGT 1',
+    'ROLL: WALK EQUIPPED 3',
+    'BATTLE RANGE IF WIN: HEAL FRIENDLY 1',
+  ]) assert.equal(lineProblem(line), '', line);
+  assert.match(lineProblem('PREROLL: REVIVE'), /needs 1 more argument/);
+  assert.match(lineProblem('BATTLE IF WIN: REMOVE_EQUIP {Armor}'), /needs a target/);
+  assert.match(lineProblem('ROLL: WALK 3'), /needs a target/);
+  assert.match(lineProblem('BATTLE IF WON_HALF: CHARGE ME 2'), /IF needs one of/);
+});
