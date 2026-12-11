@@ -166,6 +166,19 @@ var _walk_due: Dictionary = {}
 var _walks_shown: Dictionary = {}
 ## Heroes whose waddle is on: the throws wait for them.
 var _walking: Dictionary[String, bool] = {}
+## A stage that is moved (Key of Vearn, picks P2 + A1, Marko 2026-12-11). The moves the state made that the table has
+## not shown, keyed by turn, stage and log index; those to fly once the tokens are rebuilt; and while one flies, the
+## stages in the air, the heroes it holds where they were (its riders, the hero it lands on) and the cores under its
+## landing spot with the hex they lay on.
+var _stage_moves_shown: Dictionary = {}
+var _stage_move_due: Array[Dictionary] = []
+var _flying_stages: Dictionary[String, bool] = {}
+var _carried: Dictionary[String, bool] = {}
+var _held_cores: Dictionary[String, Vector2i] = {}
+## P2: the hex under the mouse while a stage's new middle is picked, and the preview drawn for it.
+var _move_hover := Vector2i(9999, 9999)
+var _move_pick: Node3D
+var _move_pick_key: String = ""
 ## Evil Bochet under the table, or null (_build_bochet).
 var _bochet: Bochet
 ## The battle music is on (the battle camera was on a battle last frame).
@@ -389,6 +402,9 @@ func _ready() -> void:
 	_walk_pick = Node3D.new()
 	_walk_pick.name = "WalkPick"
 	add_child(_walk_pick)
+	_move_pick = Node3D.new()
+	_move_pick.name = "StageMovePick"
+	add_child(_move_pick)
 	_walk_marks = Node3D.new()
 	_walk_marks.name = "WalkMarks"
 	add_child(_walk_marks)
@@ -1513,8 +1529,9 @@ func _end_hold_watch() -> void:
 ## Puts every node where the state says and redraws the HUD.
 func _sync() -> void:
 	_update_presence()
+	_find_stage_moves()
 	world.terrain = engine.terrain(state)
-	arena.set_terrain(world.terrain)
+	arena.set_terrain(_shown_terrain())
 	world.zippers = engine.zipper_links(state)
 	_refresh_terrain_fx()
 	_clear_ghosts()
@@ -1536,6 +1553,10 @@ func _sync() -> void:
 			# A ball that passes through balls and walls when it is thrown this turn.
 			_bodies[h.id].ghost = engine.ghost_roll(state, h)
 	_rebuild_tokens()
+	while not _stage_move_due.is_empty():
+		var flight: Dictionary = _stage_move_due.pop_front()
+		_fly_stage(flight)
+	_draw_move_pick()
 	if _stage_locks != null:
 		_stage_locks.sync(state, not _quiet and _stage_locks_seen)
 		_stage_locks_seen = true
@@ -1666,7 +1687,7 @@ func _sync_hero(h: HeroState) -> void:
 	var target: Vector3 = arena.hex_center(h.hex) if h.is_on_map() else _strip_spot(h)
 	var here := Vector3(b.global_position.x, 0, b.global_position.z)
 	# A ball waddling its walk (W6) gets there by itself.
-	if here.distance_to(target) > 0.05 and not _walking.has(h.id):
+	if here.distance_to(target) > 0.05 and not _walking.has(h.id) and not _carried.has(h.id):
 		if animate and _walk_due.has(h.id) and h.is_on_map():
 			var walk: Array = _walk_due[h.id]
 			_walk_due.erase(h.id)
@@ -2107,6 +2128,294 @@ func _walk_card_name(h: HeroState) -> String:
 			if e.has_verb("WALK") and (src["hero"] == h or src["hero"] == null):
 				return card.name
 	return "Walk"
+
+
+# --- A stage that is moved (Key of Vearn, picks P2 + A1, Marko 2026-12-11) -----------------------------------
+
+## The terrain the arena draws: the rules' own, less that of a stage in the air (it comes down with the stage).
+func _shown_terrain() -> TerrainMap:
+	if _flying_stages.is_empty():
+		return world.terrain
+	var shown: TerrainMap = engine.terrain(state)
+	for id: String in _flying_stages:
+		var st: StageState = state.stage(id)
+		if st != null:
+			shown.set_patch(st.center, Terrain.Type.NONE, state.map())
+	return shown
+
+
+## The new middle of a stage a player at this screen picks now (a hex choice that names its stage), else {}.
+func _move_choice() -> Dictionary:
+	if state == null:
+		return {}
+	var d: Dictionary = _local_decision()
+	if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or str(d.get("kind", "")) != "hex" or not d.has("stage"):
+		return {}
+	return d
+
+
+## P2: with the mouse on a hex the stage may go to, what would happen, seen only by the player who picks: the stage's
+## picture faint where it would lie, a dashed line from middle to middle, a dashed ring where each hero on it would
+## stand, the wall hexes it would break in red, and white arrows for what it would shove: the hero a rider lands on
+## to where it goes, a core away from the stage (where it lands is drawn by lot, so it is not shown).
+func _draw_move_pick() -> void:
+	var d: Dictionary = _move_choice()
+	var options: Array[Vector2i] = []
+	for o: Variant in JsonUtil.as_array(d.get("options", [])):
+		options.append(JsonUtil.as_hex(o))
+	var on: bool = not d.is_empty() and options.has(_move_hover)
+	var key: String = "%s|%s|%d" % [str(d.get("stage", "")), _move_hover, state.log.size()] if on else ""
+	if key == _move_pick_key:
+		return
+	_move_pick_key = key
+	for c: Node in _move_pick.get_children():
+		c.queue_free()
+	if not on:
+		return
+	var st: StageState = state.stage(str(d["stage"]))
+	if st == null:
+		return
+	var to: Vector2i = _move_hover
+	var delta: Vector2i = to - st.center
+	var hs: float = tuning.hex_size
+	var ghost: MeshInstance3D = _stage_art(st) as MeshInstance3D
+	if ghost != null:
+		var mat: StandardMaterial3D = ghost.material_override as StandardMaterial3D
+		mat.albedo_color.a = 0.38
+		var shift: Vector3 = arena.hex_center(to) - arena.hex_center(st.center)
+		ghost.position = Vector3(shift.x, 0.03, shift.z)
+		_move_pick.add_child(ghost)
+	# What the rules would do, tried on a copy (the cores' landing hexes are left out: drawn by lot).
+	var after: GameState = GameState.from_dict(state.to_dict())
+	if not engine.apply(after, Move.make(Move.CHOOSE, JsonUtil.as_int(d.get("player", 0)), {"value": Hex.to_json(to)})).is_empty():
+		after = null
+	var a: Vector2 = arena.map.to_world(st.center)
+	var b: Vector2 = arena.map.to_world(to)
+	var lo: Vector2 = a.min(b) - Vector2(hs, hs) * 5.0
+	var hi: Vector2 = a.max(b) + Vector2(hs, hs) * 5.0
+	var body: String = '<line x1="%.3f" y1="%.3f" x2="%.3f" y2="%.3f" stroke="#ffd36a" stroke-width="0.1" stroke-dasharray="0.3 0.2" stroke-linecap="round"/>' % [a.x, a.y, b.x, b.y]
+	body += _svg_arrow_head(a, b - (b - a).normalized() * hs * 0.4, "#ffd36a", 0.35, 0.22)
+	for h: HeroState in state.heroes_on_stage(st):
+		var land: Vector2 = arena.map.to_world(h.hex + delta)
+		body += '<circle cx="%.3f" cy="%.3f" r="%.3f" fill="none" stroke="#ffd36a" stroke-width="0.08" stroke-dasharray="0.24 0.16"/>' % [land.x, land.y, hs * 0.72]
+	var lands_on: Array[Vector2i] = Hex.spiral(to, 1)
+	for h: HeroState in state.heroes_on_stage(st):
+		for cell: Vector2i in state.footprint(h):
+			if not lands_on.has(cell + delta):
+				lands_on.append(cell + delta)
+	for w: WallState in state.walls:
+		for cell: Vector2i in w.hexes:
+			if lands_on.has(cell):
+				body += '<polygon points="%s" fill="#e0483e" fill-opacity=".35" stroke="#ff6a5a" stroke-width="0.08"/>' % JO1Looks._pts(JO1Looks.hex_corners(arena.map.to_world(cell), hs, 0.9))
+	if after != null:
+		for h: HeroState in state.heroes:
+			var then: HeroState = after.hero(h.id)
+			if h.is_on_map() and not st.covers(h.hex) and then != null and then.hex != h.hex:
+				body += _svg_shove(arena.map.to_world(h.hex), arena.map.to_world(then.hex), hs)
+	for c: CoreState in state.cores:
+		if c.place == CoreState.ON_FIELD and Hex.distance(c.hex, to) <= 1:
+			var from: Vector2 = arena.map.to_world(c.hex)
+			var away: Vector2 = (from - b).normalized() if from.distance_to(b) > 0.01 else Vector2.UP
+			body += _svg_shove(from, from + away * hs * 2.6, hs)
+	_move_pick.add_child(JO1Looks.ground(body, lo, hi, 0.07))
+
+
+func _svg_arrow_head(from: Vector2, tip: Vector2, col: String, length: float, half: float) -> String:
+	var dir: Vector2 = (tip - from).normalized()
+	var side := Vector2(-dir.y, dir.x)
+	var p1: Vector2 = tip - dir * length + side * half
+	var p2: Vector2 = tip - dir * length - side * half
+	return '<polygon points="%.3f,%.3f %.3f,%.3f %.3f,%.3f" fill="%s"/>' % [tip.x, tip.y, p1.x, p1.y, p2.x, p2.y, col]
+
+
+## A white dashed arrow from `from` towards `to`, stopping short of it.
+func _svg_shove(from: Vector2, to: Vector2, hs: float) -> String:
+	var tip: Vector2 = to - (to - from).normalized() * hs * 0.5
+	return '<line x1="%.3f" y1="%.3f" x2="%.3f" y2="%.3f" stroke="#ffffff" stroke-width="0.07" stroke-dasharray="0.18 0.14"/>' % [from.x, from.y, tip.x, tip.y] \
+		+ _svg_arrow_head(from, tip, "#ffffff", 0.25, 0.16)
+
+
+## The stage moves the state made since the table last looked (events `stage_moved`, this turn), with what each one
+## carried, pushed, broke and shoved off: each flies (A1) once the tokens are rebuilt. A load, a replay jump or a quiet
+## redraw only marks them shown.
+func _find_stage_moves() -> void:
+	for i: int in range(maxi(0, state.log.size() - 80), state.log.size()):
+		var e: Dictionary = state.log[i]
+		if str(e.get("type", "")) != "stage_moved" or JsonUtil.as_int(e.get("turn", -1), -1) != state.turn:
+			continue
+		var key: String = "%d|%s|%d" % [state.turn, str(e.get("stage", "")), i]
+		if _stage_moves_shown.has(key):
+			continue
+		_stage_moves_shown[key] = true
+		if _quiet or state.stage(str(e.get("stage", ""))) == null:
+			continue
+		var riders: PackedStringArray = PackedStringArray()
+		var pushed: PackedStringArray = PackedStringArray()
+		var broken: Array[Vector2i] = []
+		for j: int in range(i + 1, state.log.size()):
+			var f: Dictionary = state.log[j]
+			var t: String = str(f.get("type", ""))
+			if t == "stage_moved":
+				break
+			if t == "moved" and str(f.get("by", "")) == "stage":
+				riders.append(str(f.get("hero", "")))
+			elif t == "moved" and str(f.get("by", "")) == "stage_push":
+				pushed.append(str(f.get("hero", "")))
+			elif t == "wall_broken" and str(f.get("by", "")) == "stage":
+				for cell: Variant in JsonUtil.as_array(f.get("hexes", [])):
+					broken.append(JsonUtil.as_hex(cell))
+			elif t == "core_moved" and str(f.get("why", "")) == "stage" and f.has("from"):
+				_held_cores[str(f.get("core", ""))] = JsonUtil.as_hex(f.get("from", null))
+		for id: String in riders + pushed:
+			if _bodies.has(id):
+				_carried[id] = true
+		_flying_stages[str(e.get("stage", ""))] = true
+		_stage_move_due.append({"stage": str(e.get("stage", "")), "from": JsonUtil.as_hex(e.get("from", null)),
+			"to": JsonUtil.as_hex(e.get("to", null)), "card": str(e.get("card", "")), "riders": riders, "pushed": pushed,
+			"walls": broken})
+
+
+## A1: the balls on the stage close, the stage lifts with them, glides to its new place and drops with a little bounce
+## (the padlock's drop, pick L2). As it lands the walls under it sink into the felt, the cores under it hop off to
+## where the rules put them, the hero it lands on hops aside, and a ring of dust runs out; then a tag says the card.
+func _fly_stage(m: Dictionary) -> void:
+	var st: StageState = state.stage(str(m["stage"]))
+	var from_hex: Vector2i = m["from"]
+	var to_hex: Vector2i = m["to"]
+	var from_w: Vector3 = arena.hex_center(from_hex)
+	var to_w: Vector3 = arena.hex_center(to_hex)
+	var delta := Vector3(to_w.x - from_w.x, 0, to_w.z - from_w.z)
+	var sc: float = GameSettings.anim_scale()
+	var root := Node3D.new()
+	root.name = "StageFlight"
+	add_child(root)
+	var pivot := Node3D.new()
+	pivot.position = -delta
+	root.add_child(pivot)
+	var art: Node3D = _stage_art(st) if st != null else null
+	if art != null:
+		pivot.add_child(art)
+	var flag: StageFlag = _flags.get(str(m["stage"]))
+	if flag != null and is_instance_valid(flag):
+		flag.reparent(pivot)
+	# The wall hexes it breaks stand until it lands on them.
+	var ruins: Array[Node3D] = []
+	for cell: Vector2i in m["walls"]:
+		var prism: MeshInstance3D = _hex_prism(tuning.hex_size * 0.92, 1.2, Color("5a5049"), Color("6d625a"))
+		prism.position = arena.hex_center(cell) + Vector3(0, 0.6, 0)
+		root.add_child(prism)
+		ruins.append(prism)
+	# The hero it lands on stands still until it is landed on (the riders coming down would shove it first).
+	for id: String in m["pushed"]:
+		var pb: BallBody = _bodies.get(id)
+		if pb != null:
+			pb.freeze = true
+	var riders: PackedStringArray = m["riders"]
+	var starts: Dictionary[String, Vector3] = {}
+	for id: String in riders:
+		var b: BallBody = _bodies.get(id)
+		if b == null:
+			continue
+		b.freeze = true
+		_sliding[id] = true
+		starts[id] = b.global_position
+		var v: BallView = _views.get(id)
+		if v != null and (v.is_open() or v.state == BallView.State.OPENING):
+			v.close(true)
+	await get_tree().create_timer(BallView.CLOSE_TIME_FAST).timeout
+	var lift: float = 0.8
+	var carry := func(off: Vector3) -> void:
+		pivot.position = -delta + off
+		for id: String in starts:
+			var cb: BallBody = _bodies.get(id)
+			if cb != null and is_instance_valid(cb):
+				cb.global_position = starts[id] + off
+	var t: Tween = root.create_tween()
+	t.tween_method(func(k: float) -> void: carry.call(Vector3(0, k * lift, 0)), 0.0, 1.0, 0.35 * sc).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.tween_method(func(k: float) -> void: carry.call(delta * k + Vector3(0, lift, 0)), 0.0, 1.0, 0.9 * sc).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.tween_method(func(k: float) -> void: carry.call(delta + Vector3(0, lift * (1.0 - k), 0)), 0.0, 1.0, 0.22 * sc).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await t.finished
+	if not is_instance_valid(root):
+		return
+	_stage_lands(m, to_w, ruins)
+	var t2: Tween = root.create_tween()
+	t2.tween_method(func(k: float) -> void: carry.call(delta + Vector3(0, sin(k * PI) * 0.18, 0)), 0.0, 1.0, 0.28 * sc).set_trans(Tween.TRANS_SINE)
+	await t2.finished
+	if not is_instance_valid(root):
+		return
+	for id: String in starts:
+		var h: HeroState = state.hero(id)
+		var b: BallBody = _bodies.get(id)
+		if h == null or b == null or not is_instance_valid(b):
+			continue
+		b.place(arena.hex_center(h.hex))
+		_sliding.erase(id)
+		_carried.erase(id)
+		var v: BallView = _views.get(id)
+		if v != null:
+			v.land()
+			if _shows_figure(h) and not v.is_open():
+				v.open()
+	var name_of: CardDef = engine.catalog.get_card(str(m["card"])) if engine.catalog.has(str(m["card"])) else null
+	var tag: Node3D = JO1Looks.tag("%s  ·  STAGE MOVED" % (name_of.name.to_upper() if name_of != null else "STAGE"), Palette.GOLD, Color.BLACK, 0.4)
+	tag.position = to_w + Vector3(0, 2.2, 0)
+	tag.scale = Vector3.ONE * 0.01
+	add_child(tag)
+	var tt: Tween = tag.create_tween()
+	tt.tween_property(tag, "scale", Vector3.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tt.tween_interval(2.2)
+	tt.tween_property(tag, "scale", Vector3.ONE * 0.01, 0.2)
+	tt.tween_callback(tag.queue_free)
+	# Down: the table takes the stage back from its flight (picture, terrain, edge, flag) where the rules put it.
+	_flying_stages.erase(str(m["stage"]))
+	if flag != null and is_instance_valid(flag):
+		flag.reparent(_flag_root)
+	for id: String in m["pushed"]:
+		_carried.erase(id)
+	root.queue_free()
+	_sync()
+
+
+## The landing of a stage in flight: the walls under it sink, the cores under it hop to their new hexes, the hero it
+## lands on hops aside, and a ring of dust runs out from it.
+func _stage_lands(m: Dictionary, to_w: Vector3, ruins: Array[Node3D]) -> void:
+	for prism: Node3D in ruins:
+		var tw: Tween = prism.create_tween().set_parallel(true)
+		tw.tween_property(prism, "position:y", -0.7, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(prism, "scale", Vector3(1.15, 0.2, 1.15), 0.35)
+	for id: String in _held_cores.keys():
+		var c: CoreState = state.core(id)
+		var tok: Node3D = _core_tokens.get(id)
+		var was: Vector2i = _held_cores[id]
+		_held_cores.erase(id)
+		if c == null or tok == null or not is_instance_valid(tok):
+			continue
+		var f: Vector3 = arena.hex_center(was) + Vector3(0, 0.06, 0)
+		var goal: Vector3 = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
+		tok.create_tween().tween_method(func(k: float) -> void:
+			tok.position = f.lerp(goal, k) + Vector3(0, sin(k * PI) * 1.1, 0)
+			tok.rotation.x = k * TAU, 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	for id: String in m["pushed"]:
+		var h: HeroState = state.hero(id)
+		var b: BallBody = _bodies.get(id)
+		_carried.erase(id)
+		var pv: BallView = _views.get(id)
+		if h != null and b != null and h.is_on_map():
+			_slide(b, arena.hex_center(h.hex), pv)
+	var c2 := Vector2(to_w.x, to_w.z)
+	var hs: float = tuning.hex_size
+	var holder := Node3D.new()
+	holder.position = Vector3(c2.x, 0, c2.y)
+	add_child(holder)
+	var ring: MeshInstance3D = JO1Looks.ground('<circle cx="%.3f" cy="%.3f" r="%.3f" fill="none" stroke="#e8dcc4" stroke-width="0.25" stroke-opacity=".8"/>' % [c2.x, c2.y, hs * 2.4],
+		c2 - Vector2(hs, hs) * 3.0, c2 + Vector2(hs, hs) * 3.0, 0.05)
+	add_child(ring)
+	ring.reparent(holder)
+	holder.scale = Vector3.ONE * 0.75
+	var tr: Tween = holder.create_tween().set_parallel(true)
+	tr.tween_property(holder, "scale", Vector3.ONE * 1.35, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tr.tween_property(ring, "transparency", 1.0, 0.5)
+	tr.chain().tween_callback(holder.queue_free)
 
 
 ## The HIDE ability of this companion that a player at this screen (not a bot) may use now, or {}.
@@ -2697,7 +3006,8 @@ func _rebuild_tokens() -> void:
 		c.queue_free()
 	_core_tokens.clear()
 	for st: StageState in state.stages:
-		if st.placed and st.revealed:
+		# A stage in the air carries its own picture (_fly_stage).
+		if st.placed and st.revealed and not _flying_stages.has(st.id):
 			var art: Node3D = _stage_art(st)
 			if art != null:
 				_tokens.add_child(art)
@@ -2705,7 +3015,9 @@ func _rebuild_tokens() -> void:
 		if c.place != CoreState.ON_FIELD:
 			continue
 		var token: Node3D = _core_token(c)
-		token.position = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
+		# Under a stage still in the air it lies where it was until the stage lands.
+		var lies: Vector2i = _held_cores.get(c.id, c.hex)
+		token.position = arena.hex_center(lies) + Vector3(0, 0.06, 0)
 		_tokens.add_child(token)
 		_core_tokens[c.id] = token
 	# Zippers (Marko's pick C2, Sticky Fingers): silver teeth opened wide over a black hole, the pull in the
@@ -2770,6 +3082,9 @@ func _sync_flags() -> void:
 		if not st.is_claimed() or not st.placed:
 			continue
 		seen[st.id] = true
+		# A flag on a stage in the air flies with it (_fly_stage).
+		if _flying_stages.has(st.id):
+			continue
 		var key: String = "%d|%s|%s" % [st.claimed_by, ",".join(st.claimed_heroes), st.center]
 		var old: StageFlag = _flags.get(st.id)
 		if old != null and old.key == key:
@@ -2949,7 +3264,7 @@ func _draw_marks() -> void:
 	# While a battle is on, red means only the battle: the stages step back to grey dashes.
 	var fighting: bool = not _current_battle().is_empty()
 	for st: StageState in state.stages:
-		if not st.placed:
+		if not st.placed or _flying_stages.has(st.id):
 			continue
 		var col: Color = Color(Palette.GOLD, 0.35)
 		if st.revealed:
@@ -3298,6 +3613,10 @@ func _refresh_range() -> void:
 		cells.clear()
 		for o: Variant in JsonUtil.as_array(d.get("options", [])):
 			cells.append(JsonUtil.as_hex(o))
+		# A stage's new middle (P2): the seven hexes it would lie on light up under the mouse.
+		if d.has("stage") and cells.has(_move_hover):
+			marked = Hex.spiral(_move_hover, 1)
+			key += ":%s" % _move_hover
 	# A stage or core hovered in the HUD strip is marked where it lies.
 	if not _board_marks.is_empty():
 		marked.append_array(_board_marks)
@@ -3651,6 +3970,9 @@ func _update_gauges(delta: float) -> void:
 	for st: StageState in state.stages:
 		if not on or not st.placed or not st.revealed or st.is_claimed():
 			_gauge_shown.erase(st.id)
+			continue
+		if _flying_stages.has(st.id):
+			key += "|fly:%s" % st.id
 			continue
 		var want := PackedFloat32Array([0.0, 0.0])
 		for slot: int in st.progress:
@@ -4109,6 +4431,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if g != null:
 			var gp: Vector3 = g
 			_setup_hover = arena.hex_at(gp)
+	if event is InputEventMouseMotion and not _move_choice().is_empty():
+		var mg: Variant = _ground_under_mouse()
+		var over_hex := Vector2i(9999, 9999)
+		if mg != null:
+			var mgp: Vector3 = mg
+			over_hex = arena.hex_at(mgp)
+		if over_hex != _move_hover:
+			_move_hover = over_hex
+			_draw_move_pick()
 	if event is InputEventMouseMotion and not _sling.is_aiming() and not cam.is_dragging():
 		_set_hover(_hero_under_mouse(), true)
 		hud.figure_tip(_figure_under_mouse() if _hovered.is_empty() else "")
@@ -6311,7 +6642,7 @@ func _draw_claim_marks() -> void:
 	_claim_marks.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var any: bool = false
 	for st: StageState in state.stages:
-		if not st.placed or st.is_claimed() or st.stay_hero.is_empty():
+		if not st.placed or st.is_claimed() or st.stay_hero.is_empty() or _flying_stages.has(st.id):
 			continue
 		var h: HeroState = state.hero(st.stay_hero)
 		if h == null or h.is_ko() or not h.is_on_map() or not st.covers(h.hex):
@@ -6641,7 +6972,7 @@ func demo_locked() -> void:
 func _refresh_terrain_fx() -> void:
 	var want: Dictionary[String, bool] = {}
 	for st: StageState in state.stages:
-		if not st.placed or not st.revealed or world.terrain == null:
+		if not st.placed or not st.revealed or world.terrain == null or _flying_stages.has(st.id):
 			continue
 		var kind: Terrain.Type = world.terrain.at(st.center)
 		if kind != Terrain.Type.ICE and kind != Terrain.Type.MUD and kind != Terrain.Type.WIND and kind != Terrain.Type.FIRE:

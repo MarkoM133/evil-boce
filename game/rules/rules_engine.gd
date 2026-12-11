@@ -3773,8 +3773,9 @@ func move_stage(s: GameState, st: StageState, to: Vector2i, card: String = "") -
 				under = true
 		if not under:
 			continue
+		var h_from: Vector2i = h.hex
 		h.hex = _seat_by_stage(s, st, h)
-		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex), "by": "stage_push"})
+		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex), "from": Hex.to_json(h_from), "by": "stage_push"})
 		arrive(s, h)
 	for c: CompanionState in s.companions:
 		if carried.has(c) or not taken.has(c.hex):
@@ -3798,8 +3799,9 @@ func move_stage(s: GameState, st: StageState, to: Vector2i, card: String = "") -
 				break
 		if spots.is_empty():
 			continue
+		var c_from: Vector2i = c.hex
 		c.hex = spots[s.random_int(spots.size())]
-		s.event("core_moved", {"core": c.id, "hex": Hex.to_json(c.hex), "why": "stage"})
+		s.event("core_moved", {"core": c.id, "hex": Hex.to_json(c.hex), "from": Hex.to_json(c_from), "why": "stage"})
 	for h: HeroState in riders:
 		arrive(s, h)
 
