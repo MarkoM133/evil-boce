@@ -93,6 +93,9 @@ var stage_buffs: Array[Dictionary] = []
 ## Every KO of the match: {"turn", "hero", "team": the team whose doing it was, -1 when nobody's} ("if you KO'd an
 ## Opponent's Hero last turn", DQ2).
 var kos: Array[Dictionary] = []
+## The team whose doing each hero's last ring-out was, by hero id (a ball of theirs or a knockback pushed it out);
+## no entry when it was nobody's. The DMG a ring-out costs, and a KO by it, are that team's.
+var ring_out_by: Dictionary = {}
 ## Counts kept on cards in play, by "slot|card id" (TALLY, DQ2: so many lost battles); gone with the card.
 var counters: Dictionary = {}
 ## Things that outlive the turn (DQ2): {"kind": "cost", "player", "amount" or "set", "args", "turn": the only turn it
@@ -404,6 +407,7 @@ func to_dict() -> Dictionary:
 		"aim_peek": Array(aim_peek),
 		"stage_buffs": stage_buffs.duplicate(true),
 		"kos": kos.duplicate(true),
+		"ring_out_by": ring_out_by.duplicate(true),
 		"counters": counters.duplicate(true),
 		"lasting": lasting.duplicate(true),
 		"energy_banked": energy_banked,
@@ -506,6 +510,9 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.aim_peek.append(JsonUtil.as_int(x))
 	for x: Variant in JsonUtil.as_array(d.get("kos", [])):
 		s.kos.append(JsonUtil.as_dict(x))
+	var outs: Dictionary = JsonUtil.as_dict(d.get("ring_out_by", {}))
+	for k: Variant in outs:
+		s.ring_out_by[str(k)] = JsonUtil.as_int(outs[k])
 	var counts: Dictionary = JsonUtil.as_dict(d.get("counters", {}))
 	for k: Variant in counts:
 		s.counters[str(k)] = JsonUtil.as_int(counts[k])

@@ -369,7 +369,7 @@ Written by the runtime, never by hand: `ZIPPER_HEX`, `BODY`, `KB_DIR`, `KO_REACT
 | `TWO_ON_ONE` | SELF's battle has another friendly hero in it and exactly one opponent's hero |
 | `NO_BATTLE` | SELF was in no battle this turn (a battle the opponent started counts as one). `END IF NO_BATTLE: REMOVE_EVO SELF` |
 | `PUT_ENERGY` | asked only as the player's Energy goes into the stage SELF stands on: `END IF PUT_ENERGY: HEAL SELF 1` runs then, once per stage, and never from the End phase by itself |
-| `KO_LAST_TURN` | the player's side KO'd an opponent's hero last turn (the hero that dealt the KO says whose it was; a KO nobody dealt is nobody's) |
+| `KO_LAST_TURN` | the player's side KO'd an opponent's hero last turn. A KO is a side's when its hero dealt it (a battle or a card) or when the DMG of a ring-out its ball or knockback caused took the hero; a trap's, a status's or the turn's end is nobody's |
 | `IN_PLAY {Name} [{Name}…]` | every card named is in play on the player's side: an Assist, or an Equipment or Evolution on one of its heroes |
 | `ALLIES {Tag} <n>` | at least n of the player's heroes with the tag are in the battle being fought |
 | `GRAVE_CARD {Name}` | a card called that is in the player's graveyard. With REQUIRE on any card type: `PLAY: REQUIRE GRAVE_CARD {Name}` |
@@ -412,12 +412,18 @@ carrying the tag), `IN <PHASE>` (only while the game is in that phase), `NOT {Ta
 `FIRST` (the first card each turn that the line fits). `ONCE` on a `PASSIVE` cost line: one card a turn gets it,
 and the card that got it uses it up: `PASSIVE ONCE: COST ME -1 FOR {Name} IN BATTLE`.
 
+**A discount for one card waits for a card it saves Energy on** (`FIRST`, `ONCE`, `NEXT`, `SET_COST`,
+`BATTLE_PRIZE`): a card that already costs 1, or that the other discounts took to 1, does not use it up. With
+several of them on one card, only as many as it takes are used; the one that lasts longest is kept.
+
 **Words that changed:** `MOVE SELF <n> PER <counter> … MAY` (so many spaces for each counted thing; `MAY`: the
 hero may stay, its own hex is an answer, and with nowhere to go nothing is asked). `TERRAIN <name> ENEMY [<turns>]`
 (the stage an opponent's hero of this battle stands on, the player picks when there are several, with none the
 card is still played; a number: for that many turns, this one counted, then the stage has its own ground again).
 `STATUS <t> NO_CARDS <n>` (no card is played for that hero; CLEANSE takes it off) and `STATUS <t> WARDED TURN`
-(outside the Battle phase the hero takes no DMG and is not knocked back). A `RANGE` line with `FRIENDLY` or
+(outside the Battle phase the hero takes no DMG and no knockback from its opponent: a hero, a card or a trap of
+the other side, a ring-out the other side's ball caused; the DMG its own card costs, its own side's doing and
+terrain still reach it). A `RANGE` line with `FRIENDLY` or
 `SELF_OR_FRIENDLY` in the Battle phase reaches any friendly hero in range, in the battle or not.
 
 ## Choices

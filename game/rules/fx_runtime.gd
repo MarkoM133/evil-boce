@@ -1101,15 +1101,17 @@ func cost_uses(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 				var use: Dictionary = {"amount": args[0].to_int()}
 				if e.once:
 					use["once"] = key
+				if args.has("FIRST"):
+					use["first"] = key
 				if on != null:
 					# A stage: cards played for a hero that stands on it ("Evolutions played for Heroes on this Stage cost …").
-					if hero != null and hero.is_on_map() and on.covers(hero.hex) and _cost_fits(s, p.slot, args, card, hero, null):
+					if hero != null and hero.is_on_map() and on.covers(hero.hex) and _cost_fits(s, p.slot, args, card, hero, null, key):
 						out.append(use)
 					continue
 				var mine: bool = JsonUtil.as_int(src["player"]) == p.slot
 				if (str(a["target"]) == "ME") != mine:
 					continue
-				if _cost_fits(s, p.slot, args, card, hero, owner):
+				if _cost_fits(s, p.slot, args, card, hero, owner, key):
 					out.append(use)
 	for m: Dictionary in s.turn_mods:
 		if JsonUtil.as_int(m.get("player", -1)) != p.slot or not ["cost", "set_cost"].has(str(m.get("kind", ""))):
@@ -1152,9 +1154,10 @@ func set_cost(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nul
 
 ## Is a cost change with these words for this card, played now by `slot` for `hero`? On top of what the card
 ## itself says (_cost_filter_ok): FOR {Name} (cards played for a hero called that or carrying the tag), IN <PHASE>
-## (only while the game is in that phase), FIRST (no earlier card this turn fitted the same words). `owner`: the
-## hero whose card the line is on, for FOR_SELF.
-func _cost_fits(s: GameState, slot: int, args: PackedStringArray, card: CardDef, hero: HeroState, owner: HeroState) -> bool:
+## (only while the game is in that phase), FIRST (no earlier card this turn fitted the same words and saved Energy
+## by them; `key` names the line asking, for the cards it took nothing off). `owner`: the hero whose card the line
+## is on, for FOR_SELF.
+func _cost_fits(s: GameState, slot: int, args: PackedStringArray, card: CardDef, hero: HeroState, owner: HeroState, key: String = "") -> bool:
 	if not _cost_filter_ok(args, card, owner != null and owner == hero):
 		return false
 	var for_tag: String = _word_after(args, "FOR")
@@ -1166,6 +1169,8 @@ func _cost_fits(s: GameState, slot: int, args: PackedStringArray, card: CardDef,
 	if args.has("FIRST"):
 		for x: Dictionary in s.turn_plays:
 			if JsonUtil.as_int(x.get("player", -1)) != slot:
+				continue
+			if not key.is_empty() and JsonUtil.as_strings(x.get("waived", [])).has(key):
 				continue
 			var earlier: CardDef = engine.catalog.get_card(str(x.get("card", "")))
 			var for_hero: HeroState = s.hero(str(x.get("hero", "")))
@@ -2455,7 +2460,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			# TRUE: "this damage cannot be blocked" (no damage modifiers).
 			var unblockable: bool = args.has("TRUE")
 			for h: HeroState in _targets(s, ctx, e, target, answer):
-				engine.hero_damage(s, h, n, unblockable, me.id if me != null else "", str(ctx.get("card", "")))
+				engine.hero_damage(s, h, n, unblockable, me.id if me != null else "", str(ctx.get("card", "")), s.team_of(player))
 		"HEAL":
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				# FULL: to full HP ("heals to full HP"); else the amount and what HEAL_MOD passives add.

@@ -418,15 +418,19 @@ The same evening the cards got their words (`docs/fx-keywords.md`, "Words that c
 The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tests/test_dq2_fx.gd` and scenarios
 91–94. What they needed from the engine:
 
-- **Who KO'd whom** (`GameState.kos`: turn, hero, the team of the hero that dealt it; `RulesEngine.ko_count`), for
-  "if you KO'd an Opponent's Hero last turn". A KO nobody dealt (a trap, the damage of a ring-out) is nobody's.
+- **Who KO'd whom** (`GameState.kos`: turn, hero, the team whose doing it was; `RulesEngine.ko_count`), for
+  "if you KO'd an Opponent's Hero last turn". A side's KO is one its hero dealt (a battle or a card) or one by the
+  DMG of a ring-out its ball or knockback caused (`GameState.ring_out_by`, set by `ring_out`; Marko 2026-12-09).
+  A trap's, a status's, the turn's end and a hero that rolled itself out are nobody's.
 - **Counts on cards in play** (`GameState.counters`, by `"slot|card id"`), for TALLY.
 - **Things that outlive the turn** (`GameState.lasting`): a price set for next turn (moved into `turn_mods` as that
   turn begins, `_start_lasting`), and a battle prize, which `_resolve_battle` hands to the winning side as a
   one-card discount that waits until it is used.
 - **What a card's price used up**: `FxRuntime.cost_uses` lists every change that counts for a play (passives, the
   turn's changes, lasting ones); `_play` spends the one-card ones (`spend_cost_uses`). `card_cost` takes a set price
-  (SET_COST) when it is the lower one, never under 1.
+  (SET_COST) when it is the lower one, never under 1. A one-card discount that takes nothing off the card played
+  (it costs 1 already, or the others got it there) is not spent (`_uses_kept`, Marko 2026-12-09); a `FIRST` line
+  left waiting is noted on the play (`turn_plays[].waived`), so the card is not its first.
 - **Cards that stay on** (`RulesEngine.permanent`): REMOVE_EVO and REMOVE_EQUIP never offer or take them; a ring-out
   keeps an Equipment marked `RING_OUT`; a KO takes everything as before.
 - **REQUIRE on any card type**: asked in `_play` before the card's own branch (an Action's is asked with what its
@@ -449,6 +453,10 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   prompt for every other seat.
 - **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers
   them); `_resolve_battle` keeps the HP of every hero as the winner is named (`hp_then`).
+- **The rulings of 2026-12-09**: a ward (`warded_from`) keeps off only what is the other side's doing, by the team
+  behind the hit (`_team_behind`). The winner's knockback is settled as its hits land (`battle["kb_from"]`: who
+  knocks each loser back and which way), before the lines that waited for the battle's end run, so a loser's
+  "knock the Opponent's Hero back" does not carry the winner out of reach of its own knockback.
 - **Not built**: a ball that passes through balls and walls (it needs a rule for stopping on a taken hex), and a
   mark on the table for a locked stage, a copied ability or a walk on offer (the log says them).
 

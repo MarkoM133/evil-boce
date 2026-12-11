@@ -1036,12 +1036,12 @@ func _causes(s: GameState, o: RollOutcome, movers: Dictionary[String, int]) -> D
 ## One ball's stop applied to its hero; `by_team` moved it (see end_move).
 func _apply_result(s: GameState, h: HeroState, r: RollResult, by_team: int = -1, knocked: bool = false) -> void:
 	var was: StageState = begin_move(s, h)
-	_place_result(s, h, r, knocked)
+	_place_result(s, h, r, knocked, by_team)
 	end_move(s, h, was, by_team)
 
 
 ## `knocked`: the hero was knocked back; that is a move even when something stopped it where it stood.
-func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = false) -> void:
+func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = false, by_team: int = -1) -> void:
 	for cid: String in r.cores_picked:
 		var c: CoreState = s.core(cid)
 		if c != null and c.place == CoreState.ON_FIELD:
@@ -1051,7 +1051,7 @@ func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = fa
 		if h.is_ko():
 			return
 	if r.ring_out or r.strip_entered >= 0:
-		ring_out(s, h, "edge" if r.ring_out else "strip")
+		ring_out(s, h, "edge" if r.ring_out else "strip", by_team)
 		return
 	if r.end_area == BallWorld.Area.MAP:
 		# A ball nobody threw that lies where it lay has not stopped anywhere new (a Virus Cloud leaves it alone).
@@ -2289,11 +2289,20 @@ func _finish_battle(s: GameState, index: int) -> void:
 	# (AIM_KNOCKBACK) is asked, one loser at a time; the knockbacks wait for those answers.
 	if not JsonUtil.as_bool(b.get("after", false)):
 		b["after"] = true
+		# The winner hits first (Marko 2026-12-09): who knocks each loser back, and which way, is settled as the
+		# hits land, before what waited for the battle's end moves anybody ("If you lose this Battle, knock the
+		# Opponent's Hero back 1" does not carry the winner out of reach of its own knockback).
+		var kb_from: Dictionary = {}
+		for l: HeroState in losers:
+			var hitter: HeroState = _hit_from(s, winners, l) if l.is_on_map() else null
+			if hitter != null:
+				kb_from[l.id] = [hitter.id, Hex.direction_towards(hitter.hex, l.hex)]
+		b["kb_from"] = kb_from
 		fx.on_battle_done(s, winners, members)
 		var aimer: Dictionary = fx.knockback_aimer(s, winners)
 		if not aimer.is_empty():
 			for l: HeroState in losers:
-				if l.is_on_map() and _hit_from(s, winners, l) != null:
+				if l.is_on_map() and kb_from.has(l.id):
 					fx.ask_knockback_dir(s, aimer, l, index)
 			for d: Dictionary in s.pending:
 				if str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KB_DIR"):
@@ -2312,16 +2321,22 @@ func _finish_battle(s: GameState, index: int) -> void:
 	for w: HeroState in winners:
 		kb = maxi(kb, stat(s, w, "kb") * (2 if w.has_status("hold_hit") or w.has_status("double_kb") else 1))
 	var dirs: Dictionary = JsonUtil.as_dict(b.get("kb_dirs", {}))
+	var hit_by: Dictionary = JsonUtil.as_dict(b.get("kb_from", {}))
 	for l: HeroState in losers:
 		if not l.is_on_map():
 			continue
-		var from: HeroState = _hit_from(s, winners, l)
+		var plan: Array = JsonUtil.as_array(hit_by.get(l.id, []))
+		var from: HeroState = s.hero(str(plan[0])) if plan.size() == 2 else null
+		# A battle saved before the plan was kept: as it stands now.
+		if not b.has("kb_from"):
+			from = _hit_from(s, winners, l)
+			plan = [from.id, Hex.direction_towards(from.hex, l.hex)] if from != null else []
 		if from == null:
 			continue
-		var way: int = JsonUtil.as_int(dirs[l.id]) if dirs.has(l.id) else Hex.direction_towards(from.hex, l.hex)
+		var way: int = JsonUtil.as_int(dirs[l.id]) if dirs.has(l.id) else JsonUtil.as_int(plan[1])
 		# "The knockback they take this Battle is doubled" (Soft Body). "Knockback from a Battle on this Stage is
 		# increased by 1" (KB_BONUS on the card of the stage the loser, or the winner it flies from, stands on).
-		var on_stage: int = maxi(stage_word(s, l, "KB_BONUS"), stage_word(s, from, "KB_BONUS"))
+		var on_stage: int = maxi(stage_word(s, l, "KB_BONUS"), stage_word(s, from, "KB_BONUS") if from.is_on_map() else 0)
 		knockback(s, l, way, (kb + on_stage) * (2 if l.has_status("soft_body") else 1), best)
 	for h: HeroState in members:
 		h.tie_turns = 0
@@ -2393,15 +2408,16 @@ func _battle_tie(s: GameState, members: Array[HeroState]) -> void:
 # =====================================================================================
 
 ## Damage to a hero, after "takes ±N DMG from all sources" modifiers (unless unblockable).
-## `by`: who or what dealt it (a hero id, "wall", "trap", "ring_out"), `card`: the card that did, for the log.
-func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = false, by: String = "", card: String = "") -> void:
+## `by`: who or what dealt it (a hero id, "wall", "trap", "ring_out"), `card`: the card that did, for the log;
+## `by_team`: the team whose card it was when no hero dealt it (an Assist's effect).
+func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = false, by: String = "", card: String = "", by_team: int = -1) -> void:
 	if h == null or h.is_ko() or amount <= 0:
 		return
 	if h.has_status("stone"):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "stone"})
 		return
-	# "… can't take DMG or be knocked back outside of the Battle Phase" (WARDED, DQ2).
-	if s.phase != GameState.PHASE_BATTLE and has_status(s, h, "warded"):
+	# "… can't take DMG or be knocked back by your Opponent outside of the Battle Phase" (WARDED, DQ2).
+	if warded_from(s, h, _team_behind(s, h, by, by_team)):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "warded"})
 		return
 	# A hero waiting for its player's answer to a KO takes no more.
@@ -2454,6 +2470,34 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 		settle_fall(s, h, by)
 
 
+## The team a hit on `h` comes from, -1 when nobody's: the team of the hero that dealt it, of the card without a
+## hero (`by_team`), of the trap (only the other side's springs), of the ball or knockback behind a ring-out.
+func _team_behind(s: GameState, h: HeroState, by: String, by_team: int = -1) -> int:
+	var source: HeroState = s.hero(by)
+	if source != null:
+		return s.team_of(source.owner)
+	if by == "ring_out":
+		return JsonUtil.as_int(s.ring_out_by.get(h.id, -1), -1)
+	if by == "trap":
+		return _other_team(s, h)
+	return by_team
+
+
+## A team that is not the hero's own (a trap that springs for it is always the other side's), -1 with none.
+func _other_team(s: GameState, h: HeroState) -> int:
+	for p: PlayerState in s.players:
+		if s.team_of(p.slot) != s.team_of(h.owner):
+			return s.team_of(p.slot)
+	return -1
+
+
+## WARDED (DQ2, Marko 2026-12-09): outside the Battle phase the hero takes no DMG and no knockback from its
+## opponent (`team`: whose doing it is). Its own side's doing reaches it (the DMG its own card costs is not a hit
+## at all), and so does what is nobody's: terrain, a status, a ring-out it rolled itself into.
+func warded_from(s: GameState, h: HeroState, team: int) -> bool:
+	return s.phase != GameState.PHASE_BATTLE and team >= 0 and team != s.team_of(h.owner) and has_status(s, h, "warded")
+
+
 # --- a hero that would be KO'd (GDD 10, JO1, 2026-11-30) ---------------------------------
 
 ## The cards in the hand of `h`'s player that may answer its KO: one WOULD_KO line, and playable for `h` now (its
@@ -2504,8 +2548,10 @@ func fall(s: GameState, h: HeroState, by: String) -> void:
 	var was: StageState = begin_move(s, h)
 	knock_out(s, h)
 	var source: HeroState = s.hero(by)
-	# Whose doing it was ("if you KO'd an Opponent's Hero last turn", DQ2): the team of the hero that dealt it.
-	s.kos.append({"turn": s.turn, "hero": h.id, "team": s.team_of(source.owner) if source != null else -1})
+	# Whose doing it was ("if you KO'd an Opponent's Hero last turn", DQ2): the team of the hero that dealt it, or
+	# of the ball that rang the hero out when the ring-out's DMG took it (Marko 2026-12-09). A trap's, a status's
+	# or the turn's end is nobody's.
+	s.kos.append({"turn": s.turn, "hero": h.id, "team": _team_behind(s, h, by) if source != null or by == "ring_out" else -1})
 	end_move(s, h, was, s.team_of(source.owner) if source != null else -1)
 	_drop_dead_targets(s)
 	_check_win(s)
@@ -2577,13 +2623,18 @@ func knock_out(s: GameState, h: HeroState) -> void:
 	_release_stunned_by(s, h)
 
 
-func ring_out(s: GameState, h: HeroState, reason: String) -> void:
+## `by_team`: the team whose ball or knockback put the hero out (-1: nobody's, it fled or its shelter fell).
+func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> void:
+	s.ring_out_by.erase(h.id)
+	if by_team >= 0:
+		s.ring_out_by[h.id] = by_team
 	# "If he … leaves the map … he is KO'd": a hero kept at 0 HP by its form.
 	if has_status(s, h, "undead"):
 		s.event("ring_out", {"hero": h.id, "reason": reason})
 		h.hp = 0
 		h.statuses.erase("dying")
 		knock_out(s, h)
+		s.kos.append({"turn": s.turn, "hero": h.id, "team": by_team})
 		_check_win(s)
 		return
 	h.zone = HeroState.ZONE_STRIP
@@ -2614,7 +2665,8 @@ func ring_out(s: GameState, h: HeroState, reason: String) -> void:
 	# Every ring-out costs 1 DMG (Marko 2026-11-07, in place of wall damage): with a card in the
 	# hand the player may discard one instead (the usual damage decision, nothing has to land on
 	# the hero); with none it lands at once. A hero at 1 HP can be knocked out by it.
-	if s.player(h.owner).hand.is_empty():
+	# A warded hero an opponent rang out owes nothing: there is nothing to ask.
+	if s.player(h.owner).hand.is_empty() or warded_from(s, h, by_team):
 		hero_damage(s, h, RING_OUT_DAMAGE, false, "ring_out")
 	else:
 		s.pending.append({"type": DECISION_DAMAGE, "player": h.owner, "winner": "", "by": "ring_out",
@@ -2694,7 +2746,9 @@ func pass_only(s: GameState, slot: int) -> bool:
 func knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: int = -1) -> void:
 	if steps <= 0 or not h.is_on_map() or has_status(s, h, "immune_kb"):
 		return
-	if s.phase != GameState.PHASE_BATTLE and has_status(s, h, "warded"):
+	# A warded hero is not knocked back by its opponent outside the Battle phase; a knockback with no team named is
+	# taken for one.
+	if warded_from(s, h, by_team if by_team >= 0 else _other_team(s, h)):
 		return
 	if s.settings.knockback == "physics":
 		s.pending_knockbacks.append({"hero": h.id, "dir": dir, "steps": steps, "by_team": by_team})
@@ -2750,7 +2804,7 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: 
 		if off_map:
 			h.hex = next
 			s.event("knockback", {"hero": h.id, "from": Hex.to_json(start), "to": Hex.to_json(next), "steps": steps - left + 1})
-			ring_out(s, h, "knockback")
+			ring_out(s, h, "knockback", by_team)
 			return
 		if blocked:
 			break
@@ -3867,12 +3921,22 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			return "say what to trade: " + ", ".join(ways) + ", none"
 		if trade != "none":
 			trade_card = trade_in_card(s, p, card, payer_hero, trade)
-	_no_trade = trade_card.is_empty()
-	var cost: int = 0 if free else card_cost(s, p, card, payer_hero)
-	_no_trade = false
+	var cost: int = 0
+	# What the price uses up, and the one-card discounts that took nothing off it: those wait for a later card.
 	var price_uses: Array[Dictionary] = []
+	var waived: PackedStringArray = PackedStringArray()
 	if not free:
-		price_uses = fx.cost_uses(s, p, card, payer_hero)
+		_no_trade = trade_card.is_empty()
+		var own: int = fx.own_cost(s, p, card, payer_hero)
+		_no_trade = false
+		var all_uses: Array[Dictionary] = fx.cost_uses(s, p, card, payer_hero)
+		cost = _price_with(card, own, all_uses)
+		var kept: Array[Dictionary] = _uses_kept(card, own, all_uses)
+		for u: Dictionary in all_uses:
+			if _same_at(kept, u) < 0:
+				price_uses.append(u)
+			elif u.has("first"):
+				waived.append(str(u["first"]))
 	# "Play this card only if …" on a card of any type (an Action's is asked below, with what its effect needs).
 	if card.type != "Action":
 		var barred: String = _requirement(s, slot, target, card)
@@ -4024,8 +4088,12 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 	# "The next Evolution you play this turn costs 2 Energy less": what is for one card (a change marked NEXT, a set
 	# price, a once-per-turn discount, a battle's prize) is used up by the card it counted for.
 	fx.spend_cost_uses(s, price_uses)
-	s.turn_plays.append({"player": slot, "card": cid, "hero": target.id if target != null else "", "phase": s.phase,
-		"battle": s.battle_index if s.phase == GameState.PHASE_BATTLE else -1})
+	var played: Dictionary = {"player": slot, "card": cid, "hero": target.id if target != null else "", "phase": s.phase,
+		"battle": s.battle_index if s.phase == GameState.PHASE_BATTLE else -1}
+	# "The first {Mage} card you play each turn costs 1 less" that took nothing off this card: it is not the first yet.
+	if not waived.is_empty():
+		played["waived"] = Array(waived)
+	s.turn_plays.append(played)
 	_run_play_effects(s, slot, target, card)
 	# Cards in play that watch for a card being played ("Whenever you play a {Fire} card, …").
 	fx.on_card_played(s, slot, card, target, {"hp_before": hp_before, "pwr_gain": _bonus_pwr(target) - gain_before}, watchers)
@@ -4381,14 +4449,53 @@ func _cost_damage(s: GameState, slot: int, target: HeroState, card: CardDef) -> 
 func card_cost(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = null) -> int:
 	if hero == null:
 		hero = _cheapest_for(s, p, card, playable_heroes(s, p.slot, card))
-	var mod: int = fx.cost_mod(s, p, card, hero) + fx.own_cost(s, p, card, hero)
+	return _price_with(card, fx.own_cost(s, p, card, hero), fx.cost_uses(s, p, card, hero))
+
+
+## What `card` costs with its own bonus (`own`) and these changes to its price (FxRuntime.cost_uses).
+func _price_with(card: CardDef, own: int, uses: Array[Dictionary]) -> int:
+	var mod: int = own
+	var set_to: int = -1
+	for u: Dictionary in uses:
+		if u.has("set"):
+			var to: int = JsonUtil.as_int(u["set"])
+			set_to = to if set_to < 0 else mini(set_to, to)
+		else:
+			mod += JsonUtil.as_int(u.get("amount", 0))
 	if card.cost <= 0:
 		return maxi(card.cost + mod, 0)
 	# A discount never takes a card under 1; a card may name a higher floor of its own (MIN_COST).
 	var cost: int = maxi(card.cost + mod, maxi(1, fx.min_cost(card)))
 	# "The next card you play costs 1 Energy" (SET_COST, DQ2): that price when it is the lower one.
-	var set_to: int = fx.set_cost(s, p, card, hero)
 	return mini(cost, maxi(set_to, 1)) if set_to >= 0 else cost
+
+
+## Of the changes to a card's price, the ones the card does not use up: a discount for one card that takes nothing
+## off this one (it already costs 1, or the others got it there) waits for the next card it saves Energy on (GDD 10,
+## 2026-12-09). What lasts longest is kept first: a battle's prize, then a turn's change, then a once-per-turn line.
+func _uses_kept(card: CardDef, own: int, uses: Array[Dictionary]) -> Array[Dictionary]:
+	var counted: Array[Dictionary] = uses.duplicate()
+	var kept: Array[Dictionary] = []
+	var price: int = _price_with(card, own, counted)
+	for i: int in range(uses.size() - 1, -1, -1):
+		var u: Dictionary = uses[i]
+		if not (u.has("once") or u.has("mod") or u.has("lasting") or u.has("first")):
+			continue
+		if not u.has("set") and JsonUtil.as_int(u.get("amount", 0)) >= 0:
+			continue
+		var without: Array[Dictionary] = counted.duplicate()
+		without.remove_at(_same_at(without, u))
+		if _price_with(card, own, without) == price:
+			counted = without
+			kept.append(u)
+	return kept
+
+
+static func _same_at(list: Array[Dictionary], d: Dictionary) -> int:
+	for i: int in list.size():
+		if is_same(list[i], d):
+			return i
+	return -1
 
 
 ## The heroes in the card round's context that this card may go to now (colour and first tag).

@@ -88,6 +88,10 @@ const CARDS: Array = [
 		"fx": "PASSIVE: BUFF EQUIPPED WGT 1
 ROLL: WALK EQUIPPED 3"},
 	{"id": "TQ-051", "name": "Heavy", "type": "Hero", "color": "Red", "wt": 3, "stats": HERO},
+	# The rulings of 2026-12-09.
+	{"id": "TQ-060", "name": "Jab", "type": "Action", "color": "Red", "cost": 1, "traits": ["General", "Haki"], "bonus": {"pwr": 1000}},
+	{"id": "TQ-062", "name": "Hook", "type": "Action", "color": "Red", "cost": 2, "traits": ["General", "Haki"], "bonus": {"pwr": 1000}},
+	{"id": "TQ-061", "name": "Shove", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF LOSE: KNOCKBACK ENEMY 1"},
 ]
 
 
@@ -643,6 +647,65 @@ func test_first_is_for_the_first_card_with_the_tag_each_turn() -> void:
 	assert_eq(engine.card_cost(s, p, strike, a), 3, "the second one pays in full")
 
 
+func test_a_discount_for_one_card_waits_for_a_card_it_takes_energy_off() -> void:
+	# "The first {Haki} card each turn costs 1 less": a {Haki} card that costs 1 is not that card.
+	var s: GameState = _state()
+	var p: PlayerState = s.player(0)
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TQ-012")
+	var strike: CardDef = catalog.get_card("TA-049")
+	_battle(s)
+	assert_eq(_play(s, 0, "TQ-060", ALPHA), "")
+	assert_eq(p.energy, 9)
+	assert_eq(engine.card_cost(s, p, strike, a), 2, "still waiting")
+	var saved: GameState = GameState.from_dict(s.to_dict())
+	assert_eq(engine.card_cost(saved, saved.player(0), strike, saved.hero(ALPHA)), 2, "and in a saved game")
+	assert_eq(_play(s, 0, "TA-049", ALPHA), "")
+	assert_eq(p.energy, 7)
+	assert_eq(engine.card_cost(s, p, strike, a), 3)
+	# Once per turn.
+	var t: GameState = _state()
+	var tp: PlayerState = t.player(0)
+	tp.assists.append("TQ-022")
+	_battle(t)
+	assert_eq(_play(t, 0, "TA-040", ALPHA), "")
+	assert_eq(tp.energy, 9)
+	assert_eq(engine.card_cost(t, tp, strike, t.hero(ALPHA)), 2)
+	# "The next card you play costs 1 Energy".
+	var u: GameState = _state(GameState.PHASE_PREROLL)
+	var up: PlayerState = u.player(0)
+	u.kos.append({"turn": u.turn - 1, "hero": FOXTROT, "team": 0})
+	assert_eq(_play(u, 0, "TQ-006"), "")
+	assert_eq(_play(u, 0, "TQ-027"), "")
+	assert_eq(up.energy, 8)
+	assert_eq(engine.card_cost(u, up, catalog.get_card("TA-013"), u.hero(ALPHA)), 1, "the card of 1 did not take it")
+	# A battle's prize.
+	var v: GameState = _state()
+	var vp: PlayerState = v.player(0)
+	var va: HeroState = v.hero(ALPHA)
+	engine.reveal_stage(v, _stage(v, "TQ-032", va.hex + Hex.DIRECTIONS[3] * 5, false), va)
+	_battle(v)
+	_stronger(v, ALPHA)
+	_fight(v)
+	v.phase = GameState.PHASE_PREROLL
+	v.round_over = false
+	va.zone = HeroState.ZONE_MAP
+	v.active = {0: ALPHA, 1: ECHO}
+	assert_eq(_play(v, 0, "TA-021", ALPHA), "")
+	assert_eq(engine.card_cost(v, vp, catalog.get_card("TA-020"), va), 1, "the Equipment of 1 left the prize for this one")
+	# Two discounts on a card of 2: one of them is enough, the other waits.
+	var w: GameState = _state()
+	var wp: PlayerState = w.player(0)
+	var wa: HeroState = w.hero(ALPHA)
+	wa.equipment.append("TQ-012")
+	wp.assists.append("TQ-022")
+	_battle(w)
+	assert_eq(engine.card_cost(w, wp, strike, wa), 1)
+	assert_eq(_play(w, 0, "TQ-062", ALPHA), "")
+	assert_eq(wp.energy, 9)
+	assert_eq(engine.card_cost(w, wp, strike, wa), 2, "the other one is still there")
+
+
 func test_not_makes_every_card_without_the_tag_dearer_for_the_opponent() -> void:
 	var s: GameState = _state()
 	assert_eq(_play(s, 0, "TQ-023"), "")
@@ -814,6 +877,98 @@ func test_a_warded_hero_takes_no_damage_and_no_knockback_outside_the_battle_phas
 	s.phase = GameState.PHASE_BATTLE
 	engine.hero_damage(s, a, 3, false, ECHO)
 	assert_eq(a.hp, 3, "in the Battle phase it is hit as usual")
+
+
+func test_a_ward_is_against_the_opponent_only() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.settings.knockback = "grid"
+	var a: HeroState = s.hero(ALPHA)
+	a.hp = 5
+	assert_eq(_play(s, 0, "TQ-027"), "")
+	assert_eq(a.hp, 6)
+	engine.hero_damage(s, a, 1, false, "", "TA-040")
+	assert_eq(a.hp, 5, "what its own card costs is paid")
+	engine.hero_damage(s, a, 1, false, BRAVO)
+	assert_eq(a.hp, 4, "a friendly hero's doing")
+	engine.hero_damage(s, a, 1, false, "fire")
+	assert_eq(a.hp, 3, "terrain is nobody's")
+	engine.hero_damage(s, a, 1, false, "", "TA-040", 1)
+	engine.hero_damage(s, a, 1, false, "trap")
+	assert_eq(a.hp, 3, "an opponent's card with no hero, an opponent's trap")
+	var was: Vector2i = a.hex
+	engine.knockback(s, a, 0, 2, 1)
+	assert_eq(a.hex, was)
+	engine.knockback(s, a, 0, 2, 0)
+	assert_eq(a.hex, was + Hex.DIRECTIONS[0] * 2, "its own side may move it")
+	# Rung out by an opponent's ball: the ring-out costs it nothing, and nothing is asked.
+	s.player(0).hand = PackedStringArray(["TA-040"])
+	engine.ring_out(s, a, "edge", 1)
+	assert_eq(a.hp, 3)
+	assert_true(s.pending.is_empty())
+	# By its own roll: as ever.
+	_put(s, ALPHA, 8, 10)
+	s.player(0).hand = PackedStringArray()
+	engine.ring_out(s, a, "edge", 0)
+	assert_eq(a.hp, 2)
+
+
+func test_a_ko_by_a_ring_out_is_the_doing_of_the_ball_behind_it() -> void:
+	var s: GameState = _state()
+	var e: HeroState = s.hero(ECHO)
+	e.hp = 1
+	s.player(1).hand = PackedStringArray()
+	engine.ring_out(s, e, "edge", 0)
+	assert_true(e.is_ko())
+	assert_eq(engine.ko_count(s, 0, s.turn), 1)
+	# With a card in the hand the player is asked first; the hit taken on the hero is still that ball's.
+	var t: GameState = _state()
+	var f: HeroState = t.hero(ECHO)
+	f.hp = 1
+	t.player(1).hand = PackedStringArray(["TA-040"])
+	engine.ring_out(t, f, "edge", 0)
+	assert_false(f.is_ko())
+	var kept: GameState = GameState.from_dict(t.to_dict())
+	assert_eq(engine.apply(kept, Move.make(Move.DAMAGE_TO, 1, {"target": ECHO, "cards": []})), "")
+	assert_true(kept.hero(ECHO).is_ko(), "and in a saved game")
+	assert_eq(engine.ko_count(kept, 0, kept.turn), 1)
+	# A hero that rolled itself out, or fled: nobody's.
+	var u: GameState = _state()
+	var g: HeroState = u.hero(ECHO)
+	g.hp = 1
+	u.player(1).hand = PackedStringArray()
+	engine.ring_out(u, g, "edge", 1)
+	assert_true(g.is_ko())
+	assert_eq(engine.ko_count(u, 0, u.turn), 0)
+	var v: GameState = _state()
+	var h: HeroState = v.hero(ECHO)
+	h.hp = 1
+	v.player(1).hand = PackedStringArray()
+	engine.ring_out(v, h, "fled")
+	assert_eq(engine.ko_count(v, 0, v.turn), 0)
+	# A trap is nobody's.
+	var w: GameState = _state()
+	var i: HeroState = w.hero(ECHO)
+	i.hp = 1
+	engine.hero_damage(w, i, 1, false, "trap")
+	assert_true(i.is_ko())
+	assert_eq(engine.ko_count(w, 0, w.turn), 0)
+
+
+func test_the_winner_knocks_the_loser_back_before_the_loser_shoves_it_away() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var e: HeroState = s.hero(ECHO)
+	_battle(s)
+	# Echo at the edge of its range: one step further and it would not reach.
+	_near(s, ECHO, ALPHA, 0, 3)
+	var a_was: Vector2i = a.hex
+	var e_was: Vector2i = e.hex
+	assert_eq(_play(s, 0, "TQ-061", ALPHA), "")
+	_stronger(s, ECHO)
+	_fight(s)
+	assert_eq(a.hp, 7, "the hit landed")
+	assert_eq(e.hex, e_was + Hex.DIRECTIONS[0], "the winner is shoved 1 away")
+	assert_eq(a.hex, a_was + Hex.DIRECTIONS[3] * 2, "and the loser still flies from where it was hit")
 
 
 func test_a_locked_stage_keeps_its_heroes_from_rolling_fighting_and_putting_energy_in() -> void:
