@@ -6646,7 +6646,8 @@ func _refresh_terrain_fx() -> void:
 		var kind: Terrain.Type = world.terrain.at(st.center)
 		if kind != Terrain.Type.ICE and kind != Terrain.Type.MUD and kind != Terrain.Type.WIND and kind != Terrain.Type.FIRE:
 			continue
-		var key: String = "%s|%d|%d" % [st.id, kind, world.terrain.dir_of(st.center)]
+		# The centre too: a stage that is moved (Key of Vearn) takes its snow, mud or wind along.
+		var key: String = "%s|%d|%d|%s" % [st.id, kind, world.terrain.dir_of(st.center), st.center]
 		want[key] = true
 		if not _terrain_fx.has(key):
 			var fx: Node3D = _terrain_effect(st, kind, world.terrain.dir_of(st.center))
