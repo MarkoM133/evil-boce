@@ -14,6 +14,9 @@ const RING_OUT: float = -100.0
 ## claimed stage (it can still be lost half by half, or never reach the goal).
 const HELD: float = 0.75
 const BANKED: float = 0.6
+## What a walk is worth over a throw scored the same: a throw goes off its aim (the bot's hand, the felt), a walk
+## does not.
+const WALK_SURE: float = 6.0
 
 var level: Level = Level.EASY
 var rng := RandomNumberGenerator.new()
@@ -637,11 +640,35 @@ func _aim(engine: RulesEngine, s: GameState, h: HeroState, positions: Dictionary
 			best_v = v
 			best_dir = dir
 			best_power = power
+	# A walk in place of the throw (Knight Armor): it lands exactly where it is aimed, picks up no cores and cannot
+	# ring out, so it wins over a throw scored no better than it plus what the throw's luck is worth.
+	var walk: Variant = _best_walk(engine, s, h)
+	if walk != null:
+		var to: Vector2i = walk
+		if _walk_value(engine, s, h, to) + WALK_SURE >= best_v:
+			return Move.make(Move.AIM, h.owner, {"walk": Hex.to_json(to)})
 	# The hand is never perfect: Easy misses more.
 	var spread: float = 0.04 if hard() else 0.15
 	var dir_out: Vector2 = best_dir.rotated(rng.randf_range(-spread, spread))
 	var power_out: float = clampf(best_power * rng.randf_range(1.0 - spread, 1.0 + spread), 0.05, 1.0)
 	return Move.make(Move.AIM, h.owner, {"dir": [dir_out.x, dir_out.y], "power": power_out})
+
+
+## The best hex the hero may walk to instead of being thrown (RulesEngine.walk_options), or null without a walk.
+func _best_walk(engine: RulesEngine, s: GameState, h: HeroState) -> Variant:
+	var best: Variant = null
+	var best_v: float = -INF
+	for a: Vector2i in engine.walk_options(s, h.owner):
+		var v: float = _walk_value(engine, s, h, a)
+		if v > best_v:
+			best_v = v
+			best = a
+	return best
+
+
+## How good it is to end a walk on `a`: scored as a throw that stops there, with no cores picked on the way.
+func _walk_value(engine: RulesEngine, s: GameState, h: HeroState, a: Vector2i) -> float:
+	return _score_path(engine, s, h, PackedVector2Array([s.map().to_world(a)]), false)
 
 
 ## Places worth throwing towards: enemies (stopping short by the hero's range), open stages, cores.
@@ -661,7 +688,7 @@ func _targets(s: GameState, h: HeroState) -> Array[Vector2]:
 
 ## How good a throw is that rolls along `path` (TerrainPhysics.roll_path: terrain counted,
 ## other balls not): ring-out, cores picked on the way, where it stops.
-func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVector2Array) -> float:
+func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVector2Array, picks: bool = true) -> float:
 	var m: HexMap = s.map()
 	var entered: bool = m.contains(m.from_world(path[0]))
 	var picked: int = 0
@@ -672,7 +699,7 @@ func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVe
 		if m.contains(a):
 			entered = true
 			var c: CoreState = s.core_at(a)
-			if c != null and not seen.has(c.id) and picked < free_slots:
+			if picks and c != null and not seen.has(c.id) and picked < free_slots:
 				seen[c.id] = true
 				picked += 1
 		elif entered:

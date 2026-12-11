@@ -1242,3 +1242,43 @@ func test_a_stages_terrain_for_some_turns_is_kept_in_a_saved_game() -> void:
 	var back: GameState = GameState.from_dict(s.to_dict())
 	assert_eq(back.stages[0].terrain_override_until, 4)
 	assert_eq(back.stages[0].locked_until, -1)
+
+
+## The bot walks when a walk is as good as its best throw: an open stage two hexes off, nobody else near, it walks
+## onto it (a throw could miss); with no walk on offer it throws.
+func test_the_bot_walks_onto_a_stage_in_reach() -> void:
+	var tuning: PhysicsTuning = PhysicsTuning.load_default()
+	for seed_: int in [1, 2, 3, 4, 5]:
+		for level: Bot.Level in [Bot.Level.EASY, Bot.Level.HARD]:
+			var settings := MatchSettings.new()
+			settings.manual_setup = false
+			var s: GameState = engine.start_match(settings, [
+				{"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": ["TQ-032"], "cores": []},
+				{"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},
+			], 3)
+			var a: HeroState = _put(s, ALPHA, 8, 10)
+			_put(s, ECHO, 8, 2)
+			var st: StageState = s.stage("stage:p0:1")
+			st.placed = true
+			st.center = a.hex + Hex.DIRECTIONS[0] * 3
+			s.active = {0: ALPHA, 1: ECHO}
+			a.equipment.append("TQ-050")
+			s.choices = {0: true, 1: true}
+			engine._set_phase(s, GameState.PHASE_ROLL)
+			var positions: Dictionary[String, Vector2] = {}
+			var m: Move = Bot.new(seed_, level).next_move(engine, s, 0, positions, tuning)
+			assert_not_null(m)
+			if m == null:
+				continue
+			assert_true(m.data.has("walk"), "seed %d, level %d: it walks" % [seed_, level])
+			var to: Vector2i = JsonUtil.as_hex(m.data.get("walk", null))
+			assert_true(st.covers(to), "onto the stage")
+			assert_eq(engine.apply(s, m), "")
+			a.equipment.clear()
+	# No walk on offer: a throw.
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	t.choices = {0: true, 1: true}
+	engine._set_phase(t, GameState.PHASE_ROLL)
+	var positions_t: Dictionary[String, Vector2] = {}
+	var throw: Move = Bot.new(1, Bot.Level.HARD).next_move(engine, t, 0, positions_t, tuning)
+	assert_true(throw.data.has("dir"))
