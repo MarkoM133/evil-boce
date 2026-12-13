@@ -1,6 +1,12 @@
 # Bug reports (F8)
 
-In a match, F8 (Settings › Keys) saves a bug report at once and opens a box for a note. The match waits
+F8 (Settings › Keys) works on every screen (Marko 2026-12-13). Outside a played match (menus, Decks, the
+lobby, a replay, the end screen) the autoload `BugReporter` (`scenes/common/bug_reporter.gd`) saves the report
+and shows the big box only (no corner card); the last seconds run across screen changes. A screen can name
+the place with `bug_where()` and add fields with `bug_info()` (the match does both for a replay and its end
+screen, `replay_record` becoming `replay.json`).
+
+In a match, also over the pause menu, F8 saves a bug report at once and opens a box for a note. The match waits
 under the box: a local one as under the pause menu, an online one paused for everyone (PAUSE FOR
 EVERYONE, resumed when the box closes; a pause someone else made stays). The box is big in the middle (the screenshot, the last
 seconds, the note) or a card in the bottom right corner under the right column; Tab switches and the
@@ -26,8 +32,9 @@ crash right after keeps it.
 
 - `format` 1, `status` `"new"` (set to `"seen"` once the dev has read it, `"fixed"` when fixed)
 - `note`: the player's words, may be empty
-- `at` (UTC), `player`, `game_version`, `cards_version`, `seat` (`local`, `host`, `client`)
-- `where` ("TURN 4 · BATTLE"), `turn`, `phase`, `frame`: the replay frame (phase) the match was in;
+- `at` (UTC), `player`, `game_version`, `cards_version`, `seat` (`local`, `host`, `client`, `replay`)
+- `where` ("TURN 4 · BATTLE", "PAUSE · TURN 4 · BATTLE", "PAUSE › SETTINGS · …", "REPLAY · …", "END SCREEN",
+  "MAIN MENU", "DECKS", "LOBBY", …; the match fields below only in a match), `turn`, `phase`, `frame`: the replay frame (phase) the match was in;
   "Continue from here" on that frame of `replay.json` brings the match back to just before the bug
 - `match_created` (the record's `created`), `players` (`slot`, `name`, `bot`, `heroes`)
 - `log_tail`: the last 40 entries of the match log

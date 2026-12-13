@@ -47,7 +47,6 @@ var state: GameState
 var recorder: MatchRecorder
 ## Bug reports (F8, Marko 2026-12-13): the last seconds of the screen, the open box, and this match's
 ## reports for the end screen ({"dir", "where", "note", "thumb"}).
-var _bug_clip: BugClip
 var _bug_box: BugBox
 var _bugs: Array[Dictionary] = []
 ## Online: this F8 paused the match for everyone, so closing the box resumes it.
@@ -748,8 +747,6 @@ func _build_hud() -> void:
 	hud.rematch_pressed.connect(_rematch)
 	hud.bug_opened.connect(_review_bug)
 	hud.bug_deleted.connect(_delete_bug)
-	_bug_clip = BugClip.new()
-	add_child(_bug_clip)
 	hud.new_match_pressed.connect(func() -> void:
 		await _snapshot()
 		get_tree().change_scene_to_file(SETUP_SCENE))
@@ -4139,8 +4136,8 @@ func _process(delta: float) -> void:
 			_views[id].roll(step - b.global_position)
 			b.global_position = step
 	cam.keys_on = not _menu.visible and _bug_box == null and not hud.board_blocked()
-	if _bug_clip != null:
-		_bug_clip.paused = _bug_box != null or _replay != null or state == null or state.is_over()
+	if _bug_box != null:
+		BugReporter.hold = true
 	_update_cursor()
 	if _sling.is_aiming():
 		_sling.update(cam.camera, get_viewport().get_mouse_position(), get_viewport().get_visible_rect().size.y)
@@ -4433,8 +4430,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _bug_box != null:
 		return
 	var fk := event as InputEventKey
+	# F8 while the match is played, the pause menu open or not (Marko 2026-12-13); a replay and the end screen
+	# leave it to BugReporter (bug_where, bug_info below).
 	if fk != null and fk.pressed and not fk.echo and GameSettings.logical_key(fk.keycode) == KEY_F8 \
-			and _replay == null and state != null and not state.is_over() and not _menu.visible:
+			and _replay == null and state != null and not state.is_over():
 		_open_bug()
 		get_viewport().set_input_as_handled()
 		return
@@ -7275,25 +7274,21 @@ func _clear_ghosts() -> void:
 func _open_bug() -> void:
 	var shot: Image = get_viewport().get_texture().get_image()
 	var clip: Array[Image] = []
-	if _bug_clip != null and GameSettings.bug_clip():
-		clip = _bug_clip.frames.duplicate()
-	var where: String = _bug_where()
+	if GameSettings.bug_clip():
+		clip = BugReporter.clip.frames.duplicate()
+	var where: String = bug_where()
 	var rec: MatchRecorder = recorder if recorder != null else (net_host.recorder if net_role == "host" and net_host != null else null)
-	var info: Dictionary = {
-		"at": Time.get_datetime_string_from_system(true) + "Z",
-		"player": GameSettings.player_name(),
-		"game_version": str(ProjectSettings.get_setting("application/config/version", "")),
+	var info: Dictionary = BugReporter.base_info(where)
+	info.merge({
 		"cards_version": rec.record.cards_version if rec != null else 0,
 		"match_created": rec.record.created if rec != null else "",
 		"seat": "local" if net_role.is_empty() else net_role,
-		"where": where,
 		"turn": state.turn,
 		"phase": state.phase,
 		"frame": rec.record.frame_count() - 1 if rec != null else -1,
-		"window": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y],
 		"players": _bug_players(),
 		"log_tail": state.log.slice(maxi(0, state.log.size() - 40)),
-	}
+	}, true)
 	var base: String = _bug_base if not _bug_base.is_empty() else BugReports.root(db.root_dir if db != null else "")
 	var dir: String = BugReports.create(base, BugReports.folder_name(Time.get_datetime_dict_from_system(), GameSettings.player_name()),
 			info, shot, clip, rec.record.to_dict() if rec != null else {}, BugReports.log_tail())
@@ -7394,11 +7389,36 @@ func _net_paused() -> bool:
 	return (net_role == "host" and net_host.paused) or (net_role == "client" and net_client.paused)
 
 
-## "TURN 4 · BATTLE" (SETUP before the first turn).
-func _bug_where() -> String:
-	if state.turn <= 0:
-		return "SETUP"
-	return "TURN %d  ·  %s" % [state.turn, MatchHud._ribbon_phase(state.phase).to_upper()]
+## "TURN 4 · BATTLE" (SETUP before the first turn); "PAUSE › SETTINGS · TURN 4 · BATTLE" over the pause menu,
+## "REPLAY · …" in a replay and "END SCREEN" after the match (BugReporter asks for these two).
+func bug_where() -> String:
+	if state == null:
+		return "MATCH"
+	var at: String = "SETUP" if state.turn <= 0 else "TURN %d  ·  %s" % [state.turn, MatchHud._ribbon_phase(state.phase).to_upper()]
+	if _replay != null:
+		return "REPLAY  ·  " + at
+	if state.is_over():
+		return "END SCREEN"
+	if _settings != null:
+		return "PAUSE › SETTINGS  ·  " + at
+	if _menu.visible:
+		return "PAUSE  ·  " + at
+	return at
+
+
+## For a report BugReporter makes here (a replay, the end screen): the match it is about and its moment.
+func bug_info() -> Dictionary:
+	if state == null:
+		return {}
+	var rec: MatchRecord = _replay if _replay != null else (recorder.record if recorder != null else _net_record)
+	var out: Dictionary = {"turn": state.turn, "phase": state.phase, "players": _bug_players(),
+		"seat": "replay" if _replay != null else ("local" if net_role.is_empty() else net_role)}
+	if rec != null:
+		out["cards_version"] = rec.cards_version
+		out["match_created"] = rec.created
+		out["frame"] = _frame if _replay != null else rec.frame_count() - 1
+		out["replay_record"] = rec.to_dict()
+	return out
 
 
 func _bug_players() -> Array:

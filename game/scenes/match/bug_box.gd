@@ -20,6 +20,8 @@ var note: String = ""
 var paused_text: String = ""
 var review: bool = false
 var corner: bool = false
+## False outside a played match (menus, a replay): only the big box, no corner card and no Tab.
+var can_dock: bool = true
 ## Returns the y the corner card may start at (under the right column).
 var corner_top: Callable
 
@@ -32,6 +34,8 @@ var _delete_armed: bool = false
 
 
 func _ready() -> void:
+	if not can_dock:
+		corner = false
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build()
@@ -73,7 +77,7 @@ func _build_big() -> void:
 	head.add_child(_spacer())
 	if not paused_text.is_empty():
 		head.add_child(UiTheme.label(paused_text, 16, Palette.MUTED))
-	if not review:
+	if not review and can_dock:
 		var dock := _button("◲  TO CORNER · TAB", false, 15)
 		dock.pressed.connect(_toggle)
 		head.add_child(dock)
@@ -194,7 +198,7 @@ func _input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo:
 		return
-	if k.keycode == KEY_TAB and not review:
+	if k.keycode == KEY_TAB and not review and can_dock:
 		_toggle()
 	elif (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER) and not k.shift_pressed:
 		_save()

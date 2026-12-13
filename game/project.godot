@@ -20,6 +20,10 @@ boot_splash/bg_color=Color(0.0823529, 0.0705882, 0.0588235, 1)
 boot_splash/show_image=false
 config/icon="res://icon.svg"
 
+[autoload]
+
+BugReporter="*res://scenes/common/bug_reporter.gd"
+
 [debug]
 
 gdscript/warnings/untyped_declaration=2
