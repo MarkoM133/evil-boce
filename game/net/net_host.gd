@@ -69,6 +69,8 @@ var host_slot: int = 0
 var started: bool = false
 var paused: bool = false
 var paused_by: int = -1
+## Why it is paused, for the others' screens: "bug" while someone writes a bug report (F8), else "".
+var paused_why: String = ""
 ## Paused because a player was missing: it goes on by itself once everyone is back.
 var _auto_pause: bool = false
 var _ping: float = 0.0
@@ -143,6 +145,7 @@ func back_to_lobby() -> void:
 	started = false
 	paused = false
 	paused_by = -1
+	paused_why = ""
 	var kept: Array[Dictionary] = []
 	for x: Dictionary in seats:
 		if JsonUtil.as_bool(x.get("connected", false)) or JsonUtil.as_bool(x.get("bot", false)):
@@ -384,7 +387,7 @@ func send_balls(positions: Dictionary) -> void:
 	link.broadcast_fast({"t": NetProtocol.BALLS, "p": positions})
 
 
-func set_paused(on: bool, by: int) -> String:
+func set_paused(on: bool, by: int, why: String = "") -> String:
 	if on == paused:
 		return ""
 	_auto_pause = false
@@ -392,12 +395,17 @@ func set_paused(on: bool, by: int) -> String:
 		return "only %s or the host can resume" % str(seat(paused_by).get("name", "?"))
 	paused = on
 	paused_by = by if on else -1
+	paused_why = why if on else ""
 	if on:
-		link.broadcast({"t": NetProtocol.PAUSED, "by": by, "name": str(seat(by).get("name", ""))})
+		link.broadcast(_paused_msg())
 	else:
 		link.broadcast({"t": NetProtocol.RESUMED})
 	paused_changed.emit(on, by)
 	return ""
+
+
+func _paused_msg() -> Dictionary:
+	return {"t": NetProtocol.PAUSED, "by": paused_by, "name": str(seat(paused_by).get("name", "")), "why": paused_why}
 
 
 func _send_states() -> void:
@@ -551,7 +559,7 @@ func _welcome_watcher(peer: int, name: String) -> void:
 			"seed": recorder.record.seed, "cards_version": cards_version})
 		link.send(peer, {"t": NetProtocol.STATE, "state": NetProtocol.redact(recorder.state.to_dict(), -1, engine.catalog)})
 		if paused:
-			link.send(peer, {"t": NetProtocol.PAUSED, "by": paused_by, "name": str(seat(paused_by).get("name", ""))})
+			link.send(peer, _paused_msg())
 	else:
 		link.send(peer, {"t": NetProtocol.LOBBY, "players": public_seats(), "settings": settings.to_dict(), "again": false,
 			"series": series.to_dict() if series != null else {}})
@@ -613,7 +621,8 @@ func _on_message(peer: int, msg: Dictionary) -> void:
 			if recorder != null and not paused:
 				kick_received.emit(slot, JsonUtil.as_bool(msg.get("hold", false)), JsonUtil.as_float(msg.get("deg", 0.0)))
 		NetProtocol.PAUSE:
-			set_paused(true, slot)
+			# Only words the game knows travel on (no free text from a guest on the others' screens).
+			set_paused(true, slot, "bug" if str(msg.get("why", "")) == "bug" else "")
 		NetProtocol.RESUME:
 			var why: String = set_paused(false, slot)
 			if not why.is_empty():
@@ -667,7 +676,7 @@ func _on_hello(peer: int, msg: Dictionary) -> void:
 			"seed": recorder.record.seed, "cards_version": cards_version})
 		link.send(peer, {"t": NetProtocol.STATE, "state": NetProtocol.redact(recorder.state.to_dict(), slot, engine.catalog)})
 		if paused:
-			link.send(peer, {"t": NetProtocol.PAUSED, "by": paused_by, "name": str(seat(paused_by).get("name", ""))})
+			link.send(peer, _paused_msg())
 		link.broadcast({"t": NetProtocol.PLAYER, "slot": slot, "name": name, "connected": true})
 		player_changed.emit(slot, true)
 		if _auto_pause and paused and all_connected():

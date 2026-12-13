@@ -32,8 +32,8 @@ without a scene; nothing else changes.
 | host | `balls` | p: {hero id: [x, y, z]} | ~20 Hz while the host's physics runs (unreliable) |
 | host | `roll` | RollOutcome dict | the roll ended; the paths are for drawing |
 | guest | `kick` | hold, deg | the guest holds its rolling ball (`hold` true: the host slows its table down, so every screen sees it) and then lets it go turned by `deg` (`hold` false); the host checks that the ball may be kicked, clamps the angle and lets go by itself after 3 s |
-| guest | `pause` / `resume` | – | anyone may pause; the pauser or the host resumes |
-| host | `paused` / `resumed` | by, name | |
+| guest | `pause` / `resume` | why (pause: `"bug"` while writing a bug report, else empty) | anyone may pause; the pauser or the host resumes |
+| host | `paused` / `resumed` | by, name, why | why: `"bug"` shows "<name> is reporting a bug"; the host passes on only words it knows |
 | host | `clock` | clocks {slot: seconds left} | the move timer restarted for someone (`timer_seconds` > 0); guests count down from it and show it, the host makes the safe move when it runs out |
 | host | `draft` | draft (DraftState dict) | the open pack only, the other packs empty and no `rng_state` (`DraftState.public_dict`); the Draft mode moved on: heroes picked, a pack dealt or picked from; when it is done the host starts the match with the drafted decks |
 | host | `player` | slot, name, connected | a guest dropped or came back |

@@ -1355,8 +1355,16 @@ func _on_net_state() -> void:
 	_sync()
 
 
+## The pause line for everyone at the table; a bug report says so (Marko 2026-12-13: the other player saw only
+## "Paused by" and not why).
 func _on_net_pause(on: bool, _by: int, name: String) -> void:
-	hud.net_paused = ("Paused by %s" % name) if on else ""
+	var why: String = net_host.paused_why if net_role == "host" else (net_client.paused_why if net_role == "client" else "")
+	if not on:
+		hud.net_paused = ""
+	elif why == "bug":
+		hud.net_paused = "%s is reporting a bug" % (name if not name.is_empty() else "Someone")
+	else:
+		hud.net_paused = "Paused by %s" % name
 	hud.refresh()
 
 
@@ -7377,9 +7385,9 @@ func _bug_pause_net(on: bool) -> void:
 	else:
 		_bug_paused_net = false
 	if net_role == "host":
-		net_host.set_paused(on, net_host.host_slot)
+		net_host.set_paused(on, net_host.host_slot, "bug")
 	else:
-		net_client.send_pause(on)
+		net_client.send_pause(on, "bug")
 
 
 func _net_paused() -> bool:

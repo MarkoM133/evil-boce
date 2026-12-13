@@ -43,6 +43,8 @@ var _spectate: bool = false
 var paused: bool = false
 ## Who paused it, for a match scene that opens while it is paused.
 var paused_by_name: String = ""
+## Why: "bug" while someone writes a bug report, else "".
+var paused_why: String = ""
 ## The deck this guest sent last (the combo list shows the combos it can make).
 var my_deck: Dictionary = {}
 
@@ -92,8 +94,9 @@ func send_kick(hold: bool, deg: float = 0.0) -> void:
 	link.send(1, {"t": NetProtocol.KICK, "hold": hold, "deg": snappedf(deg, 0.1)})
 
 
-func send_pause(on: bool) -> void:
-	link.send(1, {"t": NetProtocol.PAUSE if on else NetProtocol.RESUME})
+## `why`: "bug" while this player writes a bug report (F8), so the others see why.
+func send_pause(on: bool, why: String = "") -> void:
+	link.send(1, {"t": NetProtocol.PAUSE, "why": why} if on else {"t": NetProtocol.RESUME})
 
 
 func _on_message(_peer: int, msg: Dictionary) -> void:
@@ -149,10 +152,12 @@ func _on_message(_peer: int, msg: Dictionary) -> void:
 		NetProtocol.PAUSED:
 			paused = true
 			paused_by_name = str(msg.get("name", ""))
+			paused_why = str(msg.get("why", ""))
 			paused_changed.emit(true, JsonUtil.as_int(msg.get("by", -1), -1), paused_by_name)
 		NetProtocol.RESUMED:
 			paused = false
 			paused_by_name = ""
+			paused_why = ""
 			paused_changed.emit(false, -1, "")
 		NetProtocol.PLAYER:
 			player_changed.emit(JsonUtil.as_int(msg.get("slot", -1), -1), str(msg.get("name", "")), JsonUtil.as_bool(msg.get("connected", false)))
