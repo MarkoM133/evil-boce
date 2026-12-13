@@ -141,7 +141,7 @@ func _build_corner() -> void:
 	head.add_child(UiTheme.label(where, 15, Palette.MUTED, false))
 	head.add_child(_spacer())
 	if not paused_text.is_empty():
-		head.add_child(UiTheme.label(paused_text, 15, Palette.MUTED))
+		head.add_child(UiTheme.label("PAUSED", 15, Palette.MUTED))
 	var big := _button("▣  TAB", false, 14)
 	big.tooltip_text = "Open big"
 	big.pressed.connect(_toggle)

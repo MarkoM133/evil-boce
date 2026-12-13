@@ -50,6 +50,8 @@ var recorder: MatchRecorder
 var _bug_clip: BugClip
 var _bug_box: BugBox
 var _bugs: Array[Dictionary] = []
+## Online: this F8 paused the match for everyone, so closing the box resumes it.
+var _bug_paused_net: bool = false
 ## Where reports go when set (screenshot helpers write to user://, never to the shared folder).
 var _bug_base: String = ""
 ## Online: "host" (this scene drives NetHost, which owns the recorder), "client" (moves go to the
@@ -7257,7 +7259,8 @@ func _clear_ghosts() -> void:
 
 ## F8 (Marko 2026-12-13): the screen as it is, the last seconds before it, the match record up to now and the
 ## end of the log go into a new report in the shared folder at once (a crash right after keeps it); then the
-## box asks for a note. A local match waits under the box; online it goes on.
+## box asks for a note. The match waits under the box: a local one as under the pause menu, an online one
+## paused for everyone (Marko 2026-12-13) through the menu's PAUSE FOR EVERYONE, resumed when the box closes.
 func _open_bug() -> void:
 	var shot: Image = get_viewport().get_texture().get_image()
 	var clip: Array[Image] = []
@@ -7301,7 +7304,8 @@ func _open_bug() -> void:
 	_bug_box.where = where
 	_bug_box.shot = shot_tex
 	_bug_box.clip = clip_tex
-	_bug_box.paused_text = "PAUSED" if net_role.is_empty() else ""
+	_bug_pause_net(true)
+	_bug_box.paused_text = "PAUSED" if net_role.is_empty() else ("PAUSED FOR EVERYONE" if _bug_paused_net or _net_paused() else "")
 	_bug_box.corner = GameSettings.bug_corner()
 	_bug_box.corner_top = _bug_corner_top
 	_bug_box.z_index = 105
@@ -7353,6 +7357,30 @@ func _close_bug_box() -> void:
 	if _bug_box != null:
 		_bug_box.queue_free()
 	_bug_box = null
+	_bug_pause_net(false)
+
+
+## Online: pauses the match for everyone when it was running (a spectator never does), and resumes it when this
+## box paused it. A pause someone else made stays as it was.
+func _bug_pause_net(on: bool) -> void:
+	if net_role.is_empty() or hud.spectating:
+		return
+	if on:
+		if _net_paused():
+			return
+		_bug_paused_net = true
+	elif not _bug_paused_net:
+		return
+	else:
+		_bug_paused_net = false
+	if net_role == "host":
+		net_host.set_paused(on, net_host.host_slot)
+	else:
+		net_client.send_pause(on)
+
+
+func _net_paused() -> bool:
+	return (net_role == "host" and net_host.paused) or (net_role == "client" and net_client.paused)
 
 
 ## "TURN 4 · BATTLE" (SETUP before the first turn).
