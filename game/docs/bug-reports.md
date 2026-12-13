@@ -46,3 +46,14 @@ crash right after keeps it.
 The dev reads new reports at the start of a session and shows the list with an opinion on each (what it
 looks like, where in the code); the fixes wait until Marko says which. Read the note, `shot.jpg`, a few
 clip frames, `log.txt` for errors, then the replay frame when the state matters.
+
+## After a crash
+
+While the game runs (a window, not the tests or a `-s` tool), `BugReporter` keeps `user://session.json`:
+when it started, its version, where it was (the same `where` as a report) and a beat every 5 s. A clean
+quit removes it. Found at the next start, the main menu (once its splash is gone) opens `CrashBox`: when
+and where, the last lines of that session's log (of the older logs Godot keeps, the one last written
+nearest the last beat), a note, REPORT or IGNORE. REPORT writes a report like F8 into a folder ending in
+`_crash`, with `crash: true`, `crashed_at`, that session's `game_version` and `where`, its log as
+`log.txt` and, when the crash came in a match, the saved match (`user://saves/current*.json`) as
+`replay.json`. There is no screenshot or clip.
