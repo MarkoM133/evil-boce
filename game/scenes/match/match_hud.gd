@@ -50,6 +50,9 @@ signal menu_pressed
 signal leave_pressed
 signal rematch_pressed
 signal watch_replay_pressed
+## End screen: a bug report from this match clicked (opened big to see and edit), or its ✕ clicked twice.
+signal bug_opened(index: int)
+signal bug_deleted(index: int)
 signal new_match_pressed
 ## Setup: the player picked which stage or core to place next.
 signal setup_item_pressed(id: String)
@@ -241,6 +244,9 @@ var setup_pick: String = ""
 var intro_dice: bool = false
 ## The match summary (MatchRecord.summary) shown on the end screen; set by the match scene.
 var end_summary: Dictionary = {}
+## This match's bug reports (F8) for the end screen: {"where", "note", "thumb": Texture2D}; set_bug_reports.
+var bug_reports: Array[Dictionary] = []
+var _bug_row: VBoxContainer
 ## The end screen waits while this is set (the table moment, Marko 2026-11-08: "I did not know why I won").
 var end_hold: bool = false
 ## A click or Enter during the pause after the last band: the end screen comes now.
@@ -6059,6 +6065,10 @@ func _refresh_over() -> void:
 		wait.add_theme_color_override("font_color", Palette.MUTED)
 		wait.text = "The host can take everyone back to the lobby."
 		_over_box.add_child(wait)
+	_bug_row = VBoxContainer.new()
+	_bug_row.add_theme_constant_override("separation", 6)
+	_over_box.add_child(_bug_row)
+	_fill_bug_row()
 	_over_box.add_child(_end_buttons())
 	if not was:
 		_over_box.modulate.a = 0.0
@@ -6066,6 +6076,115 @@ func _refresh_over() -> void:
 		var t: Tween = _over_box.create_tween().set_parallel(true)
 		t.tween_property(_over_box, "modulate:a", 1.0, 0.25)
 		t.tween_property(_over_box, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## The bottom of what the right column shows (heroes, the stage box folded or open, the counts), in this HUD's
+## coordinates: the bug report's corner card starts under it (Marko 2026-12-13).
+func right_column_bottom() -> float:
+	if _rosters.size() < 2 or _rosters[1] == null:
+		return 0.0
+	var bottom: float = 0.0
+	var inv: Transform2D = get_global_transform().affine_inverse()
+	for c: Node in _rosters[1].get_children():
+		var ctl := c as Control
+		if ctl == null or not ctl.visible:
+			continue
+		var r: Rect2 = ctl.get_global_rect()
+		bottom = maxf(bottom, (inv * r.end).y)
+	return bottom
+
+
+func set_bug_reports(list: Array[Dictionary]) -> void:
+	bug_reports = list
+	_fill_bug_row()
+
+
+## The match's bug reports above the end buttons (Marko 2026-12-13, mockup E1): a card each with its picture,
+## when it was and the note; a click opens it big to see and edit, ✕ twice deletes it. None: nothing shows.
+func _fill_bug_row() -> void:
+	if _bug_row == null or not is_instance_valid(_bug_row):
+		return
+	_clear(_bug_row)
+	_bug_row.visible = not bug_reports.is_empty()
+	if bug_reports.is_empty():
+		return
+	var head: Label = UiTheme.label("BUGS THIS MATCH · %d" % bug_reports.size(), 18, Palette.ACCENT)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bug_row.add_child(head)
+	# One row, so the buttons never move down off the screen; more than fit scroll sideways.
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	for i: int in bug_reports.size():
+		row.add_child(_bug_card(i))
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	scroll.add_child(row)
+	var need: Vector2 = row.get_combined_minimum_size()
+	var many: bool = need.x > 1240.0
+	scroll.custom_minimum_size = Vector2(minf(need.x, 1240.0), need.y + (14.0 if many else 0.0))
+	_bug_row.add_child(scroll)
+
+
+func _bug_card(i: int) -> Control:
+	var b: Dictionary = bug_reports[i]
+	var card := PanelContainer.new()
+	var normal: StyleBoxFlat = UiTheme.box(Color(Palette.PANEL_SOLID, 0.95), 0, Palette.LINE, 8, 6)
+	var hover: StyleBoxFlat = UiTheme.box(Color(Palette.PANEL_SOLID, 0.95), 0, Palette.GOLD, 8, 6)
+	card.add_theme_stylebox_override("panel", normal)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.tooltip_text = "Open big: see it and edit the note"
+	card.mouse_entered.connect(func() -> void: card.add_theme_stylebox_override("panel", hover))
+	card.mouse_exited.connect(func() -> void: card.add_theme_stylebox_override("panel", normal))
+	card.gui_input.connect(func(e: InputEvent) -> void:
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			bug_opened.emit(i))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(h)
+	var thumb := TextureRect.new()
+	var thumb_tex: Texture2D = b.get("thumb")
+	thumb.texture = thumb_tex
+	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	thumb.custom_minimum_size = Vector2(104, 58)
+	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(thumb)
+	var c := VBoxContainer.new()
+	c.add_theme_constant_override("separation", 2)
+	c.custom_minimum_size.x = 180
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(c)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(top)
+	var where: Label = UiTheme.label(str(b.get("where", "")), 12, Palette.MUTED, false)
+	where.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(where)
+	var x := Button.new()
+	x.text = "✕"
+	x.flat = true
+	x.focus_mode = Control.FOCUS_NONE
+	x.tooltip_text = "Delete this report (click twice)"
+	x.add_theme_font_size_override("font_size", 13)
+	x.pressed.connect(func() -> void:
+		if x.text == "✕":
+			x.text = "DELETE?"
+			return
+		bug_deleted.emit(i))
+	top.add_child(x)
+	var note_text: String = str(b.get("note", ""))
+	var note: Label = UiTheme.label(note_text if not note_text.is_empty() else "Add a note…", 14,
+			Palette.FG if not note_text.is_empty() else Palette.DIM, false)
+	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	note.custom_minimum_size.x = 180
+	note.size_flags_horizontal = Control.SIZE_FILL
+	note.clip_text = true
+	c.add_child(note)
+	return card
 
 
 ## The end as a moment (item 31, Marko 2026-11-10): S1 for stages, K2 for a KO (K1 when the last blow had

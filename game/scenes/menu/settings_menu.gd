@@ -12,7 +12,7 @@ const KEY_LABELS: Dictionary[String, String] = {"pass": "Pass / end the round", 
 	"beams": "Beams on heroes on / off", "table_text": "Words over the table on / off", "stage_strip": "Stage and core boxes open / folded",
 	"bochet_eyes": "Evil Bochet's eyes on / off", "cam_left": "Camera left", "cam_right": "Camera right",
 	"cam_forward": "Camera forward", "cam_back": "Camera back", "cam_turn_left": "Camera turn left",
-	"cam_turn_right": "Camera turn right"}
+	"cam_turn_right": "Camera turn right", "bug_report": "Report a bug (screenshot, last seconds, note)"}
 const TABS: Array[String] = ["GAME", "INTERFACE", "GRAPHICS", "SOUND", "KEYS"]
 
 ## The tab last open, kept while the game runs.
@@ -183,6 +183,9 @@ func _build_game(col: VBoxContainer) -> void:
 	var speed := _option(col, "Animation speed", ["Normal", "Fast"], GameSettings.ANIM_SPEEDS.find(GameSettings.anim_speed()))
 	speed.item_selected.connect(func(i: int) -> void: _store("display", "anim_speed", GameSettings.ANIM_SPEEDS[i]))
 	_hint(col, "Fast shortens banners, knockback and the battle camera's waits.")
+	var bc := _option(col, "Bug report clip", ["Last 10 s with each report", "Off"], 0 if GameSettings.bug_clip() else 1)
+	bc.item_selected.connect(func(i: int) -> void: _store("display", "bug_clip", i == 0))
+	_hint(col, "%s in a match saves a bug report to the shared folder: a screenshot, the replay moment and your note. With this on it keeps the last seconds of the screen too." % GameSettings.key_name(GameSettings.key("bug_report")))
 
 	_header(col, "RESET")
 	var reset := Button.new()

@@ -175,7 +175,7 @@ const BUSES: Array[String] = ["Master", "Music", "Effects"]
 const DEFAULT_KEYS: Dictionary[String, Key] = {"pass": KEY_SPACE, "menu": KEY_ESCAPE, "card_zoom": KEY_ALT,
 	"battle_cam": KEY_C, "hold": KEY_CTRL, "beams": KEY_B, "table_text": KEY_T, "stage_strip": KEY_G,
 	"bochet_eyes": KEY_Y, "cam_left": KEY_A, "cam_right": KEY_D, "cam_forward": KEY_W, "cam_back": KEY_S,
-	"cam_turn_left": KEY_Q, "cam_turn_right": KEY_E}
+	"cam_turn_left": KEY_Q, "cam_turn_right": KEY_E, "bug_report": KEY_F8}
 ## The card-zoom key: held (the card shows while it is down) or pressed (on, then off).
 const ZOOM_MODES: Array[String] = ["hold", "press"]
 
@@ -403,6 +403,16 @@ static func hover_text() -> bool:
 ## unless the Hold key is down. Settings → Interface.
 static func auto_pass() -> bool:
 	return JsonUtil.as_bool(_config().get_value("display", "auto_pass", true))
+
+
+## A bug report (F8) takes the last seconds of the screen too (Marko 2026-12-13: on unless switched off).
+static func bug_clip() -> bool:
+	return JsonUtil.as_bool(_config().get_value("display", "bug_clip", true))
+
+
+## The bug report box opens as the corner card (true) or big in the middle; the last choice is kept.
+static func bug_corner() -> bool:
+	return JsonUtil.as_bool(_config().get_value("display", "bug_corner", false))
 
 
 # --- interface (Settings → Interface) -----------------------------------------------------------

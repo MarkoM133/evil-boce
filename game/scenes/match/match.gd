@@ -45,6 +45,13 @@ var db: CardDb
 var engine: RulesEngine
 var state: GameState
 var recorder: MatchRecorder
+## Bug reports (F8, Marko 2026-12-13): the last seconds of the screen, the open box, and this match's
+## reports for the end screen ({"dir", "where", "note", "thumb"}).
+var _bug_clip: BugClip
+var _bug_box: BugBox
+var _bugs: Array[Dictionary] = []
+## Where reports go when set (screenshot helpers write to user://, never to the shared folder).
+var _bug_base: String = ""
 ## Online: "host" (this scene drives NetHost, which owns the recorder), "client" (moves go to the
 ## host, the state comes back) or "" for a local match.
 var net_role: String = ""
@@ -734,6 +741,10 @@ func _build_hud() -> void:
 	hud.menu_pressed.connect(_toggle_menu)
 	hud.leave_pressed.connect(_leave)
 	hud.rematch_pressed.connect(_rematch)
+	hud.bug_opened.connect(_review_bug)
+	hud.bug_deleted.connect(_delete_bug)
+	_bug_clip = BugClip.new()
+	add_child(_bug_clip)
 	hud.new_match_pressed.connect(func() -> void:
 		await _snapshot()
 		get_tree().change_scene_to_file(SETUP_SCENE))
@@ -4114,7 +4125,9 @@ func _process(delta: float) -> void:
 			var step: Vector3 = b.global_position.lerp(_net_to[id], k)
 			_views[id].roll(step - b.global_position)
 			b.global_position = step
-	cam.keys_on = not _menu.visible and not hud.board_blocked()
+	cam.keys_on = not _menu.visible and _bug_box == null and not hud.board_blocked()
+	if _bug_clip != null:
+		_bug_clip.paused = _bug_box != null or _replay != null or state == null or state.is_over()
 	_update_cursor()
 	if _sling.is_aiming():
 		_sling.update(cam.camera, get_viewport().get_mouse_position(), get_viewport().get_visible_rect().size.y)
@@ -4243,7 +4256,7 @@ func _run_playback(delta: float) -> void:
 ## empty roll offer is declined the same way, always after the full wait: every player is asked
 ## when the balls stop, and the wait is what hides who had something (GDD 8, 2026-10-26).
 func _run_auto_pass(delta: float) -> void:
-	if not GameSettings.auto_pass() or _replay != null or _menu.visible \
+	if not GameSettings.auto_pass() or _replay != null or _menu.visible or _bug_box != null \
 			or state.is_over() or _runner.is_running() or _launching or _phase_hold > 0.0 or hud.is_announcing() \
 			or state.phase == GameState.PHASE_BATTLE:
 		# Battle is never passed for the player (Marko 2026-10-26): it is the big moment.
@@ -4306,7 +4319,7 @@ func _run_clock(delta: float) -> void:
 		return
 	var frozen: bool = _runner.is_running() or _launching or _phase_hold > 0.0 or hud.is_announcing() \
 			or (net_role == "host" and net_host.paused) or (net_role == "client" and not hud.net_paused.is_empty()) \
-			or (net_role.is_empty() and _menu.visible)
+			or (net_role.is_empty() and (_menu.visible or _bug_box != null))
 	if net_role != "client":
 		var waited: PackedInt32Array = MatchClock.waiting_on(engine, state)
 		var changed: bool = false
@@ -4381,6 +4394,7 @@ func _show_clock() -> void:
 func _run_bots(delta: float) -> void:
 	# Bots wait for the bands in the middle too, so the table and the words stay in step.
 	if bots.is_empty() or state.is_over() or _runner.is_running() or _launching or _menu.visible or _phase_hold > 0.0 \
+			or (net_role.is_empty() and _bug_box != null) \
 			or hud.is_announcing():
 		return
 	_bot_wait -= delta
@@ -4402,6 +4416,15 @@ func _run_bots(delta: float) -> void:
 # --- input ------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	# The bug report box takes the keys itself (BugBox._input); the table waits under it.
+	if _bug_box != null:
+		return
+	var fk := event as InputEventKey
+	if fk != null and fk.pressed and not fk.echo and GameSettings.logical_key(fk.keycode) == KEY_F8 \
+			and _replay == null and state != null and not state.is_over() and not _menu.visible:
+		_open_bug()
+		get_viewport().set_input_as_handled()
+		return
 	# The end screen is up: only its buttons (the HUD) and the menu key (Marko 2026-11-08).
 	if state != null and state.is_over() and _replay == null and not _menu.visible:
 		if event is InputEventKey and (event as InputEventKey).pressed and GameSettings.logical_key((event as InputEventKey).keycode) == KEY_ESCAPE:
@@ -5898,6 +5921,37 @@ func demo_victory() -> void:
 	hud.refresh()
 
 
+## Screenshot helpers for the bug report (F8): the box big, as the corner card, saved, and the end screen's row
+## and big view. They write to user://bug-reports-demo and never touch the settings.
+func demo_bug_report() -> void:
+	_demo = true
+	_bug_base = "user://bug-reports-demo"
+	_open_bug()
+	print("bug clip frames: ", _bug_box.clip.size())
+	_bug_box.note = "Crocodine flew the wrong way after the battle"
+	_bug_box._note = null
+	_bug_box._build()
+
+
+func demo_bug_corner() -> void:
+	_bug_box.corner = true
+	_bug_box._build()
+
+
+func demo_bug_save() -> void:
+	_bug_box._save()
+
+
+func demo_bug_three() -> void:
+	for note: String in ["Ball went through the wall", "", "Card text cut off"]:
+		_open_bug()
+		_bug_box.finished.emit(note)
+
+
+func demo_bug_review() -> void:
+	_review_bug(0)
+
+
 ## Screenshot helper: the end screen as if player 1 lost with every hero KO.
 func demo_defeat() -> void:
 	_demo = true
@@ -7199,6 +7253,131 @@ func _clear_ghosts() -> void:
 ## The table as the camera sees it, without the HUD, for the main menu's idle preview
 ## (playtest 2026-10-30: one picture of the end only). A second camera renders the same world
 ## once into its own viewport, so the screen does not flicker.
+# --- bug reports (F8) ------------------------------------------------------------------------
+
+## F8 (Marko 2026-12-13): the screen as it is, the last seconds before it, the match record up to now and the
+## end of the log go into a new report in the shared folder at once (a crash right after keeps it); then the
+## box asks for a note. A local match waits under the box; online it goes on.
+func _open_bug() -> void:
+	var shot: Image = get_viewport().get_texture().get_image()
+	var clip: Array[Image] = []
+	if _bug_clip != null and GameSettings.bug_clip():
+		clip = _bug_clip.frames.duplicate()
+	var where: String = _bug_where()
+	var rec: MatchRecorder = recorder if recorder != null else (net_host.recorder if net_role == "host" and net_host != null else null)
+	var info: Dictionary = {
+		"at": Time.get_datetime_string_from_system(true) + "Z",
+		"player": GameSettings.player_name(),
+		"game_version": str(ProjectSettings.get_setting("application/config/version", "")),
+		"cards_version": rec.record.cards_version if rec != null else 0,
+		"match_created": rec.record.created if rec != null else "",
+		"seat": "local" if net_role.is_empty() else net_role,
+		"where": where,
+		"turn": state.turn,
+		"phase": state.phase,
+		"frame": rec.record.frame_count() - 1 if rec != null else -1,
+		"window": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y],
+		"players": _bug_players(),
+		"log_tail": state.log.slice(maxi(0, state.log.size() - 40)),
+	}
+	var base: String = _bug_base if not _bug_base.is_empty() else BugReports.root(db.root_dir if db != null else "")
+	var dir: String = BugReports.create(base, BugReports.folder_name(Time.get_datetime_dict_from_system(), GameSettings.player_name()),
+			info, shot, clip, rec.record.to_dict() if rec != null else {}, BugReports.log_tail())
+	if dir.is_empty():
+		hud.toast("Could not save the bug report", Palette.ACCENT)
+		return
+	var shot_tex: ImageTexture = ImageTexture.create_from_image(shot)
+	var clip_tex: Array[Texture2D] = []
+	for img: Image in clip:
+		clip_tex.append(ImageTexture.create_from_image(img))
+	_bugs.append({"dir": dir, "where": where, "note": "", "thumb": shot_tex})
+	# Nothing goes on under it: no ball stays lit, no throw stays in the hand (as the pause menu).
+	_set_hover("", true)
+	if _sling.is_aiming():
+		_sling.cancel()
+		arena.set_grid_emphasis(false)
+		_refresh_target_fx()
+	_bug_box = BugBox.new()
+	_bug_box.where = where
+	_bug_box.shot = shot_tex
+	_bug_box.clip = clip_tex
+	_bug_box.paused_text = "PAUSED" if net_role.is_empty() else ""
+	_bug_box.corner = GameSettings.bug_corner()
+	_bug_box.corner_top = _bug_corner_top
+	_bug_box.z_index = 105
+	var i: int = _bugs.size() - 1
+	_bug_box.finished.connect(func(note: String) -> void:
+		BugReports.set_note(dir, note)
+		_bugs[i]["note"] = note
+		_close_bug_box()
+		hud.toast("Bug saved  ·  %d this match" % _bugs.size(), Palette.GOLD))
+	hud.add_child(_bug_box)
+	hud.set_bug_reports(_bugs)
+
+
+## The end screen: a report opened big, its note edited, or deleted from there.
+func _review_bug(i: int) -> void:
+	if _bug_box != null or i < 0 or i >= _bugs.size():
+		return
+	var dir: String = str(_bugs[i]["dir"])
+	_bug_box = BugBox.new()
+	_bug_box.review = true
+	_bug_box.where = str(_bugs[i]["where"])
+	_bug_box.note = str(_bugs[i]["note"])
+	var shot: Texture2D = BugReports.shot(dir)
+	var thumb: Texture2D = _bugs[i]["thumb"]
+	_bug_box.shot = shot if shot != null else thumb
+	_bug_box.clip = BugReports.clip(dir)
+	_bug_box.z_index = 105
+	_bug_box.finished.connect(func(note: String) -> void:
+		BugReports.set_note(dir, note)
+		_bugs[i]["note"] = note
+		_close_bug_box()
+		hud.set_bug_reports(_bugs))
+	_bug_box.deleted.connect(func() -> void:
+		_close_bug_box()
+		_delete_bug(i))
+	hud.add_child(_bug_box)
+
+
+func _delete_bug(i: int) -> void:
+	if i < 0 or i >= _bugs.size():
+		return
+	BugReports.delete(str(_bugs[i]["dir"]))
+	_bugs.remove_at(i)
+	hud.set_bug_reports(_bugs)
+	hud.toast("Bug report deleted", Palette.MUTED)
+
+
+func _close_bug_box() -> void:
+	if _bug_box != null:
+		_bug_box.queue_free()
+	_bug_box = null
+
+
+## "TURN 4 · BATTLE" (SETUP before the first turn).
+func _bug_where() -> String:
+	if state.turn <= 0:
+		return "SETUP"
+	return "TURN %d  ·  %s" % [state.turn, MatchHud._ribbon_phase(state.phase).to_upper()]
+
+
+func _bug_players() -> Array:
+	var out: Array = []
+	for p: PlayerState in state.players:
+		var heroes: Array = []
+		for h: HeroState in state.heroes_of(p.slot):
+			heroes.append(h.id)
+		out.append({"slot": p.slot, "name": hud.player_name(p.slot), "bot": bots.has(p.slot), "heroes": heroes})
+	return out
+
+
+## Where the corner card may start: under the right column (heroes, the stage box folded or open, the counts),
+## in the HUD's coordinates.
+func _bug_corner_top() -> float:
+	return hud.right_column_bottom()
+
+
 func _highlight_shot() -> void:
 	if _replay != null or _demo or not is_inside_tree():
 		return
