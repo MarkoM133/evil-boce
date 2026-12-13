@@ -6,7 +6,7 @@ and shows the big box only (no corner card); the last seconds run across screen 
 the place with `bug_where()` and add fields with `bug_info()` (the match does both for a replay and its end
 screen, `replay_record` becoming `replay.json`).
 
-In a match, also over the pause menu, F8 saves a bug report at once and opens a box for a note. The match waits
+In a match, also over the pause menu (where the tab row also has a small F8 · REPORT A BUG button), F8 saves a bug report at once and opens a box for a note. The match waits
 under the box: a local one as under the pause menu, an online one paused for everyone (PAUSE FOR
 EVERYONE, resumed when the box closes; a pause someone else made stays). The box is big in the middle (the screenshot, the last
 seconds, the note) or a card in the bottom right corner under the right column; Tab switches and the

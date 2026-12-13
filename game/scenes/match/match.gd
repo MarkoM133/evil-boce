@@ -874,12 +874,13 @@ func _build_combo_box() -> Control:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
-	var tabs: HBoxContainer = _menu_tabs("combos")
+	var tabs: HBoxContainer = _menu_tabs("combos", false)
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(tabs)
 	_combo_toggle = HBoxContainer.new()
 	_combo_toggle.add_theme_constant_override("separation", 6)
 	head.add_child(_combo_toggle)
+	head.add_child(_bug_menu_button())
 	for all: bool in [false, true]:
 		var b := Button.new()
 		b.text = "ALL" if all else "YOUR DECK"
@@ -918,7 +919,7 @@ func _menu_side(box: VBoxContainer) -> void:
 
 ## The tabs over the pause menu's right side (Marko 2026-11-08, from the mockups): slanted buttons like YOUR
 ## DECK and ALL beside them, the open one straw. COMBO LIST only when there are combos.
-func _menu_tabs(open: String) -> HBoxContainer:
+func _menu_tabs(open: String, with_bug: bool = true) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.custom_minimum_size = Vector2(0, MENU_TABS_H)
@@ -937,7 +938,32 @@ func _menu_tabs(open: String) -> HBoxContainer:
 		else:
 			b.pressed.connect(func() -> void: _show_tab(tab))
 		row.add_child(b)
+	# F8 as a button at the row's right end (Marko 2026-12-13, D): a reminder of the key, smaller than the menu.
+	if with_bug:
+		var gap := Control.new()
+		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(gap)
+		row.add_child(_bug_menu_button())
 	return row
+
+
+func _bug_menu_button() -> Button:
+	var bug := BugBox._button("F8  ·  REPORT A BUG", false, 17)
+	bug.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bug.focus_mode = Control.FOCUS_NONE
+	bug.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	bug.pressed.connect(_bug_from_menu)
+	return bug
+
+
+## The pause menu's REPORT A BUG: as F8 there (a replay or the end screen through BugReporter).
+func _bug_from_menu() -> void:
+	if _bug_box != null or BugReporter.is_open():
+		return
+	if _replay != null or state == null or state.is_over():
+		BugReporter.report()
+	else:
+		_open_bug()
 
 
 ## The right side shows the match log ("log"), the combo list ("combos") or the rules ("rules").
