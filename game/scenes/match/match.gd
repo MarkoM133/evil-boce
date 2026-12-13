@@ -464,6 +464,9 @@ func _ready() -> void:
 	if net_role == "host" and net_host.paused:
 		# A carried-on match waits for the others, paused (NetHost.resume_match).
 		_on_net_pause(true, net_host.paused_by, str(net_host.seat(net_host.paused_by).get("name", "")))
+	elif net_role == "client" and net_client.paused:
+		# The same for a guest: the match came up while paused (a carried-on match waiting, a pause before the scene).
+		_on_net_pause(true, -1, net_client.paused_by_name)
 	_sync()
 	if state.turn == 0 and _replay == null and resume_from == null and not _demo and not _setup_begun():
 		# A new match: the last one's battle pictures (menu idle preview) make way.

@@ -41,6 +41,8 @@ var spectating: bool = false
 var replay_stream: bool = false
 var _spectate: bool = false
 var paused: bool = false
+## Who paused it, for a match scene that opens while it is paused.
+var paused_by_name: String = ""
 ## The deck this guest sent last (the combo list shows the combos it can make).
 var my_deck: Dictionary = {}
 
@@ -146,9 +148,11 @@ func _on_message(_peer: int, msg: Dictionary) -> void:
 			roll_received.emit(RollOutcome.from_dict(JsonUtil.as_dict(msg.get("outcome", {}))))
 		NetProtocol.PAUSED:
 			paused = true
-			paused_changed.emit(true, JsonUtil.as_int(msg.get("by", -1), -1), str(msg.get("name", "")))
+			paused_by_name = str(msg.get("name", ""))
+			paused_changed.emit(true, JsonUtil.as_int(msg.get("by", -1), -1), paused_by_name)
 		NetProtocol.RESUMED:
 			paused = false
+			paused_by_name = ""
 			paused_changed.emit(false, -1, "")
 		NetProtocol.PLAYER:
 			player_changed.emit(JsonUtil.as_int(msg.get("slot", -1), -1), str(msg.get("name", "")), JsonUtil.as_bool(msg.get("connected", false)))
