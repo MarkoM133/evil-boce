@@ -565,6 +565,7 @@ function render() {
   // Bazen i deck imaju svoj scroll: isti deck (npr. nakon Save) ostaje gdje je bio. refreshDeck ih puni u mikrozadatku prije ovog.
   const cards = state.deck?.cards;
   const at = cards && cards === shownDeckCards ? DECK_SCROLLERS.map(s => $(s)?.scrollTop ?? 0) : null;
+  if (!at) $('#app').classList.remove('deck-rolled');
   try { renderPage(); } finally { restoreFocus(keep); }
   if (at) queueMicrotask(() => DECK_SCROLLERS.forEach((s, i) => { const el = $(s); if (el) el.scrollTop = at[i]; }));
 }
@@ -2034,8 +2035,8 @@ function importCode(code) {
 
 function renderDeckEditor() {
   const d = state.deck;
-  return h('div', { class: `deck-editor view-${state.deckView}` },
-    h('div', { class: 'deck-head' },
+  return h('div', { class: `deck-editor view-${state.deckView}`, onwheel: unrollAtTop },
+    h('div', { class: 'deck-head', onfocusin: () => $('#app').classList.remove('deck-rolled') },
       h('input', { class: 'deck-name', placeholder: 'Deck name', value: d.name, 'aria-label': 'Deck name', oninput: e => { d.name = e.target.value; d.dirty = true; renderDeckStatus(); } }),
       h('div', { id: 'deck-status' }),
       h('div', { class: 'deck-actions' },
@@ -2053,9 +2054,9 @@ function renderDeckEditor() {
     h('div', { class: 'deck-cols' },
       h('section', { class: 'pool-pane' },
         h('div', { class: 'filters' },
-          h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); $('#pool').scrollTop = 0; } }),
+          h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); poolToTop(); } }),
           Object.keys(POOL_MENUS).map(poolMenu)),
-        h('div', { id: 'pool', class: 'pool' })),
+        h('div', { id: 'pool', class: 'pool', onscroll: rollDeckTop })),
       h('section', { id: 'deck-panel', class: 'deck-panel' })),
     queueRefresh());
 }
@@ -2085,6 +2086,45 @@ function refreshDeck() {
   const undo = $('#undo-btn');
   if (undo) undo.disabled = !state.deck.undo?.length;
 }
+
+// Računalo (Marko 2026-12-15): dok se listaju karte, traka heroja i red s nazivom decka odu s ekrana, a tri odabrana
+// heroja i filteri dođu na vrh. Vrate se kad se bazen dolista do početka. Izbornik lijevo se ne miče.
+const wideDeck = matchMedia('(min-width: 981px)');
+let poolSetUntil = 0; // do tada je scroll bazena naš (promjena filtera), ne korisnikov
+
+// Koliko sredina ide gore da heroji stanu tik ispod ruba prozora (px unutar zumiranog appa).
+function measureRoll() {
+  const heroes = $('#deck-heroes');
+  const main = heroes?.closest('main');
+  if (!main) return 0;
+  const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
+  const shell = main.parentElement;
+  const top = shell.getBoundingClientRect().top / z + parseFloat(getComputedStyle(shell).paddingTop);
+  const roll = Math.max(0, Math.round(top + (heroes.getBoundingClientRect().top - main.getBoundingClientRect().top) / z - 12));
+  $('#app').style.setProperty('--roll', `${roll}px`);
+  return roll;
+}
+
+function rollDeckTop(e) {
+  if (!wideDeck.matches || performance.now() < poolSetUntil) return;
+  const app = $('#app');
+  const pool = e.currentTarget;
+  if (app.classList.contains('deck-rolled')) {
+    if (pool.scrollTop <= 0) app.classList.remove('deck-rolled');
+  } else if (pool.scrollTop > 8 && pool.scrollHeight - pool.clientHeight - measureRoll() > 40) app.classList.add('deck-rolled'); // kratak popis bi se odmah vratio na početak
+}
+
+// Bazen je već na početku (npr. nakon filtera): kotačić prema gore vrati vrh stranice.
+function unrollAtTop(e) {
+  if (e.deltaY < 0 && !e.target.closest('#deck-panel, .mf-panel') && $('#pool').scrollTop <= 0) $('#app').classList.remove('deck-rolled');
+}
+
+// Novi filter kreće od prve karte, a vrh stranice ostaje kakav je bio da se izbornici ne pomaknu pod mišem.
+function poolToTop() {
+  poolSetUntil = performance.now() + 150;
+  $('#pool').scrollTop = 0;
+}
+addEventListener('resize', measureRoll);
 
 function renderSwitch() {
   const n = Object.values(state.deck.cards).reduce((s, x) => s + x, 0);
@@ -2215,7 +2255,7 @@ function fillPoolMenu(key, options) {
   const sig = JSON.stringify(options);
   if (panel.dataset.sig !== sig) {
     panel.dataset.sig = sig;
-    const changed = () => { renderPool(); renderDeckPanel(); $('#pool').scrollTop = 0; };
+    const changed = () => { renderPool(); renderDeckPanel(); poolToTop(); };
     const row = ([v, label, n, color]) => h('label', { class: 'mf-row' },
       h('input', { type: 'checkbox', value: v, onchange: e => {
         state.pool[key] = e.target.checked ? [...state.pool[key], v] : state.pool[key].filter(x => x !== v);
@@ -2285,7 +2325,7 @@ function deckTraits(d) {
         state.pool.traits = on ? [...state.pool.traits, t] : state.pool.traits.filter(x => x !== t);
         renderPool();
         renderDeckPanel();
-        $('#pool').scrollTop = 0;
+        poolToTop();
         if (on) setDeckView('pool');
       },
     }, t, h('span', {}, n)))));
