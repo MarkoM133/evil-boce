@@ -610,7 +610,7 @@ button.mf-btn:hover { background-color: var(--surface-2); }
 button.mf-btn.active { border-color: var(--straw); color: var(--straw); }
 .mf-panel {
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 20;
-  display: grid; gap: 4px; min-width: max(100%, 210px); max-width: calc(100vw / var(--z) - 32px); padding: 6px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: max-content; min-width: max(100%, 210px); max-width: calc(100vw / var(--z) - 32px); padding: 6px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 2px; box-shadow: 0 12px 28px rgba(0, 0, 0, .6);
 }
 .mf-panel.to-left { left: auto; right: 0; }
@@ -620,7 +620,7 @@ button.mf-btn.active { border-color: var(--straw); color: var(--straw); }
 .mf-all.active { color: var(--bone); font-weight: 600; }
 .mf-all:hover, .mf-row:hover { background: var(--surface-2); }
 .mf-list { max-height: min(340px, calc(50vh / var(--z))); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; scrollbar-gutter: stable; border-top: 1px solid var(--line); padding-top: 4px; }
-.mf-row { display: flex; align-items: center; gap: 10px; cursor: pointer; padding-right: 18px; }
+.mf-row { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .mf-row input { margin: 0; flex: none; accent-color: var(--straw); }
 .mf-label { flex: 1; }
 .mf-n { color: var(--muted); font-size: 13px; padding-left: 12px; }
