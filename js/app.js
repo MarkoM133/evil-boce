@@ -34,7 +34,8 @@ const state = {
   deck: null,
   deckView: 'pool',
   // Filteri bazena u deck builderu: isto pravilo, unutar izbornika "ili", između njih "i".
-  pool: { q: '', types: [], colors: [], sets: [], traits: [] },
+  pool: { q: '', types: [], colors: [], sets: [], traits: [], heroQ: '', heroColors: [], heroSets: [] },
+  poolTab: null, // bazen pokazuje 'heroes' ili 'cards'; null: heroje dok ih u decku nema 3, inače karte
   focus: { color: '', value: 0.6 },
   fxProposals: null, // kako igra čita tekst karata (data/fx-proposals.json), za karticu Effect
   stats: null, // sažeci partija iz stats/ (kartica Balance); null = još nisu učitani
@@ -287,7 +288,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (viewer.el || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    const search = $('main input[type=search]');
+    const search = [...document.querySelectorAll('main input[type=search]')].find(x => x.offsetParent);
     if (search) {
       e.preventDefault();
       search.focus();
@@ -565,7 +566,7 @@ function render() {
   // Bazen i deck imaju svoj scroll: isti deck (npr. nakon Save) ostaje gdje je bio. refreshDeck ih puni u mikrozadatku prije ovog.
   const cards = state.deck?.cards;
   const at = cards && cards === shownDeckCards ? DECK_SCROLLERS.map(s => $(s)?.scrollTop ?? 0) : null;
-  if (!at) $('#app').classList.remove('deck-rolled');
+  if (!at) { $('#app').classList.remove('deck-rolled'); state.poolTab = null; }
   try { renderPage(); } finally { restoreFocus(keep); }
   if (at) queueMicrotask(() => DECK_SCROLLERS.forEach((s, i) => { const el = $(s); if (el) el.scrollTop = at[i]; }));
 }
@@ -2054,8 +2055,21 @@ function renderDeckEditor() {
     h('div', { class: 'deck-cols' },
       h('section', { class: 'pool-pane' },
         h('div', { class: 'filters' },
+          h('div', { class: 'pool-tabs', role: 'tablist', 'aria-label': 'Pool' },
+            h('button', { id: 'pool-tab-heroes', type: 'button', role: 'tab', onclick: () => showPoolTab('heroes') }),
+            h('button', { id: 'pool-tab-cards', type: 'button', role: 'tab', onclick: () => showPoolTab('cards') })),
+          h('div', { id: 'hero-filters', class: 'pool-filters' },
+            h('input', { type: 'search', placeholder: 'Search heroes…', value: state.pool.heroQ, oninput: e => { state.pool.heroQ = e.target.value; renderPool(); poolToTop(); } }),
+            h('div', { class: 'qf-group' }, COLOR_NAMES.map(c => h('button', { type: 'button', class: `qf-color c-${c}`, 'data-color': c, title: c, 'aria-label': c, onclick: () => {
+              const on = state.pool.heroColors;
+              state.pool.heroColors = on.includes(c) ? on.filter(x => x !== c) : [...on, c];
+              renderPool();
+              poolToTop();
+            } }))),
+            poolMenu('heroSets')),
+          h('div', { id: 'card-filters', class: 'pool-filters' },
           h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); poolToTop(); } }),
-          Object.keys(POOL_MENUS).map(poolMenu)),
+          ['types', 'colors', 'sets', 'traits'].map(poolMenu))),
         h('div', { id: 'pool', class: 'pool', onscroll: rollDeckTop })),
       h('section', { id: 'deck-panel', class: 'deck-panel' })),
     queueRefresh());
@@ -2125,6 +2139,9 @@ function unrollAtTop(e) {
 function poolToTop() {
   poolSetUntil = performance.now() + 150;
   $('#pool').scrollTop = 0;
+  // Na mobitelu se lista cijela stranica, pa se ona vrati na početak bazena.
+  const tabs = $('.pool-tabs');
+  if (tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView();
 }
 addEventListener('resize', measureRoll);
 
@@ -2151,13 +2168,11 @@ function renderDeckStatus() {
     state.deck.dirty ? h('span', { class: 'unsaved' }, 'unsaved') : null);
 }
 
-// Tri mjesta za heroje: odabrani heroj je ploča sa sličicom karte (klik je prikaže preko cijelog ekrana, × ga makne),
-// prazno mjesto nudi izbornik ili klik na heroja u traci na vrhu.
+// Tri mjesta za heroje: odabrani heroj je ploča sa sličicom karte (klik je prikaže preko cijelog ekrana, × ga makne).
+// Heroj se bira u bazenu (Marko 2026-12-15, C) ili klikom u traci na vrhu; prazno mjesto otvori heroje u bazenu.
 function renderHeroes() {
   const box = $('#deck-heroes');
   const d = state.deck;
-  const taken = new Set(d.heroes);
-  const free = heroCards(state.db).filter(c => !taken.has(c.id));
   const heroes = d.heroes.map(cardById).filter(Boolean);
   const slots = [0, 1, 2].map(i => {
     const hero = cardById(d.heroes[i]);
@@ -2171,12 +2186,10 @@ function renderHeroes() {
             h('span', { class: 'hero-stats' }, [['HP', st.hp], ['DMG', st.dmg], ['PWR', st.pwr], ['RNG', st.rng]].filter(([, v]) => v !== undefined).map(([k, v]) => h('span', {}, h('b', {}, v), ` ${k}`))))),
         h('button', { class: 'hero-remove', title: `Remove ${hero.name}`, 'aria-label': `Remove ${hero.name}`, onclick: () => changeDeck(x => { x.heroes = x.heroes.filter(id => id !== hero.id); }) }, icon('close')));
     }
-    return h('label', { class: 'hero-slot empty' },
+    const next = i === d.heroes.length && poolTab() === 'heroes'; // ovdje ide heroj na kojeg se klikne
+    return h('button', { type: 'button', class: `hero-slot empty${next ? ' next' : ''}`, onclick: () => { showPoolTab('heroes'); setDeckView('pool'); } },
       h('span', { class: 'hero-empty-title' }, h('b', { 'aria-hidden': 'true' }, '+'), `Hero ${i + 1}`),
-      h('span', { class: 'muted small' }, 'Click a hero in the banner, or choose:'),
-      h('select', { onchange: e => { if (e.target.value) changeDeck(x => { x.heroes = [...x.heroes, e.target.value]; }); } },
-        h('option', { value: '' }, 'Choose a hero'),
-        free.map(c => h('option', { value: c.id }, `${c.name} (${c.color})`))));
+      i === d.heroes.length ? h('span', { class: 'muted small' }, next ? 'Choose below' : 'Click to choose') : null);
   });
   box.replaceChildren(...slots);
 }
@@ -2200,7 +2213,7 @@ function pickHeroFromStrip(c) {
 
 // Izbornici iznad bazena (Marko 2026-12-15): u svakom se može označiti više stavki, a izbornik ostaje otvoren dok se
 // ne klikne izvan njega ili pritisne Esc. Prvi red ("All sets") makne odabir.
-const POOL_MENUS = { types: ['All types', 'types'], colors: ['All hero colors', 'colors'], sets: ['All sets', 'sets'], traits: ['All traits', 'traits'] };
+const POOL_MENUS = { types: ['All types', 'types'], colors: ['All hero colors', 'colors'], sets: ['All sets', 'sets'], traits: ['All traits', 'traits'], heroSets: ['All sets', 'sets'] };
 
 function poolMenu(key) {
   const [all] = POOL_MENUS[key];
@@ -2277,13 +2290,64 @@ function fillPoolMenu(key, options) {
   panel.querySelector('.mf-all').classList.toggle('active', !picked.length);
 }
 
+let poolHeroes = ''; // heroji decka za koje vrijedi state.poolTab
+
+function poolTab() {
+  // Novi ili maknuti heroj: bazen opet sam bira što pokazuje.
+  const key = state.deck.heroes.join();
+  if (key !== poolHeroes) { poolHeroes = key; state.poolTab = null; }
+  return state.poolTab ?? (state.deck.heroes.length < 3 ? 'heroes' : 'cards');
+}
+
+function showPoolTab(tab) {
+  state.poolTab = tab;
+  renderPool();
+  renderHeroes();
+  poolToTop();
+}
+
+// Karte heroja u bazenu: klik stavi heroja na prvo slobodno mjesto. Heroji koji su već u decku stoje gore, pa ih tu nema.
+function renderPoolHeroes(box) {
+  const d = state.deck;
+  const free = heroCards(state.db).filter(c => !d.heroes.includes(c.id)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const sets = [...new Set(free.map(setOf))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  fillPoolMenu('heroSets', sets.map(x => [x, x, free.filter(c => setOf(c) === x).length]));
+  const { heroQ, heroColors, heroSets } = state.pool;
+  for (const b of document.querySelectorAll('#hero-filters .qf-color')) {
+    b.classList.toggle('active', heroColors.includes(b.dataset.color));
+    b.setAttribute('aria-pressed', String(heroColors.includes(b.dataset.color)));
+  }
+  const matches = searchMatcher(heroQ);
+  const picked = poolFilter({ colors: heroColors, sets: heroSets });
+  const list = free.filter(c => picked(c) && matches(c));
+  const full = d.heroes.length >= 3;
+  box.replaceChildren(...(list.length ? list.map(c => h('div', { class: `pool-hero${full ? ' full' : ''}` },
+    h('div', { class: 'pool-art-wrap' },
+      h('button', { class: 'pool-art', title: full ? `${c.name}: the deck has 3 heroes, remove one first` : `${c.name}: click puts this hero in the deck`, onclick: () => pickHeroFromStrip(c) },
+        cardImg(c, { alt: c.name, full: true })),
+      zoomButton(c, list)))) : [h('p', { class: 'muted' }, 'No heroes match the filter.')]));
+}
+
 function renderPool() {
   const box = $('#pool');
   if (!box) return;
   const d = state.deck;
+  const was = box.dataset.tab;
+  const tab = poolTab();
+  box.dataset.tab = tab;
+  $('#hero-filters').hidden = tab !== 'heroes';
+  $('#card-filters').hidden = tab !== 'cards';
+  if (was && was !== tab) poolToTop();
   // Pravilo prvog taga: bazen su karte koje heroji smiju, i one koje bi otključala neka njihova
   // Evolution karta (prikazane zasivljeno dok ta Evolution nije u decku).
   const all = deckPool(state.db, d.heroes, heroEvolutions(state.db, d.heroes));
+  for (const [t, label, n] of [['heroes', 'Heroes', heroCards(state.db).length - d.heroes.length], ['cards', 'Cards', all.length]]) {
+    const b = $(`#pool-tab-${t}`);
+    fill(b, label, h('span', {}, n));
+    b.classList.toggle('active', t === tab);
+    b.setAttribute('aria-selected', String(t === tab));
+  }
+  if (tab === 'heroes') return renderPoolHeroes(box);
   const count = test => all.filter(test).length;
   fillPoolMenu('types', DECK_TYPES.map(t => [t, t, count(c => c.type === t)]));
   fillPoolMenu('colors', [...new Set(all.map(c => c.color))].map(x => [x, x === 'None' ? 'Colorless' : x, count(c => c.color === x), x]));
@@ -2325,7 +2389,9 @@ function deckTraits(d) {
       onclick: () => {
         const on = !state.pool.traits.includes(t);
         state.pool.traits = on ? [...state.pool.traits, t] : state.pool.traits.filter(x => x !== t);
+        if (on) state.poolTab = 'cards';
         renderPool();
+        renderHeroes();
         renderDeckPanel();
         poolToTop();
         if (on) setDeckView('pool');
