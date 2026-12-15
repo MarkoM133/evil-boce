@@ -57,6 +57,15 @@ export function deckEvolutions(db, cards) {
   return Object.entries(cards).filter(([id, n]) => n > 0 && (ids.get(id)?.type === 'Evolution' || tagsGiven(ids.get(id)).length)).map(([id]) => id);
 }
 
+// Filter bazena: unutar skupine "ili" (DQ1 ili DQ2), između skupina "i". Prazna skupina pušta sve.
+export function poolFilter({ types = [], colors = [], sets = [], traits = [] }) {
+  return c =>
+    (!types.length || types.includes(c.type)) &&
+    (!colors.length || colors.includes(c.color)) &&
+    (!sets.length || sets.includes(c.id.split('-')[0])) &&
+    (!traits.length || (c.traits ?? []).some(t => traits.includes(t)));
+}
+
 export function poolCapacity(pool) {
   return pool.reduce((s, c) => s + (LIMITS[c.type] ?? 0), 0);
 }

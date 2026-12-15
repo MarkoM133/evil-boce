@@ -1,7 +1,7 @@
 import { analyzeExport, buildPublish, applyAppEdits, obsoleteImages, thumbPlan, thumbName, SIZES, CE_FIELDS, ARCHIVE_DIR, archiveFolder, archivePath,
   CHANGELOG_PATH, changelogEntry, appendChangelog, changesSince, describeChange, publishedPngPaths } from './importer.js';
 import { TYPES, COLOR_NAMES, DECK_TYPES, HERO_TYPES, TERRAINS } from './parse.js';
-import { checkDeck, deckPool, randomFill, encodeDeck, decodeDeck, slugify, emptyDeck, heroCards, deckChanges, setTraits, cardVerdict, deckEvolutions, heroEvolutions, poolCapacity, tagWarnings, coverage, LIMITS, DECK_SIZE } from './deck.js';
+import { checkDeck, deckPool, randomFill, encodeDeck, decodeDeck, slugify, emptyDeck, heroCards, deckChanges, setTraits, cardVerdict, deckEvolutions, heroEvolutions, poolCapacity, poolFilter, tagWarnings, coverage, LIMITS, DECK_SIZE } from './deck.js';
 import { probeServer, serverStore, folderStore, ConflictError, TRAITS_PATH, emptyTraits } from './store.js';
 import { firstTag, tagLabel, hasTrait, norm, heroAliases, ruleWord, tagsGiven, GENERAL, HEROES, TRAIT } from './tags.js';
 import { BALL_COLORS, DEFAULT_ACCENT, heroDefaultColor, ballColors } from './look.js';
@@ -33,7 +33,8 @@ const state = {
   decks: [],
   deck: null,
   deckView: 'pool',
-  pool: { q: '', type: '', color: '', set: '', trait: '' },
+  // Filteri bazena u deck builderu: isto pravilo, unutar izbornika "ili", između njih "i".
+  pool: { q: '', types: [], colors: [], sets: [], traits: [] },
   focus: { color: '', value: 0.6 },
   fxProposals: null, // kako igra čita tekst karata (data/fx-proposals.json), za karticu Effect
   stats: null, // sažeci partija iz stats/ (kartica Balance); null = još nisu učitani
@@ -2047,10 +2048,7 @@ function renderDeckEditor() {
       h('section', { class: 'pool-pane' },
         h('div', { class: 'filters' },
           h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); } }),
-          h('select', { onchange: e => { state.pool.type = e.target.value; renderPool(); } }, h('option', { value: '' }, 'All types'), DECK_TYPES.map(t => h('option', { value: t, selected: state.pool.type === t }, t))),
-          h('select', { id: 'pool-color', onchange: e => { state.pool.color = e.target.value; renderPool(); } }),
-          h('select', { id: 'pool-set', 'aria-label': 'Set', onchange: e => { state.pool.set = e.target.value; renderPool(); } }),
-          h('select', { id: 'pool-trait', 'aria-label': 'Trait', onchange: e => { state.pool.trait = e.target.value; renderPool(); } })),
+          Object.keys(POOL_MENUS).map(poolMenu)),
         h('div', { id: 'pool', class: 'pool' })),
       h('section', { id: 'deck-panel', class: 'deck-panel' })),
     queueRefresh());
@@ -2077,9 +2075,21 @@ function refreshDeck() {
   renderDeckStatus();
   renderSwitch();
   updateStrip();
+  fitDeckPanel();
   const undo = $('#undo-btn');
   if (undo) undo.disabled = !state.deck.undo?.length;
 }
+
+// Desni stupac decka ima svoj scroll, odvojen od bazena. Visok je do dna prozora i dok se iznad njega još vide heroji,
+// inače bi mu zadnji redovi ostali ispod ruba.
+function fitDeckPanel() {
+  const panel = $('#deck-panel');
+  if (!panel) return;
+  const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
+  panel.style.setProperty('--panel-max', `${Math.max(220, Math.floor((innerHeight - panel.getBoundingClientRect().top) / z) - 12)}px`);
+}
+addEventListener('scroll', fitDeckPanel, { passive: true });
+addEventListener('resize', fitDeckPanel);
 
 function renderSwitch() {
   const n = Object.values(state.deck.cards).reduce((s, x) => s + x, 0);
@@ -2151,6 +2161,83 @@ function pickHeroFromStrip(c) {
   changeDeck(x => { x.heroes = [...x.heroes, c.id]; });
 }
 
+// Izbornici iznad bazena (Marko 2026-12-15): u svakom se može označiti više stavki, a izbornik ostaje otvoren dok se
+// ne klikne izvan njega ili pritisne Esc. Prvi red ("All sets") makne odabir.
+const POOL_MENUS = { types: ['All types', 'types'], colors: ['All hero colors', 'colors'], sets: ['All sets', 'sets'], traits: ['All traits', 'traits'] };
+
+function poolMenu(key) {
+  const [all] = POOL_MENUS[key];
+  const panel = h('div', { class: 'mf-panel', role: 'group', 'aria-label': all, hidden: true });
+  const btn = h('button', { type: 'button', class: 'mf-btn', 'aria-expanded': 'false', onclick: () => {
+    const open = panel.hidden;
+    closePoolMenus();
+    if (!open) return;
+    panel.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    // Uz desni rub prozora izbornik se otvori prema lijevo.
+    panel.classList.remove('to-left');
+    panel.classList.toggle('to-left', panel.getBoundingClientRect().right > document.documentElement.clientWidth - 8);
+    // Svako otvaranje kreće od cijelog popisa.
+    const find = panel.querySelector('.mf-find');
+    if (find?.value) { find.value = ''; find.dispatchEvent(new Event('input')); }
+    if (matchMedia('(pointer: fine)').matches) find?.focus();
+  } }, all);
+  return h('div', { id: `pool-${key}`, class: 'mf' }, btn, panel);
+}
+
+function closePoolMenus() {
+  for (const p of document.querySelectorAll('.mf-panel:not([hidden])')) {
+    p.hidden = true;
+    p.parentElement.querySelector('.mf-btn').setAttribute('aria-expanded', 'false');
+  }
+}
+
+document.addEventListener('click', e => {
+  if (e.target.isConnected && !e.target.closest('.mf')) closePoolMenus();
+});
+document.addEventListener('keydown', e => {
+  const open = e.key === 'Escape' && !viewer.el && $('.mf-panel:not([hidden])');
+  if (!open) return;
+  closePoolMenus();
+  open.parentElement.querySelector('.mf-btn').focus();
+});
+
+// Stavke izbornika: [vrijednost, natpis, broj karata, boja]. Odabir kojeg u bazenu više nema otpadne. Redovi se slože
+// iznova samo kad se popis promijeni, pa klik na stavku ne pomakne popis ni fokus.
+function fillPoolMenu(key, options) {
+  const menu = $(`#pool-${key}`);
+  if (!menu) return;
+  const [all, many] = POOL_MENUS[key];
+  const picked = state.pool[key] = state.pool[key].filter(v => options.some(([o]) => o === v));
+  const btn = menu.querySelector('.mf-btn');
+  const panel = menu.querySelector('.mf-panel');
+  const labels = options.filter(([v]) => picked.includes(v)).map(([, label]) => label);
+  btn.textContent = !labels.length ? all : labels.length < 3 ? labels.join(', ') : `${labels.length} ${many}`;
+  btn.title = labels.join(', ');
+  btn.classList.toggle('active', labels.length > 0);
+  const sig = JSON.stringify(options);
+  if (panel.dataset.sig !== sig) {
+    panel.dataset.sig = sig;
+    const changed = () => { renderPool(); renderDeckPanel(); };
+    const row = ([v, label, n, color]) => h('label', { class: 'mf-row' },
+      h('input', { type: 'checkbox', value: v, onchange: e => {
+        state.pool[key] = e.target.checked ? [...state.pool[key], v] : state.pool[key].filter(x => x !== v);
+        changed();
+      } }),
+      color ? h('span', { class: `dot c-${color}` }) : null,
+      h('span', { class: 'mf-label' }, label),
+      n === undefined ? null : h('span', { class: 'mf-n' }, n));
+    const list = h('div', { class: 'mf-list' }, options.map(row));
+    const find = options.length > 12 ? h('input', { class: 'mf-find', type: 'text', placeholder: `Find in ${many}…`, 'aria-label': `Find in ${many}`, oninput: e => {
+      const q = norm(e.target.value);
+      for (const r of list.children) r.hidden = !norm(r.querySelector('.mf-label').textContent).includes(q);
+    } }) : null;
+    fill(panel, find, h('button', { type: 'button', class: 'mf-all', onclick: () => { state.pool[key] = []; changed(); } }, all), list);
+  }
+  for (const box of panel.querySelectorAll('.mf-row input')) box.checked = picked.includes(box.value);
+  panel.querySelector('.mf-all').classList.toggle('active', !picked.length);
+}
+
 function renderPool() {
   const box = $('#pool');
   if (!box) return;
@@ -2158,30 +2245,23 @@ function renderPool() {
   // Pravilo prvog taga: bazen su karte koje heroji smiju, i one koje bi otključala neka njihova
   // Evolution karta (prikazane zasivljeno dok ta Evolution nije u decku).
   const all = deckPool(state.db, d.heroes, heroEvolutions(state.db, d.heroes));
-  const colorSel = $('#pool-color');
-  const colors = [...new Set(all.map(c => c.color))];
-  if (state.pool.color && !colors.includes(state.pool.color)) state.pool.color = '';
-  colorSel.replaceChildren(h('option', { value: '' }, 'All hero colors'), ...colors.map(c => h('option', { value: c, selected: state.pool.color === c }, c)));
+  const count = test => all.filter(test).length;
+  fillPoolMenu('types', DECK_TYPES.map(t => [t, t, count(c => c.type === t)]));
+  fillPoolMenu('colors', [...new Set(all.map(c => c.color))].map(x => [x, x === 'None' ? 'Colorless' : x, count(c => c.color === x), x]));
   // Setovi bazena (OP1, JO1, …); izbornik se vidi tek kad ih je više.
   const sets = [...new Set(all.map(setOf))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  if (state.pool.set && !sets.includes(state.pool.set)) state.pool.set = '';
-  const setSel = $('#pool-set');
-  if (setSel) {
-    setSel.hidden = sets.length < 2;
-    setSel.replaceChildren(h('option', { value: '' }, 'All sets'), ...sets.map(x => h('option', { value: x, selected: state.pool.set === x }, `${x} (${all.filter(c => setOf(c) === x).length})`)));
-  }
+  $('#pool-sets').hidden = sets.length < 2;
+  fillPoolMenu('sets', sets.map(x => [x, x, count(c => setOf(c) === x)]));
   // Traitovi bazena, najčešći prvi (npr. {Luffy} karte za heroja ili evoluciju koja ih poziva).
-  const traits = traitCounts(all.map(c => [c, 1]));
-  if (state.pool.trait && !traits.some(([t]) => t === state.pool.trait)) state.pool.trait = '';
-  $('#pool-trait')?.replaceChildren(h('option', { value: '' }, 'All traits'), ...traits.map(([t, n]) => h('option', { value: t, selected: state.pool.trait === t }, `${t} (${n})`)));
+  fillPoolMenu('traits', traitCounts(all.map(c => [c, 1])).map(([t, n]) => [t, t, n]));
   if (!d.heroes.length) {
     box.replaceChildren(h('p', { class: 'muted' }, 'Pick heroes, and cards of their colors show up here.'));
     return;
   }
-  const { q, type, color, set, trait } = state.pool;
-  const matches = searchMatcher(q);
+  const matches = searchMatcher(state.pool.q);
+  const picked = poolFilter(state.pool);
   const cards = all
-    .filter(c => (!type || c.type === type) && (!color || c.color === color) && (!set || setOf(c) === set) && (!trait || (c.traits ?? []).includes(trait)) && matches(c))
+    .filter(c => picked(c) && matches(c))
     .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
   box.replaceChildren(...(cards.length ? cards.map(c => poolCard(c, cards)) : [h('p', { class: 'muted' }, 'No cards match the filter.')]));
 }
@@ -2193,16 +2273,23 @@ function traitCounts(entries) {
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-// Traitovi u decku (s kopijama); klik filtrira bazen po tom traitu.
+// Traitovi u decku (s kopijama); klik uključi ili isključi trait u filteru bazena.
 function deckTraits(d) {
   const list = traitCounts(Object.entries(d.cards).map(([id, n]) => [cardById(id), n]));
   if (!list.length) return null;
   return h('figure', { class: 'traits' },
     h('figcaption', {}, 'Traits in the deck'),
     h('div', { class: 'trait-chips' }, list.map(([t, n]) => h('button', {
-      class: `trait-chip${state.pool.trait === t ? ' active' : ''}`,
-      title: `Pool: only cards with the trait ${t}`,
-      onclick: () => { state.pool.trait = state.pool.trait === t ? '' : t; renderPool(); renderDeckPanel(); if (state.pool.trait) setDeckView('pool'); },
+      class: `trait-chip${state.pool.traits.includes(t) ? ' active' : ''}`,
+      title: `Pool: show cards with the trait ${t} (several can be on)`,
+      'aria-pressed': String(state.pool.traits.includes(t)),
+      onclick: () => {
+        const on = !state.pool.traits.includes(t);
+        state.pool.traits = on ? [...state.pool.traits, t] : state.pool.traits.filter(x => x !== t);
+        renderPool();
+        renderDeckPanel();
+        if (on) setDeckView('pool');
+      },
     }, t, h('span', {}, n)))));
 }
 

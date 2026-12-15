@@ -590,6 +590,41 @@ td.now { font-weight: 600; }
 .c-border-Blue { border-left-color: var(--c-Blue); }
 .c-border-Green { border-left-color: var(--c-Green); }
 
+/* Izbornik s više stavki (filteri bazena): gumb izgleda kao select, popis ispod ima kvačice. */
+.mf { position: relative; flex: none; }
+button.mf-btn, button.mf-btn:hover {
+  clip-path: none;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font: 16px/1.5 var(--text);
+  letter-spacing: 0;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23b9b4ac' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 15px center / 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 7px 40px 7px 12px;
+}
+button.mf-btn:hover { background-color: var(--surface-2); }
+button.mf-btn.active { border-color: var(--straw); color: var(--straw); }
+.mf-panel {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 20;
+  display: grid; gap: 4px; min-width: max(100%, 210px); max-width: calc(100vw / var(--z) - 32px); padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 2px; box-shadow: 0 12px 28px rgba(0, 0, 0, .6);
+}
+.mf-panel.to-left { left: auto; right: 0; }
+.mf-find { width: 100%; padding: 6px 10px; font-size: 15px; }
+.mf-all, .mf-row { border-radius: 2px; padding: 6px 8px; font: 15px/1.4 var(--text); white-space: nowrap; }
+.mf-all { clip-path: none; background: none; text-align: left; letter-spacing: 0; color: var(--muted); }
+.mf-all.active { color: var(--bone); font-weight: 600; }
+.mf-all:hover, .mf-row:hover { background: var(--surface-2); }
+.mf-list { max-height: min(340px, calc(50vh / var(--z))); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; scrollbar-gutter: stable; border-top: 1px solid var(--line); padding-top: 4px; }
+.mf-row { display: flex; align-items: center; gap: 10px; cursor: pointer; padding-right: 18px; }
+.mf-row input { margin: 0; flex: none; accent-color: var(--straw); }
+.mf-label { flex: 1; }
+.mf-n { color: var(--muted); font-size: 13px; padding-left: 12px; }
+
 .view-switch { display: none; }
 .deck-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
 
@@ -686,6 +721,11 @@ td.now { font-weight: 600; }
   .view-pool .deck-panel { display: none; }
   .view-deck .pool-pane { display: none; }
   .deck-panel { position: static; }
+}
+/* Računalo: deck desno se lista sam za sebe, bazen sa stranicom. --panel-max računa fitDeckPanel. */
+@media (min-width: 981px) {
+  .deck-cols { min-height: calc(100vh / var(--z)); }
+  .deck-panel { max-height: var(--panel-max, calc(100vh / var(--z) - 24px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; align-content: start; }
 }
 
 @media (max-width: 760px) {

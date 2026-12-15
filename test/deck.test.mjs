@@ -1,7 +1,7 @@
 // Testovi pravila decka, random decka i deck koda na izmišljenoj bazi.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkDeck, randomFill, deckPool, poolCapacity, encodeDeck, decodeDeck, slugify, setTraits, LIMITS } from '../js/deck.js';
+import { checkDeck, randomFill, deckPool, poolCapacity, poolFilter, encodeDeck, decodeDeck, slugify, setTraits, LIMITS } from '../js/deck.js';
 
 const hero = (id, name, color) => ({ id, name, type: 'Hero', color, stats: {} });
 // Karte su General (pravilo prvog taga), osim kad test kaže drukčije.
@@ -39,6 +39,21 @@ test('bazen: boje heroja, Evolution samo svog heroja, bez maknutih i Stagea', ()
   assert.ok(!ids.some(id => id.startsWith('Cyan')));
   // po boji: 4 Action*4 + Equipment 4 + Assist 2 = 22; Red još Evolution 2
   assert.equal(poolCapacity(pool), 22 * 3 + 2);
+});
+
+test('filter bazena: više stavki u skupini je "ili", skupine su "i"', () => {
+  const cards = [
+    card('DQ1-001', 'Action', 'Red', 1, { traits: ['Mage'] }),
+    card('DQ2-001', 'Action', 'Blue', 1, { traits: ['Mage', 'Fire'] }),
+    card('DQ2-002', 'Equipment', 'Red', 1, { traits: ['Armor'] }),
+    card('OP1-001', 'Assist', 'Red', 1, { traits: undefined }),
+  ];
+  const ids = f => cards.filter(poolFilter(f)).map(c => c.id);
+  assert.equal(ids({}).length, 4);
+  assert.deepEqual(ids({ sets: ['DQ1', 'DQ2'] }), ['DQ1-001', 'DQ2-001', 'DQ2-002']);
+  assert.deepEqual(ids({ sets: ['DQ1', 'DQ2'], colors: ['Red'] }), ['DQ1-001', 'DQ2-002']);
+  assert.deepEqual(ids({ types: ['Action', 'Assist'], colors: ['Red', 'Blue'] }), ['DQ1-001', 'DQ2-001', 'OP1-001']);
+  assert.deepEqual(ids({ traits: ['Fire', 'Armor'] }), ['DQ2-001', 'DQ2-002']);
 });
 
 test('provjera: heroji, limiti, boje, veličina', () => {
