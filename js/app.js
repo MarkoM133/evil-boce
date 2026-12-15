@@ -2088,7 +2088,8 @@ function refreshDeck() {
 }
 
 // Računalo (Marko 2026-12-15): dok se listaju karte, traka heroja i red s nazivom decka odu s ekrana, a tri odabrana
-// heroja i filteri dođu na vrh. Vrate se kad se bazen dolista do početka. Izbornik lijevo se ne miče.
+// heroja i filteri dođu na vrh. Vrate se kad se bazen dolista do početka. Izbornik lijevo se digne s njima (inače bi
+// iznad njega ostao prazan kut), a dok se lista miruje.
 const wideDeck = matchMedia('(min-width: 981px)');
 let poolSetUntil = 0; // do tada je scroll bazena naš (promjena filtera), ne korisnikov
 
@@ -2102,6 +2103,7 @@ function measureRoll() {
   const top = shell.getBoundingClientRect().top / z + parseFloat(getComputedStyle(shell).paddingTop);
   const roll = Math.max(0, Math.round(top + (heroes.getBoundingClientRect().top - main.getBoundingClientRect().top) / z - 12));
   $('#app').style.setProperty('--roll', `${roll}px`);
+  $('#app').style.setProperty('--side-roll', `${Math.max(0, Math.round(top - 12))}px`);
   return roll;
 }
 
