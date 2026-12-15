@@ -591,10 +591,14 @@ td.now { font-weight: 600; }
 .c-border-Green { border-left-color: var(--c-Green); }
 
 /* Izbornik s više stavki (filteri bazena): gumb izgleda kao select, popis ispod ima kvačice. */
-.mf { position: relative; flex: none; }
+/* Stalna širina po izborniku: red se ne pomiče dok se klika. */
+.mf { position: relative; flex: none; width: 144px; }
+#pool-colors { width: 156px; }
+#pool-sets { width: 136px; }
+#pool-traits { width: 172px; }
 button.mf-btn, button.mf-btn:hover {
   clip-path: none;
-  max-width: 220px;
+  width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -722,10 +726,40 @@ button.mf-btn.active { border-color: var(--straw); color: var(--straw); }
   .view-deck .pool-pane { display: none; }
   .deck-panel { position: static; }
 }
-/* Računalo: deck desno se lista sam za sebe, bazen sa stranicom. --panel-max računa fitDeckPanel. */
+/* Računalo (Marko 2026-12-15): s otvorenim deckom se stranica ne lista. Naziv, heroji i filteri uvijek stoje, a bazen i
+   deck desno listaju se svaki za sebe do dna prozora, kao i izbornik lijevo. */
 @media (min-width: 981px) {
-  .deck-cols { min-height: calc(100vh / var(--z)); }
-  .deck-panel { max-height: var(--panel-max, calc(100vh / var(--z) - 24px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; align-content: start; }
+  #app:has(.deck-editor) { height: calc(100vh / var(--z) - 1px); padding-bottom: 12px; display: flex; flex-direction: column; }
+  #app:has(.deck-editor) > .top { flex: none; }
+  .shell:has(.deck-editor) { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  /* izbornik i My decks: svoj scroll do bloka s logom dolje lijevo */
+  .shell:has(.deck-editor) > .side { max-height: calc(100% - 92px); overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; }
+  .shell:has(.deck-editor):has(.side-data.open) > .side { max-height: max(120px, calc(100% - 312px)); }
+  .shell:has(.deck-editor) > main { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .deck-editor { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .deck-editor > * { flex: none; }
+  .deck-changes ul { max-height: 96px; overflow-y: auto; }
+  .deck-editor > .deck-cols { flex: 1 1 0; min-height: 140px; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .pool-pane { display: flex; flex-direction: column; min-height: 0; }
+  /* 3 px ruba: žuti okvir karte u decku inače bi bio odrezan */
+  .pool { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; align-content: start; padding: 3px 8px 12px 3px; margin: 9px 0 0 -3px; }
+  .deck-panel { position: static; align-self: start; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; align-content: start; }
+}
+
+/* Jako nizak prozor: bez trake heroja (biraju se i u praznom mjestu), da se stranica ni tu ne lista. */
+@media (min-width: 981px) and (max-height: 660px) {
+  #app:has(.deck-editor) > .top { display: none; }
+}
+/* Nizak prozor (laptop): niži heroji, da ispod njih ostane mjesta za karte. */
+@media (min-width: 981px) and (max-height: 900px) {
+  .deck-editor { gap: 10px; }
+  .hero-slot { min-height: 76px; }
+  .hero-slot.empty { padding: 6px 20px; gap: 4px; }
+  .hero-slot.empty .muted { display: none; }
+  .hero-panel { padding-top: 6px; padding-bottom: 8px; }
+  .hero-text { gap: 3px; }
+  .hero-name { font-size: 21px; }
+  .hero-stats { font-size: 12px; gap: 0 9px; }
 }
 
 @media (max-width: 760px) {

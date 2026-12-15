@@ -562,8 +562,14 @@ function restoreFocus(k) {
 
 function render() {
   const keep = focusKey(document.activeElement);
+  // Bazen i deck imaju svoj scroll: isti deck (npr. nakon Save) ostaje gdje je bio. refreshDeck ih puni u mikrozadatku prije ovog.
+  const cards = state.deck?.cards;
+  const at = cards && cards === shownDeckCards ? DECK_SCROLLERS.map(s => $(s)?.scrollTop ?? 0) : null;
   try { renderPage(); } finally { restoreFocus(keep); }
+  if (at) queueMicrotask(() => DECK_SCROLLERS.forEach((s, i) => { const el = $(s); if (el) el.scrollTop = at[i]; }));
 }
+const DECK_SCROLLERS = ['#pool', '#deck-panel'];
+let shownDeckCards = null; // karte decka koji je zadnji nacrtan
 
 function renderPage() {
   const app = $('#app');
@@ -2047,7 +2053,7 @@ function renderDeckEditor() {
     h('div', { class: 'deck-cols' },
       h('section', { class: 'pool-pane' },
         h('div', { class: 'filters' },
-          h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); } }),
+          h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); $('#pool').scrollTop = 0; } }),
           Object.keys(POOL_MENUS).map(poolMenu)),
         h('div', { id: 'pool', class: 'pool' })),
       h('section', { id: 'deck-panel', class: 'deck-panel' })),
@@ -2069,27 +2075,16 @@ function setDeckView(v) {
 
 function refreshDeck() {
   if (!state.deck || !$('.deck-editor')) return;
+  shownDeckCards = state.deck.cards;
   renderHeroes();
   renderPool();
   renderDeckPanel();
   renderDeckStatus();
   renderSwitch();
   updateStrip();
-  fitDeckPanel();
   const undo = $('#undo-btn');
   if (undo) undo.disabled = !state.deck.undo?.length;
 }
-
-// Desni stupac decka ima svoj scroll, odvojen od bazena. Visok je do dna prozora i dok se iznad njega još vide heroji,
-// inače bi mu zadnji redovi ostali ispod ruba.
-function fitDeckPanel() {
-  const panel = $('#deck-panel');
-  if (!panel) return;
-  const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
-  panel.style.setProperty('--panel-max', `${Math.max(220, Math.floor((innerHeight - panel.getBoundingClientRect().top) / z) - 12)}px`);
-}
-addEventListener('scroll', fitDeckPanel, { passive: true });
-addEventListener('resize', fitDeckPanel);
 
 function renderSwitch() {
   const n = Object.values(state.deck.cards).reduce((s, x) => s + x, 0);
@@ -2212,13 +2207,15 @@ function fillPoolMenu(key, options) {
   const btn = menu.querySelector('.mf-btn');
   const panel = menu.querySelector('.mf-panel');
   const labels = options.filter(([v]) => picked.includes(v)).map(([, label]) => label);
-  btn.textContent = !labels.length ? all : labels.length < 3 ? labels.join(', ') : `${labels.length} ${many}`;
+  // Gumb ima stalnu širinu (Marko 2026-12-15): odabir se ispiše ako stane, inače samo broj.
+  btn.textContent = labels.length ? labels.join(', ') : all;
+  if (labels.length > 1 && btn.scrollWidth > btn.clientWidth) btn.textContent = `${labels.length} ${many}`;
   btn.title = labels.join(', ');
   btn.classList.toggle('active', labels.length > 0);
   const sig = JSON.stringify(options);
   if (panel.dataset.sig !== sig) {
     panel.dataset.sig = sig;
-    const changed = () => { renderPool(); renderDeckPanel(); };
+    const changed = () => { renderPool(); renderDeckPanel(); $('#pool').scrollTop = 0; };
     const row = ([v, label, n, color]) => h('label', { class: 'mf-row' },
       h('input', { type: 'checkbox', value: v, onchange: e => {
         state.pool[key] = e.target.checked ? [...state.pool[key], v] : state.pool[key].filter(x => x !== v);
@@ -2288,6 +2285,7 @@ function deckTraits(d) {
         state.pool.traits = on ? [...state.pool.traits, t] : state.pool.traits.filter(x => x !== t);
         renderPool();
         renderDeckPanel();
+        $('#pool').scrollTop = 0;
         if (on) setDeckView('pool');
       },
     }, t, h('span', {}, n)))));
