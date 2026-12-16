@@ -145,6 +145,16 @@ const LOOK_ONE_H: float = 330.0
 const LOOK_LYING_H: float = 297.0
 const LOOK_GAP: int = 16
 const LOOK_ROW_W: float = 1240.0
+## A card's way from the deck to its place (it turns over on the way), the wait between two cards, and the way back.
+const LOOK_FLY_TIME: float = 0.4
+const LOOK_STEP_TIME: float = 0.09
+const LOOK_LEAVE_TIME: float = 0.32
+const LOOK_DARK := Color(0.42, 0.42, 0.42)
+## An answer that does not go through (the network) brings the window back after this long.
+const LOOK_ANSWER_MS: int = 1500
+## A card found in a search, as the others see it.
+const FOUND_H: float = 270.0
+const FOUND_TIME: float = 1.5
 ## The battle's balance bar: how far down, and how far it keeps from what stands beside it.
 const TUG_Y: float = 106.0
 const TUG_CLEAR: float = 14.0
@@ -317,6 +327,16 @@ var _menu_button: Control
 ## The two cards in the combo window, and where they stood when COMBO was pressed.
 var _combo_pics: Array[Control] = []
 var _combo_from: Array[Rect2] = []
+## The look at the deck on the screen (`_look_dialog`): its decision, the cards in it, when they have all turned
+## over, and the one just answered (it stays away until the answer is through).
+var _look_key: String = ""
+var _look_seats: Array[Control] = []
+var _look_ready_at: int = 0
+var _look_gone: String = ""
+var _look_gone_at: int = 0
+## The card another player found in a search, while it is shown here.
+var _found: Control = null
+var _found_cid: String = ""
 ## The pause menu is up: nothing behind it reacts to the mouse (Marko 2026-11-08).
 var menu_open: bool = false
 ## Which card of the hand the player just played, by position: of two copies the right one leaves.
@@ -3700,6 +3720,11 @@ func _lift(card: Control, up: bool, playable: bool) -> void:
 # --- dialogs ------------------------------------------------------------------------
 
 func _refresh_dialog() -> void:
+	# The cards of a look at the deck stay as they are (and go on flying in) while it waits for its answer.
+	if _dialog.visible and not _look_key.is_empty() and not _banner_busy and _look_key == _look_now():
+		return
+	_look_key = ""
+	_look_seats = []
 	_clear(_dialog_box)
 	_dialog.visible = false
 	_clear_energy_rows()
@@ -4477,12 +4502,29 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 		b.custom_minimum_size = Vector2(0, 66)
 
 
+## The look at the deck that waits for a player here, as a key; "" when there is none.
+func _look_now() -> String:
+	if state == null or state.pending.is_empty():
+		return ""
+	var d: Dictionary = state.pending[0]
+	if not JsonUtil.as_bool(d.get("private", false)) or not local_slots.has(JsonUtil.as_int(d.get("player", -1), -1)):
+		return ""
+	return "%d|%s|%d|%s" % [state.turn, state.phase, state.log.size(), JSON.stringify(d)]
+
+
 ## A look at the top of the deck (Marko 2026-12-16, from the mockups): the cards lie on the dimmed table with no
 ## window round them. A search shows them all in the deck's order, the ones that may be taken with a gold edge, a
-## click takes one; a look at the top card shows that card alone, big, over its two buttons.
+## click takes one; a look at the top card shows that card alone, big, over its two buttons. They come off the deck
+## one after another and turn over; only then can one be taken.
 func _look_dialog(d: Dictionary, who: int) -> void:
+	var key: String = _look_now()
+	var now: int = Time.get_ticks_msec()
+	if key == _look_gone and now < _look_gone_at + LOOK_ANSWER_MS:
+		return
 	_small_dialog(Color(0, 0, 0, 0))
 	_dialog_sb.bg_color = Color(0, 0, 0, 0)
+	_look_key = key
+	_look_seats = []
 	var cards: PackedStringArray = JsonUtil.as_strings(d.get("cards", []))
 	var search: bool = d.has("fits")
 	var fits: Array = JsonUtil.as_array(d.get("fits", [])).map(func(x: Variant) -> int: return JsonUtil.as_int(x))
@@ -4502,29 +4544,224 @@ func _look_dialog(d: Dictionary, who: int) -> void:
 	var title: String = "TOP CARD OF YOUR DECK"
 	if search:
 		title = ("TAKE ONE %s CARD" if not fits.is_empty() else "NO %s CARD") % str(d.get("tag", "")).to_upper()
-	head.add_child(_centred(title, 34, Palette.FG))
+	var title_l: Label = _centred(title, 34, Palette.FG)
+	head.add_child(title_l)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", LOOK_GAP)
 	col.add_child(row)
+	# What shows once the cards lie there: what to do with them.
+	var after := VBoxContainer.new()
+	after.add_theme_constant_override("separation", 14)
+	col.add_child(after)
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 4)
-	col.add_child(buttons)
+	after.add_child(buttons)
 	if not search:
-		row.add_child(_look_card(cards[0], LOOK_ONE_H, true, false, Callable()))
-		buttons.add_child(_look_button("KEEP ON TOP", true, who, 0))
-		buttons.add_child(_look_button("PUT ON THE BOTTOM", false, who, 1))
+		row.add_child(_look_card(cards[0], LOOK_ONE_H, true))
+		buttons.add_child(_look_button("KEEP ON TOP", true, who, 0, "top"))
+		buttons.add_child(_look_button("PUT ON THE BOTTOM", false, who, 1, "bottom"))
+	else:
+		# As big as the row lets them be: five stand at full size, more of them shrink together.
+		var room: float = minf(size.x - 80.0, LOOK_ROW_W) - LOOK_GAP * (cards.size() - 1)
+		var h: float = minf(LOOK_H, room / cards.size() * CARD_SIZE.y / CARD_SIZE.x)
+		for i: int in cards.size():
+			var nth: int = fits.find(i)
+			var seat: Control = _look_card(cards[i], h, false)
+			row.add_child(seat)
+			seat.set_meta("fits", nth >= 0)
+			if nth >= 0:
+				seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				seat.gui_input.connect(func(e: InputEvent) -> void:
+					if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+						_look_answer(who, nth + 1, "bottom", seat))
+		buttons.add_child(_look_button("TAKE NONE" if not fits.is_empty() else "PUT THEM ON THE BOTTOM", fits.is_empty(), who, 0, "bottom"))
+		after.add_child(_centred("%s to the bottom of your deck in a random order   ·   %s: see a card big" % [
+			"The rest go" if not fits.is_empty() else "They go", GameSettings.key_name(GameSettings.key("card_zoom")).to_upper()], 15, Palette.MUTED))
+	_look_arrive(after)
+
+
+## The cards come off the deck one after another, turning over on the way; then the gold edges light up, the cards
+## that do not fit go dark and the buttons show.
+func _look_arrive(after: Control) -> void:
+	var k: float = GameSettings.anim_scale()
+	var n: int = _look_seats.size()
+	# After a card that is still on its way back from the last look.
+	var wait: float = maxf(0.0, (_look_gone_at + LOOK_LEAVE_TIME * 1000.0 * k - Time.get_ticks_msec()) * 0.001)
+	var all_in: float = wait + (LOOK_FLY_TIME + LOOK_STEP_TIME * (n - 1)) * k
+	_look_ready_at = Time.get_ticks_msec() + int(all_in * 1000.0)
+	_damage_dim.modulate.a = 0.0
+	_damage_dim.create_tween().tween_property(_damage_dim, "modulate:a", 1.0, 0.2 * k)
+	after.modulate.a = 0.0
+	after.create_tween().tween_property(after, "modulate:a", 1.0, 0.18 * k).set_delay(all_in)
+	for seat: Control in _look_seats:
+		var unseen: Control = seat.get_meta("mover")
+		unseen.modulate.a = 0.0
+	# Where the seats are is known once the window has laid itself out.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var deck: Rect2 = _deck_spot()
+	for i: int in n:
+		if i >= _look_seats.size() or not is_instance_valid(_look_seats[i]):
+			return
+		var seat: Control = _look_seats[i]
+		var mover: Control = seat.get_meta("mover")
+		var lying: bool = mover.size.x > mover.size.y
+		var t: Tween = mover.create_tween()
+		t.tween_interval(wait + LOOK_STEP_TIME * i * k + 0.001)
+		t.tween_callback(func() -> void:
+			mover.modulate.a = 1.0
+			mover.position = deck.get_center() - seat.global_position - mover.size * 0.5
+			mover.scale = Vector2.ONE * deck.size.y / maxf(mover.size.x, mover.size.y)
+			mover.rotation_degrees = 90.0 if lying else -8.0
+			Sound.play(get_tree(), "draw"))
+		t.tween_property(mover, "position", Vector2.ZERO, LOOK_FLY_TIME * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		t.parallel().tween_property(mover, "scale", Vector2.ONE, LOOK_FLY_TIME * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		t.parallel().tween_property(mover, "rotation_degrees", 0.0, LOOK_FLY_TIME * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_look_turn(mover, true, wait + (LOOK_STEP_TIME * i + LOOK_FLY_TIME * 0.2) * k, LOOK_FLY_TIME * 0.5 * k)
+		if not seat.has_meta("fits"):
+			continue
+		var late: Tween = seat.create_tween()
+		late.tween_interval(all_in)
+		if not JsonUtil.as_bool(seat.get_meta("fits")):
+			late.tween_property(mover, "modulate", LOOK_DARK, 0.2 * k)
+			continue
+		var edge: Control = _look_edge(mover)
+		late.tween_property(edge, "modulate:a", 1.0, 0.15 * k)
+		late.parallel().tween_property(mover, "scale", Vector2.ONE * 1.05, 0.12 * k).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		late.tween_property(mover, "scale", Vector2.ONE, 0.16 * k).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+
+
+## The answer is given: the card taken goes to the hand, the others turn over and go back to the deck, under it
+## ("bottom") or on it ("top"). Not before they have all come.
+func _look_answer(who: int, answer: int, back_to: String, taken: Control = null) -> void:
+	if Time.get_ticks_msec() < _look_ready_at or _look_key.is_empty():
 		return
-	# As big as the row lets them be: five stand at full size, more of them shrink together.
-	var room: float = minf(size.x - 80.0, LOOK_ROW_W) - LOOK_GAP * (cards.size() - 1)
-	var h: float = minf(LOOK_H, room / cards.size() * CARD_SIZE.y / CARD_SIZE.x)
-	for i: int in cards.size():
-		var nth: int = fits.find(i)
-		row.add_child(_look_card(cards[i], h, false, nth >= 0, func() -> void: choose_pressed.emit(who, nth + 1)))
-	buttons.add_child(_look_button("TAKE NONE" if not fits.is_empty() else "PUT THEM ON THE BOTTOM", fits.is_empty(), who, 0))
-	col.add_child(_centred("%s to the bottom of your deck in a random order   ·   %s: see a card big" % [
-		"The rest go" if not fits.is_empty() else "They go", GameSettings.key_name(GameSettings.key("card_zoom")).to_upper()], 15, Palette.MUTED))
+	var stage := Control.new()
+	stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(stage)
+	# Cards that go under the deck slide in behind it.
+	if back_to == "bottom":
+		move_child(stage, _piles.get_index())
+	var k: float = GameSettings.anim_scale()
+	var deck: Rect2 = _deck_spot()
+	var nth: int = 0
+	for seat: Control in _look_seats:
+		var mover: Control = seat.get_meta("mover")
+		var at: Vector2 = seat.global_position
+		seat.remove_child(mover)
+		if seat == taken:
+			add_child(mover)
+			mover.position = at
+			_look_to_hand(mover, who)
+			continue
+		stage.add_child(mover)
+		mover.position = at
+		var lying: bool = mover.size.x > mover.size.y
+		var end: Vector2 = deck.get_center() - mover.size * 0.5
+		var small: Vector2 = Vector2.ONE * deck.size.y / maxf(mover.size.x, mover.size.y)
+		var wait: float = 0.04 * nth * k
+		nth += 1
+		_look_edge(mover).visible = false
+		_look_turn(mover, false, wait, LOOK_LEAVE_TIME * 0.5 * k)
+		var t: Tween = mover.create_tween()
+		t.tween_interval(wait + 0.001)
+		# Under the deck: first beside its foot, then in under it.
+		t.tween_property(mover, "position", end + (Vector2(0, deck.size.y * 0.75) if back_to == "bottom" else Vector2.ZERO), LOOK_LEAVE_TIME * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		t.parallel().tween_property(mover, "scale", small, LOOK_LEAVE_TIME * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		t.parallel().tween_property(mover, "modulate", Color.WHITE, LOOK_LEAVE_TIME * 0.4 * k)
+		if lying:
+			t.parallel().tween_property(mover, "rotation_degrees", 90.0, LOOK_LEAVE_TIME * k)
+		if back_to == "bottom":
+			t.tween_property(mover, "position", end, 0.16 * k).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	Sound.play(get_tree(), "card")
+	stage.create_tween().tween_callback(stage.queue_free).set_delay((LOOK_LEAVE_TIME + 0.2 + 0.04 * nth) * k)
+	_look_gone = _look_key
+	_look_gone_at = Time.get_ticks_msec()
+	_look_key = ""
+	_look_seats = []
+	_hover_cid = ""
+	_dialog.visible = false
+	_damage_dim.visible = false
+	choose_pressed.emit(who, answer)
+	# Still unanswered after a while (the network): the window comes back.
+	get_tree().create_timer(LOOK_ANSWER_MS * 0.001 + 0.05).timeout.connect(func() -> void:
+		if not _look_gone.is_empty() and _look_gone == _look_now():
+			refresh())
+
+
+## The card taken in a search goes down into the hand, to the place its new card has there.
+func _look_to_hand(mover: Control, who: int) -> void:
+	_look_edge(mover).modulate.a = 0.0
+	var had: int = state.player(who).hand.size()
+	var k: float = GameSettings.anim_scale()
+	var t: Tween = mover.create_tween()
+	t.tween_property(mover, "scale", Vector2.ONE * 1.08, 0.1 * k).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	# Its card in the hand stays unseen until this one is there (online it comes a little later).
+	var card: Control = null
+	while t.is_running():
+		await get_tree().process_frame
+		if not is_instance_valid(mover):
+			return
+		if not is_instance_valid(card) and hand_slot() == who and _hand.get_child_count() > had:
+			card = _hand.get_child(had) as Control
+			card.modulate.a = 0.0
+	var to := Vector2(size.x * 0.5, size.y - 40.0)
+	if is_instance_valid(card):
+		to = card.get_global_rect().get_center()
+	t = mover.create_tween().set_parallel(true)
+	t.tween_property(mover, "position", to - mover.size * 0.5, 0.38 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.tween_property(mover, "scale", Vector2.ONE * CARD_SIZE.y / mover.size.y, 0.38 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	await t.finished
+	if is_instance_valid(card):
+		card.modulate.a = 1.0
+	if is_instance_valid(mover):
+		mover.queue_free()
+
+
+## A card found in a search, for those who did not look: it comes out of its player's column, turns over, stays to
+## be read and goes back.
+func _show_found(cid: String, slot: int) -> void:
+	if slot < 0 or slot >= _rosters.size() or cid.is_empty():
+		return
+	# After the banner that is up; one at a time (a replay jumping ahead shows only the last).
+	_found_cid = cid
+	while _banner_busy:
+		await get_tree().process_frame
+	if _found_cid != cid:
+		return
+	if is_instance_valid(_found):
+		_found.queue_free()
+	var mover: Control = _look_mover(cid, Vector2(FOUND_H * CARD_SIZE.x / CARD_SIZE.y, FOUND_H), false)
+	mover.z_index = 40
+	add_child(mover)
+	_found = mover
+	var column: Rect2 = _rosters[slot].get_global_rect()
+	var from: Vector2 = Vector2(column.get_center().x, minf(column.end.y, size.y - 200.0)) - mover.size * 0.5
+	var to := Vector2(size.x * 0.5 - mover.size.x * 0.5, size.y * 0.42 - mover.size.y * 0.5)
+	var k: float = GameSettings.anim_scale()
+	mover.position = from
+	mover.scale = Vector2.ONE * 0.22
+	mover.modulate.a = 0.0
+	_look_turn(mover, true, 0.12 * k, 0.24 * k)
+	var t: Tween = mover.create_tween()
+	t.tween_property(mover, "position", to, 0.45 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(mover, "scale", Vector2.ONE, 0.45 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(mover, "modulate:a", 1.0, 0.1 * k)
+	t.tween_interval(FOUND_TIME)
+	t.tween_property(mover, "position", from, 0.35 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(mover, "scale", Vector2.ONE * 0.22, 0.35 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(mover, "modulate:a", 0.0, 0.15 * k).set_delay(0.2 * k)
+	t.tween_callback(mover.queue_free)
+
+
+## Where the deck of the player here lies on the screen.
+func _deck_spot() -> Rect2:
+	if _piles != null and _piles.visible and _piles.get_child_count() > 0:
+		return (_piles.get_child(_piles.get_child_count() - 1) as Control).get_global_rect()
+	return Rect2(PILES_X, size.y + DECK_PILE_Y, 42, 58)
 
 
 func _centred(text: String, font_size: int, ink: Color) -> Label:
@@ -4533,8 +4770,8 @@ func _centred(text: String, font_size: int, ink: Color) -> Label:
 	return l
 
 
-func _look_button(text: String, gold: bool, who: int, answer: int) -> Button:
-	var b: Button = _option_button(text, func() -> void: choose_pressed.emit(who, answer))
+func _look_button(text: String, gold: bool, who: int, answer: int, back_to: String) -> Button:
+	var b: Button = _option_button(text, func() -> void: _look_answer(who, answer, back_to))
 	_dialog_box.remove_child(b)
 	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.custom_minimum_size = Vector2(290, 50)
@@ -4543,32 +4780,57 @@ func _look_button(text: String, gold: bool, who: int, answer: int) -> Button:
 	return b
 
 
-## One card of `_look_dialog`, `h` tall. An Evolution stands upright among others, as in the hand, and lies as
-## printed when it is `alone`; the card-zoom key shows any of them big. `takeable` ones have the gold edge and
-## call `take`, the others of a search are dark.
-func _look_card(cid: String, h: float, alone: bool, takeable: bool, take: Callable) -> Control:
+## One card's place in `_look_dialog`, `h` tall, with the card in it as the meta "mover". An Evolution stands
+## upright among others, as in the hand, and lies as printed when it is `alone`; the card-zoom key shows any big.
+func _look_card(cid: String, h: float, alone: bool) -> Control:
 	var tex: Texture2D = _combo_texture(cid)
-	var lying: bool = tex != null and tex.get_width() > tex.get_height()
 	var sz := Vector2(h * CARD_SIZE.x / CARD_SIZE.y, h)
-	if lying and alone:
+	if alone and tex != null and tex.get_width() > tex.get_height():
 		sz = Vector2(LOOK_LYING_H * tex.get_width() / tex.get_height(), LOOK_LYING_H)
 	var seat := Control.new()
 	seat.custom_minimum_size = sz
 	seat.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	seat.mouse_filter = Control.MOUSE_FILTER_STOP
-	if takeable:
-		var edge := Panel.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Palette.GOLD
-		sb.set_corner_radius_all(int(sz.x * 0.06) + 4)
-		sb.shadow_color = Color(Palette.GOLD, 0.35)
-		sb.shadow_size = 14
-		edge.add_theme_stylebox_override("panel", sb)
-		edge.position = Vector2(-4, -4)
-		edge.size = sz + Vector2(8, 8)
-		edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		seat.add_child(edge)
-		seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var mover: Control = _look_mover(cid, sz, alone)
+	seat.add_child(mover)
+	seat.set_meta("mover", mover)
+	zoomable(seat, cid)
+	_look_seats.append(seat)
+	return seat
+
+
+## A card that can fly and turn over, face down at first: the gold edge (unseen), and in "Turn" its back and front.
+func _look_mover(cid: String, sz: Vector2, alone: bool) -> Control:
+	var mover := Control.new()
+	mover.size = sz
+	mover.pivot_offset = sz * 0.5
+	mover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge := Panel.new()
+	edge.name = "Edge"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Palette.GOLD
+	sb.set_corner_radius_all(int(minf(sz.x, sz.y) * 0.06) + 4)
+	sb.shadow_color = Color(Palette.GOLD, 0.35)
+	sb.shadow_size = 14
+	edge.add_theme_stylebox_override("panel", sb)
+	edge.position = Vector2(-4, -4)
+	edge.size = sz + Vector2(8, 8)
+	edge.modulate.a = 0.0
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mover.add_child(edge)
+	var turn := Control.new()
+	turn.name = "Turn"
+	turn.size = sz
+	turn.pivot_offset = sz * 0.5
+	turn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mover.add_child(turn)
+	var front := Control.new()
+	front.name = "Front"
+	front.visible = false
+	front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	turn.add_child(front)
+	turn.add_child(_card_back(sz))
+	var tex: Texture2D = _combo_texture(cid)
 	if tex != null:
 		var pic := TextureRect.new()
 		pic.texture = tex
@@ -4576,35 +4838,71 @@ func _look_card(cid: String, h: float, alone: bool, takeable: bool, take: Callab
 		pic.stretch_mode = TextureRect.STRETCH_SCALE
 		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		pic.size = sz
-		if lying and not alone:
+		if tex.get_width() > tex.get_height() and not alone:
 			pic.size = Vector2(sz.y, sz.x)
 			pic.rotation = PI * 0.5
 			pic.position = Vector2(sz.x, 0)
 		pic.material = round_corners(pic.size.x / pic.size.y)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		seat.add_child(pic)
-	else:
-		# No picture here (a guest without it): its name on a plain card.
-		var back := ColorRect.new()
-		var c: CardDef = engine.catalog.get_card(cid)
-		back.color = Palette.hero(c.color if c != null else "").darkened(0.45)
-		back.size = sz
-		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		seat.add_child(back)
-		var name_l: Label = _centred(_card_name(cid), 18, Palette.FG)
-		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		name_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		name_l.size = sz
-		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		seat.add_child(name_l)
-	if not takeable and not alone:
-		seat.modulate = Color(0.42, 0.42, 0.42)
-	zoomable(seat, cid)
-	if takeable:
-		seat.gui_input.connect(func(e: InputEvent) -> void:
-			if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-				take.call())
-	return seat
+		front.add_child(pic)
+		return mover
+	# No picture here (a guest without it): its name on a plain card.
+	var plain := ColorRect.new()
+	var c: CardDef = engine.catalog.get_card(cid)
+	plain.color = Palette.hero(c.color if c != null else "").darkened(0.45)
+	plain.size = sz
+	plain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	front.add_child(plain)
+	var name_l: Label = _centred(_card_name(cid), 18, Palette.FG)
+	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_l.size = sz
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	front.add_child(name_l)
+	return mover
+
+
+func _look_edge(mover: Control) -> Control:
+	return mover.get_node("Edge") as Control
+
+
+## Turns a `_look_mover` face up or face down in `time` seconds, after `wait`.
+func _look_turn(mover: Control, up: bool, wait: float, time: float) -> void:
+	var turn: Control = mover.get_node("Turn")
+	var t: Tween = turn.create_tween()
+	t.tween_interval(wait + 0.001)
+	t.tween_property(turn, "scale:x", 0.0, time * 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	t.tween_callback(func() -> void:
+		(turn.get_node("Front") as Control).visible = up
+		(turn.get_node("Back") as Control).visible = not up)
+	t.tween_property(turn, "scale:x", 1.0, time * 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+## The back of a card: the logo on black, with the red rim of the deck by the hand.
+func _card_back(sz: Vector2) -> Control:
+	var card := Panel.new()
+	card.name = "Back"
+	var short: float = minf(sz.x, sz.y)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("1b1720")
+	sb.border_color = Palette.ACCENT
+	sb.set_border_width_all(maxi(1, int(short * 0.035)))
+	sb.set_corner_radius_all(int(short * 0.06))
+	card.add_theme_stylebox_override("panel", sb)
+	card.size = sz
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var logo: Texture2D = db.logo() if db != null else null
+	if logo != null:
+		var pic := TextureRect.new()
+		pic.texture = logo
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		pic.size = Vector2.ONE * short * 0.8
+		pic.position = (sz - pic.size) * 0.5
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(pic)
+	return card
 
 
 ## Combo offer (2026-11-07; Marko 2026-11-08, from the mockups): the second card of a pair was played.
@@ -4846,6 +5144,9 @@ func _scan_log() -> void:
 			var said: String = _describe(e)
 			if not said.is_empty():
 				toast(said)
+			# A card found in a search is shown to whoever did not look.
+			if t == "card_shown" and JsonUtil.as_bool(e.get("found", false)) and not local_slots.has(JsonUtil.as_int(e.get("player", -1), -1)):
+				_show_found(str(e.get("card", "")), JsonUtil.as_int(e.get("player", -1), -1))
 	_log_seen = n
 	# The moment's sounds (Sound.LOG_SOUNDS): a few at most, so a replay jumping ahead stays quiet enough.
 	Sound.from_log(get_tree(), heard, local_slots[0] if not local_slots.is_empty() else 0)

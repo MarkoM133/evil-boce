@@ -527,6 +527,7 @@ func test_dig_shows_its_player_the_top_cards_and_one_with_the_tag_may_go_to_the_
 	bottom.sort()
 	assert_eq(bottom, ["TA-024", "TA-040", "TA-041", "TA-043"], "the rest went under")
 	assert_eq(_events(s, "card_shown").size(), 1, "the card taken is shown to everyone")
+	assert_true(JsonUtil.as_bool(_events(s, "card_shown")[0].get("found", false)), "and marked as found in a search")
 	assert_true(s.pending.is_empty())
 	# Taking none: all five go under.
 	var t: GameState = _state()

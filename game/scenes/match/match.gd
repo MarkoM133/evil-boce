@@ -5172,38 +5172,37 @@ func demo_dq1_grave_pick() -> void:
 	_sync()
 
 
-## A look at the deck (Marko 2026-12-16): a search with and without a card to take, and the top card alone.
-func _demo_look(cards: Array, fx: String, source: String) -> void:
+## A look at the deck (Marko 2026-12-16): a search with and without a card to take, and the top card alone. The
+## card's own effect asks, so an answer goes through as in a match.
+func _demo_look(cards: Array, source: String) -> void:
 	_demo = true
 	var p: PlayerState = state.player(0)
-	p.deck = PackedStringArray(cards)
+	p.deck = PackedStringArray(cards + Array(p.deck).slice(0, 20))
 	hud.local_slots = PackedInt32Array([0])
 	state.to_act = 0
-	state.phase = GameState.PHASE_BATTLE if fx == "DIG" else GameState.PHASE_START
-	var ask: Dictionary = {"type": FxRuntime.DECISION_CHOOSE, "player": 0, "kind": "option", "private": true, "cards": cards,
-		"options": ["Keep it on top", "Put it on the bottom"], "prompt": "Top card", "resume": {"ctx": {"player": 0, "card": source}}}
-	if fx == "DIG":
-		ask["tag"] = "Dragon Knight"
-		ask["fits"] = range(cards.size()).filter(func(i: int) -> bool: return engine.catalog.get_card(str(cards[i])).has_trait("Dragon Knight"))
-		ask["options"] = ["Take none"]
-	state.pending = [ask]
+	state.pending = []
+	state.phase = GameState.PHASE_PREROLL if cards.size() > 1 else GameState.PHASE_START
+	for e: FxEffect in engine.catalog.get_card(source).effects:
+		var err: String = engine.fx.run(state, {"player": 0, "hero": state.heroes_of(0)[0].id, "card": source, "stage": ""}, e)
+		if not err.is_empty():
+			push_warning("look: " + err)
 	_sync()
 
 
 func demo_search() -> void:
-	_demo_look(["DQ1-045", "DQ2-038", "DQ1-050", "DQ2-031", "DQ1-040"], "DIG", "DQ2-039")
+	_demo_look(["DQ1-045", "DQ2-038", "DQ1-050", "DQ2-031", "DQ1-040"], "DQ2-039")
 
 
 func demo_search_none() -> void:
-	_demo_look(["DQ1-045", "DQ1-052", "DQ1-050", "DQ1-055", "DQ1-040"], "DIG", "DQ2-039")
+	_demo_look(["DQ1-045", "DQ1-052", "DQ1-050", "DQ1-055", "DQ1-040"], "DQ2-039")
 
 
 func demo_scry() -> void:
-	_demo_look(["DQ2-038"], "SCRY", "DQ2-056")
+	_demo_look(["DQ2-038"], "DQ2-056")
 
 
 func demo_scry_evolution() -> void:
-	_demo_look(["DQ2-031"], "SCRY", "DQ2-056")
+	_demo_look(["DQ2-031"], "DQ2-056")
 
 
 func demo_choose_card() -> void:

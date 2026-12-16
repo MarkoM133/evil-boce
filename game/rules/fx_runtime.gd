@@ -1978,7 +1978,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				seen.erase(fit[took])
 				pl.hand.append(str(fit[took]))
 				# "reveal": everyone sees the card that was taken.
-				s.event("card_shown", {"player": player, "card": fit[took], "cost": engine.catalog.get_card(str(fit[took])).cost})
+				s.event("card_shown", {"player": player, "card": fit[took], "cost": engine.catalog.get_card(str(fit[took])).cost, "found": true})
 			var rest: PackedStringArray = PackedStringArray(seen)
 			engine.shuffle(s, rest)
 			pl.deck.append_array(rest)
