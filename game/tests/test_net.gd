@@ -133,6 +133,30 @@ func test_lobby_match_moves_and_redaction() -> void:
 	assert_true(host.state().active.has(0))
 
 
+func test_who_starts_waits_for_both_players() -> void:
+	_start_host()
+	host.set_my_deck(_deck(true))
+	_start_client("Guest")
+	await _settle()
+	client.send_deck(_deck(false))
+	client.send_ready(true)
+	await _settle(0.4)
+	assert_eq(host.start(5), "")
+	await _settle()
+	assert_eq(host.thrown.size(), 0)
+	# The host throws: the guest hears it, and the guest's own balls are still closed.
+	host.throw_dice(0)
+	await _settle(0.3)
+	assert_eq(client.thrown, PackedInt32Array([0]))
+	assert_eq(host.thrown, PackedInt32Array([0]))
+	# The guest throws, twice by mistake: it counts once, on both screens.
+	client.send_dice()
+	client.send_dice()
+	await _settle(0.3)
+	assert_eq(host.thrown, PackedInt32Array([0, 1]))
+	assert_eq(client.thrown, PackedInt32Array([0, 1]))
+
+
 func test_reconnect_keeps_the_seat_and_pauses_meanwhile() -> void:
 	_start_host()
 	host.set_my_deck(_deck(true))

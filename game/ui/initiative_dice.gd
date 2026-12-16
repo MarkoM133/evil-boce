@@ -7,9 +7,13 @@ extends Control
 ## The dice are two closed balls in the player's colour (playtest 2026-10-30: they fell by
 ## themselves): a local player throws them with ROLL or a click, they open and their numbers
 ## run like a slot machine, slower and slower, until they stop on the throw (Marko 2026-11-02).
-## Bots and remote players throw right after; with no local player both go at once.
+## Bots throw right after; with no local player both go at once. A person at another computer throws there
+## (Marko 2026-12-15): `threw` says a throw was made here, `throw_remote` shows one made there, and nothing goes on
+## until both are in.
 
 signal finished
+## A player at this computer threw.
+signal threw(slot: int)
 
 const ROLL_TIME: float = 1.6
 ## Seconds between two numbers on a die: at the start of the run and just before it stops.
@@ -21,6 +25,9 @@ const BALL := Vector2(72, 72)
 const OTHER_DELAY: float = 0.5
 ## Seconds before a local player's balls go by themselves.
 const AUTO_THROW: float = 10.0
+## Seconds before the balls of a player at another computer go without word from it (it throws by itself after
+## AUTO_THROW, so this is only for one that went away).
+const REMOTE_THROW: float = 16.0
 const FOOT_H: float = 56.0
 
 ## Per slot: its two ball panels and labels, its total.
@@ -45,6 +52,8 @@ var _winner: int = 0
 var _names: PackedStringArray = PackedStringArray()
 var _colors: Array[Color] = []
 var _local: PackedInt32Array = PackedInt32Array()
+## Seats played by a person at another computer.
+var _remote: PackedInt32Array = PackedInt32Array()
 
 
 ## Two dice per player (2 players), the initiative player's total higher, from `seed`.
@@ -72,14 +81,16 @@ static func values(seed: int, initiative: int) -> Array[PackedInt32Array]:
 	return fallback
 
 
-## `local`: the seats played on this computer by a person (they throw by hand).
+## `local`: the seats played on this computer by a person (they throw by hand). `remote`: those played by a person
+## at another one (their throw comes with `throw_remote`).
 func setup(seed: int, initiative: int, names: PackedStringArray, colors: Array[Color],
-		local: PackedInt32Array = PackedInt32Array()) -> void:
+		local: PackedInt32Array = PackedInt32Array(), remote: PackedInt32Array = PackedInt32Array()) -> void:
 	_final = values(seed, initiative)
 	_winner = initiative
 	_names = names
 	_colors = colors
 	_local = local
+	_remote = remote
 	_rng.seed = seed
 	_spin_rng.randomize()
 	# It sits outside the HUD, so it brings the game's look itself (buttons).
@@ -163,8 +174,10 @@ func setup(seed: int, initiative: int, names: PackedStringArray, colors: Array[C
 	_ask.add_child(roll)
 	_ask.add_child(UiTheme.label("to throw your boće", 30, Palette.GOLD))
 	if _local.is_empty():
-		_throw(0)
-		_throw(1)
+		for slot: int in 2:
+			if not _remote.has(slot):
+				_throw(slot)
+		_say_waiting()
 	else:
 		_ask.visible = true
 		# Nobody waits for ever (a match with a move timer, a player away): they throw by themselves.
@@ -172,6 +185,10 @@ func setup(seed: int, initiative: int, names: PackedStringArray, colors: Array[C
 			for slot: int in _local:
 				if slot < 2:
 					_throw(slot))
+	if not _remote.is_empty():
+		get_tree().create_timer(REMOTE_THROW).timeout.connect(func() -> void:
+			for slot: int in _remote:
+				throw_remote(slot))
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.15)
 
@@ -193,16 +210,34 @@ func _throw(slot: int) -> void:
 		return
 	_rolling[slot] = ROLL_TIME * GameSettings.anim_scale()
 	_ask.visible = _next_local() >= 0
+	_say_waiting()
+	if _local.has(slot):
+		threw.emit(slot)
 	# Open at once: the numbers run inside.
 	for d: int in 2:
 		_balls[slot * 2 + d].add_theme_stylebox_override("panel", _ball_box(slot, true))
 		_die_labels[slot * 2 + d].text = str(_spin_rng.randi_range(1, 6))
 		# The second die runs a little longer than the first.
 		_spin_left[slot * 2 + d] = SPIN_FAST * (1 + d)
-	# Whoever is not at this computer throws right after.
+	# A bot throws right after.
 	for other: int in 2:
-		if other != slot and not _local.has(other) and _rolling[other] == -1.0:
+		if other != slot and not _local.has(other) and not _remote.has(other) and _rolling[other] == -1.0:
 			get_tree().create_timer(OTHER_DELAY * GameSettings.anim_scale()).timeout.connect(func() -> void: _throw(other))
+
+
+## A player at another computer threw.
+func throw_remote(slot: int) -> void:
+	if slot >= 0 and slot < 2:
+		_throw(slot)
+
+
+## Everyone here has thrown and someone elsewhere has not: the foot says whom the table waits for.
+func _say_waiting() -> void:
+	var who: String = ""
+	for slot: int in _remote:
+		if slot < 2 and _rolling[slot] == -1.0:
+			who = _names[slot] if slot < _names.size() else "Player %d" % (slot + 1)
+	_result.text = "Waiting for %s to throw…" % who if not who.is_empty() and not _ask.visible else ""
 
 
 ## The next seat at this computer that has not thrown yet, or -1.

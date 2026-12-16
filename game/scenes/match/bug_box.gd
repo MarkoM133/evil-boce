@@ -214,7 +214,7 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _play < 0 or _image == null:
 		return
-	_play_t += delta
+	_play_t += RealTime.step(delta)
 	if _play_t < 1.0 / BugClip.FPS:
 		return
 	_play_t = 0.0

@@ -12,6 +12,8 @@ signal state_received(state: GameState)
 ## The host's move timer: seconds left per slot, sent whenever one restarts.
 signal clocks_received(clocks: Dictionary)
 signal draft_changed(draft: Dictionary)
+## Who starts: a seat threw its two balls.
+signal dice_thrown(slot: int)
 signal move_refused(move: Dictionary, reason: String)
 signal balls_received(positions: Dictionary)
 signal roll_received(outcome: RollOutcome)
@@ -33,6 +35,8 @@ var settings: Dictionary = {}
 var series: Dictionary = {}
 ## The draft as the host last sent it (Draft mode); {} otherwise.
 var draft: Dictionary = {}
+## Seats whose who-starts balls are thrown in this match (they may come before the match scene is open).
+var thrown: PackedInt32Array = PackedInt32Array()
 var state: GameState
 var started: bool = false
 ## Only watching (joined with spectate): slot -1, no moves.
@@ -94,6 +98,11 @@ func send_kick(hold: bool, deg: float = 0.0) -> void:
 	link.send(1, {"t": NetProtocol.KICK, "hold": hold, "deg": snappedf(deg, 0.1)})
 
 
+## Who starts: this player threw its two balls.
+func send_dice() -> void:
+	link.send(1, {"t": NetProtocol.DICE})
+
+
 ## `why`: "bug" while this player writes a bug report (F8), so the others see why.
 func send_pause(on: bool, why: String = "") -> void:
 	link.send(1, {"t": NetProtocol.PAUSE, "why": why} if on else {"t": NetProtocol.RESUME})
@@ -132,12 +141,18 @@ func _on_message(_peer: int, msg: Dictionary) -> void:
 		NetProtocol.START:
 			started = true
 			draft = {}
+			thrown.clear()
 			settings = JsonUtil.as_dict(msg.get("settings", {}))
 			replay_stream = JsonUtil.as_bool(msg.get("replay", false))
 			match_started.emit(msg)
 		NetProtocol.STATE:
 			state = GameState.from_dict(JsonUtil.as_dict(msg.get("state", {})))
 			state_received.emit(state)
+		NetProtocol.DICE:
+			var threw: int = JsonUtil.as_int(msg.get("slot", -1), -1)
+			if threw >= 0 and not thrown.has(threw):
+				thrown.append(threw)
+				dice_thrown.emit(threw)
 		NetProtocol.CLOCK:
 			clocks_received.emit(JsonUtil.as_dict(msg.get("clocks", {})))
 		NetProtocol.DRAFT:

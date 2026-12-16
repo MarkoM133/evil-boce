@@ -29,6 +29,15 @@ static func as_float(v: Variant, fallback: float = 0.0) -> float:
 	return fallback
 
 
+## What `d` holds for a seat or team: its key is a number in the engine's own dictionaries and a word once it came
+## through JSON. Asking a typed dictionary for the other kind is an error in the log, so the keys are gone through.
+static func by_slot(d: Dictionary, slot: int, fallback: Variant = null) -> Variant:
+	for k: Variant in d:
+		if str(k) == str(slot):
+			return d[k]
+	return fallback
+
+
 ## A hex written as [q, r].
 static func as_hex(v: Variant, fallback: Vector2i = Vector2i.ZERO) -> Vector2i:
 	var a: Array = as_array(v)

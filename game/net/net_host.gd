@@ -11,6 +11,8 @@ signal state_changed
 signal paused_changed(paused: bool, by: int)
 signal player_changed(slot: int, connected: bool)
 signal draft_changed
+## Who starts: a seat threw its two balls (`throw_dice`).
+signal dice_thrown(slot: int)
 ## A guest holds (hold) or lets go of (turned by deg) its rolling ball: the match scene, which runs the table, kicks.
 signal kick_received(slot: int, hold: bool, deg: float)
 
@@ -47,6 +49,8 @@ const MAX_SEATS: int = 2
 var link: NetLink
 var engine: RulesEngine
 var recorder: MatchRecorder
+## Seats whose who-starts balls are thrown in this match.
+var thrown: PackedInt32Array = PackedInt32Array()
 var settings: MatchSettings = MatchSettings.standard()
 ## The series (Best of 3) this table plays, null for single games; the decks of game one stay.
 var series: MatchSeries
@@ -327,6 +331,7 @@ func start(seed: int) -> String:
 		series = null
 		settings.first_initiative = -1
 	_series_filed = false
+	thrown.clear()
 	recorder = MatchRecorder.start(engine, settings, decks, seed, players, game_version)
 	started = true
 	link.broadcast({"t": NetProtocol.START, "settings": settings.to_dict(), "players": recorder.record.players,
@@ -385,6 +390,16 @@ func apply_knockback(o: RollOutcome) -> String:
 ## Ball positions while the physics runs on the host (unreliable, ~20 Hz).
 func send_balls(positions: Dictionary) -> void:
 	link.broadcast_fast({"t": NetProtocol.BALLS, "p": positions})
+
+
+## Who starts: `slot` threw its balls; every screen shows it (Marko 2026-12-15: the dice of a player who had not
+## thrown yet went by themselves). The throw itself comes from the seed, so this carries no numbers.
+func throw_dice(slot: int) -> void:
+	if thrown.has(slot):
+		return
+	thrown.append(slot)
+	link.broadcast({"t": NetProtocol.DICE, "slot": slot})
+	dice_thrown.emit(slot)
 
 
 func set_paused(on: bool, by: int, why: String = "") -> String:
@@ -617,6 +632,9 @@ func _on_message(peer: int, msg: Dictionary) -> void:
 				_send_states()
 			else:
 				link.send(peer, {"t": NetProtocol.REFUSED, "move": m.to_dict(), "reason": err})
+		NetProtocol.DICE:
+			if recorder != null:
+				throw_dice(slot)
 		NetProtocol.KICK:
 			if recorder != null and not paused:
 				kick_received.emit(slot, JsonUtil.as_bool(msg.get("hold", false)), JsonUtil.as_float(msg.get("deg", 0.0)))
@@ -721,7 +739,7 @@ func _on_peer_left(peer: int) -> void:
 
 
 func _process(delta: float) -> void:
-	_ping += delta
+	_ping += RealTime.step(delta)
 	if _ping >= 3.0:
 		_ping = 0.0
 		link.broadcast({"t": NetProtocol.PING})

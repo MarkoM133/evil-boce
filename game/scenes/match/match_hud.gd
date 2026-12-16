@@ -5707,7 +5707,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			var parts := PackedStringArray()
 			var roll: Dictionary = JsonUtil.as_dict(e.get("roll", {}))
 			for k: Variant in act2:
-				var rolls: bool = JsonUtil.as_bool(roll.get(k, roll.get(str(k), true)))
+				var rolls: bool = JsonUtil.as_bool(JsonUtil.by_slot(roll, str(k).to_int(), true))
 				parts.append("%s activates %s, who %s" % [_who(str(k).to_int()), _hero_b(str(act2[k])), "rolls" if rolls else "stays"])
 			return dot + ". ".join(parts) + "." if not parts.is_empty() else ""
 		"draw":
@@ -6860,7 +6860,7 @@ func _end_curve() -> Control:
 			var pts := PackedVector2Array()
 			for i: int in n:
 				var hp: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(curve[i]).get("hp", {}))
-				var v: float = JsonUtil.as_float(hp.get(t, hp.get(str(t), 0)))
+				var v: float = JsonUtil.as_float(JsonUtil.by_slot(hp, t, 0))
 				pts.append(Vector2(xs[i], h - 8.0 - (h - 16.0) * v / top))
 			if pts.size() > 1:
 				plot.draw_polyline(pts, Palette.team(t), 3.0, true)

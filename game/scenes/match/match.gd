@@ -68,6 +68,9 @@ var _sliding: Dictionary[String, bool] = {}
 var _phase_hold: float = 0.0
 var _held_phase: String = ""
 var _ko_shown: Dictionary[String, bool] = {}
+## The pause menu online: the entry that stops the match for all, and the line under it.
+var _menu_pause: Button
+var _menu_pause_note: Label
 ## True while a redraw must not animate (a replay jumping frames).
 var _quiet: bool = false
 ## Slow motion already ran in this roll.
@@ -281,6 +284,9 @@ var _playing: bool = false
 var _play_wait: float = 0.0
 var _replay_speed: float = 1.0
 var _replay_busy: bool = false
+## Paused: the table stands still (_freeze_replay); `_bug_held_replay` while a bug report does it.
+var _replay_frozen: bool = false
+var _bug_held_replay: bool = false
 ## Frames already in user://saves/current.json, and whether the finished match was filed.
 var _saved_frames: int = 0
 var _filed: bool = false
@@ -513,7 +519,25 @@ func _show_initiative() -> void:
 	for slot: int in hud.local_slots:
 		if not bots.has(slot):
 			people.append(slot)
-	dice.setup(state.rng_seed, state.initiative, names, colors, people)
+	# People at other computers throw there; their word comes over the network.
+	var away := PackedInt32Array()
+	var seats: Array = net_host.public_seats() if net_role == "host" else (net_client.players if net_role == "client" else [])
+	for one: Variant in seats:
+		var seat: Dictionary = JsonUtil.as_dict(one)
+		var at: int = JsonUtil.as_int(seat.get("slot", -1), -1)
+		if at >= 0 and not hud.local_slots.has(at) and not JsonUtil.as_bool(seat.get("bot", false)):
+			away.append(at)
+	dice.setup(state.rng_seed, state.initiative, names, colors, people, away)
+	if net_role == "host":
+		dice.threw.connect(net_host.throw_dice)
+		net_host.dice_thrown.connect(dice.throw_remote)
+		for slot: int in net_host.thrown:
+			dice.throw_remote(slot)
+	elif net_role == "client":
+		dice.threw.connect(func(_slot: int) -> void: net_client.send_dice())
+		net_client.dice_thrown.connect(dice.throw_remote)
+		for slot: int in net_client.thrown:
+			dice.throw_remote(slot)
 	_bot_wait = 3600.0
 	# The setup tray waits for the dice (playtest 2026-11-06).
 	hud.intro_dice = true
@@ -667,8 +691,8 @@ func _build_hud() -> void:
 		_replay_bar = ReplayBar.new()
 		_replay_bar.theme = UiTheme.get_theme()
 		hud.add_child(_replay_bar)
-		_replay_bar.step_pressed.connect(func(d: int) -> void: _show_frame(_frame + d, d > 0))
-		_replay_bar.jump_pressed.connect(func(to_end: bool) -> void: _show_frame(_replay.frame_count() - 1 if to_end else 0, false))
+		_replay_bar.step_pressed.connect(func(d: int) -> void: _step_replay(_frame + d, d > 0))
+		_replay_bar.jump_pressed.connect(func(to_end: bool) -> void: _step_replay(_replay.frame_count() - 1 if to_end else 0, false))
 		_replay_bar.play_toggled.connect(_toggle_play)
 		_replay_bar.speed_changed.connect(func(s: float) -> void: _replay_speed = s)
 		_replay_bar.continue_pressed.connect(func() -> void:
@@ -813,7 +837,8 @@ func _build_menu_overlay() -> Control:
 	col.add_child(gap)
 	_menu_first = _menu_entry(col, "RESUME", _toggle_menu)
 	if net_role != "":
-		_menu_entry(col, "PAUSE FOR EVERYONE", func() -> void:
+		# This menu stops nothing online; that entry does (Marko 2026-12-15: "what is that button?").
+		_menu_pause = _menu_entry(col, "PAUSE FOR EVERYONE", func() -> void:
 			_toggle_menu()
 			if net_role == "host":
 				var why: String = net_host.set_paused(not net_host.paused, net_host.host_slot)
@@ -821,6 +846,13 @@ func _build_menu_overlay() -> Control:
 					hud.toast(why, Palette.FG)
 			else:
 				net_client.send_pause(not net_client.paused))
+		_menu_pause_note = UiTheme.label("", 17, Palette.MUTED, false)
+		# In line with the entries' words.
+		var note_in := MarginContainer.new()
+		note_in.add_theme_constant_override("margin_left", 26)
+		note_in.add_theme_constant_override("margin_bottom", 6)
+		note_in.add_child(_menu_pause_note)
+		col.add_child(note_in)
 	for slot: int in hud.local_slots:
 		var who: String = (" · " + hud.player_name(slot).to_upper()) if hud.local_slots.size() > 1 else ""
 		_menu_entry(col, "SURRENDER" + who, func() -> void:
@@ -1182,6 +1214,11 @@ func _toggle_menu() -> void:
 	_menu.visible = not _menu.visible
 	hud.set_menu_open(_menu.visible)
 	if _menu.visible:
+		if _menu_pause != null:
+			var stopped: bool = net_host.paused if net_role == "host" else net_client.paused
+			_menu_pause.text = "RESUME FOR EVERYONE" if stopped else "PAUSE FOR EVERYONE"
+			_menu_pause_note.text = "The match is stopped for all players." if stopped \
+					else "The menu alone does not stop the match.\nThis stops it for all players."
 		# Nothing goes on under it: no ball stays lit, no throw stays in the hand.
 		_set_hover("", true)
 		if _sling.is_aiming():
@@ -2191,6 +2228,14 @@ func _shown_terrain() -> TerrainMap:
 		if st != null:
 			shown.set_patch(st.center, Terrain.Type.NONE, state.map())
 	return shown
+
+
+## The hex a card asks a player at this screen for now, else {}.
+func _hex_choice() -> Dictionary:
+	if state == null:
+		return {}
+	var d: Dictionary = _local_decision()
+	return d if str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "hex" else {}
 
 
 ## The new middle of a stage a player at this screen picks now (a hex choice that names its stage), else {}.
@@ -3343,6 +3388,9 @@ func _draw_marks() -> void:
 	var any: bool = false
 	# While a battle is on, red means only the battle: the stages step back to grey dashes.
 	var fighting: bool = not _current_battle().is_empty()
+	# A card asks this player for a hex: the red of the battles steps back too, or the lit hexes drown in it
+	# (Marko 2026-12-15: "I'll Go Too!" read as a soft lock).
+	var asked: bool = not _hex_choice().is_empty()
 	for st: StageState in state.stages:
 		if not st.placed or _flying_stages.has(st.id):
 			continue
@@ -3362,16 +3410,16 @@ func _draw_marks() -> void:
 				col = Color(Palette.team(state.team_of(best)), 0.9)
 		if st.is_claimed():
 			col = Palette.team(state.team_of(st.claimed_by))
-		if fighting:
+		if fighting or asked:
 			col = Color(0.45, 0.41, 0.37, 0.7)
-		any = _outline(st.footprint(), col, fighting) or any
+		any = _outline(st.footprint(), col, fighting or asked) or any
 		# A claimed stage is filled with its owner's colour: it reads as taken from afar.
 		if st.is_claimed() and not fighting:
 			_fill(st.footprint(), Color(Palette.team(state.team_of(st.claimed_by)), 0.32))
 			any = true
 	# Each battle's zone, as soon as the balls lie in range and for as long as it is to come or fought
 	# (item 17, Marko 2026-11-09/10): a red edge round its heroes, faint for one still to come.
-	for g: Dictionary in _battle_groups():
+	for g: Dictionary in _battle_groups() if not asked else ([] as Array[Dictionary]):
 		var zone: Array[Vector2i] = []
 		for hid: String in JsonUtil.as_strings(g["ids"]):
 			var h: HeroState = state.hero(hid)
@@ -3382,7 +3430,7 @@ func _draw_marks() -> void:
 					if not zone.has(z):
 						zone.append(z)
 		any = _outline(zone, Color(Palette.ACCENT, 1.0 if JsonUtil.as_bool(g["now"]) else 0.45)) or any
-	if state.phase == GameState.PHASE_BATTLE or state.phase == GameState.PHASE_POSTROLL:
+	if (state.phase == GameState.PHASE_BATTLE or state.phase == GameState.PHASE_POSTROLL) and not asked:
 		any = _battle_arrows() or any
 	any = _lock_links() or any
 	any = _peeked_aims() or any
@@ -3697,6 +3745,12 @@ func _refresh_range() -> void:
 		if d.has("stage") and cells.has(_move_hover):
 			marked = Hex.spiral(_move_hover, 1)
 			key += ":%s" % _move_hover
+		elif cells.has(_move_hover):
+			# Any other: the one a click would take.
+			marked = [_move_hover]
+			key += ":%s" % _move_hover
+		else:
+			marked.clear()
 	# A stage or core hovered in the HUD strip is marked where it lies.
 	if not _board_marks.is_empty():
 		marked.append_array(_board_marks)
@@ -4161,7 +4215,9 @@ func _process(delta: float) -> void:
 			var step: Vector3 = b.global_position.lerp(_net_to[id], k)
 			_views[id].roll(step - b.global_position)
 			b.global_position = step
-	cam.keys_on = not _menu.visible and _bug_box == null and not hud.board_blocked()
+	# A replay and the end screen write their report through BugReporter: typing must not move the table there either
+	# (Marko 2026-12-15).
+	cam.keys_on = not _menu.visible and _bug_box == null and not BugReporter.is_open() and not hud.board_blocked()
 	if _bug_box != null:
 		BugReporter.hold = true
 	_update_cursor()
@@ -4186,6 +4242,7 @@ func _process(delta: float) -> void:
 			var cb: BallBody = _comp_bodies[id]
 			_comp_tokens[id].position.y = -cb.radius() + arena.height_at(cb.global_position)
 	if _replay != null:
+		_hold_replay()
 		_run_playback(delta)
 		return
 	_run_phase_hold(delta)
@@ -4265,10 +4322,43 @@ func _play_roll(o: RollOutcome) -> void:
 	await get_tree().create_timer(longest + 0.15).timeout
 
 
+## Play and pause. A pause stops the table where it is, a roll or a KO in the middle too (Marko 2026-12-15: it only
+## kept the next phase from coming); playing on goes on from there.
 func _toggle_play() -> void:
-	if _frame >= _replay.frame_count() - 1:
+	if not _playing and not _replay_busy and not _replay_frozen and _frame >= _replay.frame_count() - 1:
 		_show_frame(0, false)
-	_set_playing(not _playing)
+	var on: bool = not _playing
+	_freeze_replay(not on)
+	_set_playing(on)
+
+
+## A step by hand. Out of a pause in the middle of a roll it first lets the roll end.
+func _step_replay(i: int, animate: bool) -> void:
+	_freeze_replay(false)
+	_show_frame(i, animate)
+
+
+## The table's clock stands still (Engine.time_scale 0): rolls, KOs, bands and sprites. The camera and the buttons
+## go on (RealTime).
+func _freeze_replay(on: bool) -> void:
+	if _replay_frozen == on:
+		return
+	_replay_frozen = on
+	Engine.time_scale = 0.0 if on else 1.0
+
+
+## While a bug report is written over a replay it waits, and goes on when the box closes. Every frame also puts the
+## stop back when an effect's own slow motion has ended over it (Bochet's KO grip).
+func _hold_replay() -> void:
+	var writing: bool = BugReporter.is_open()
+	if writing and _playing and not _replay_frozen:
+		_bug_held_replay = true
+		_freeze_replay(true)
+	elif not writing and _bug_held_replay:
+		_bug_held_replay = false
+		_freeze_replay(false)
+	if _replay_frozen and Engine.time_scale != 0.0:
+		Engine.time_scale = 0.0
 
 
 func _set_playing(on: bool) -> void:
@@ -4453,7 +4543,7 @@ func _run_bots(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	# The bug report box takes the keys itself (BugBox._input); the table waits under it.
-	if _bug_box != null:
+	if _bug_box != null or BugReporter.is_open():
 		return
 	var fk := event as InputEventKey
 	# F8 while the match is played, the pause menu open or not (Marko 2026-12-13); a replay and the end screen
@@ -4525,7 +4615,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if g != null:
 			var gp: Vector3 = g
 			_setup_hover = arena.hex_at(gp)
-	if event is InputEventMouseMotion and not _move_choice().is_empty():
+	if event is InputEventMouseMotion and not _hex_choice().is_empty():
 		var mg: Variant = _ground_under_mouse()
 		var over_hex := Vector2i(9999, 9999)
 		if mg != null:
@@ -4559,9 +4649,9 @@ func _replay_input(event: InputEvent) -> void:
 			KEY_SPACE:
 				_toggle_play()
 			KEY_RIGHT:
-				_show_frame(_frame + 1, true)
+				_step_replay(_frame + 1, true)
 			KEY_LEFT:
-				_show_frame(_frame - 1, false)
+				_step_replay(_frame - 1, false)
 			KEY_HOME:
 				cam.reset_view()
 		return
@@ -4648,7 +4738,12 @@ func _on_left(pressed: bool) -> void:
 			var g: Variant = _ground_under_mouse()
 			if g != null:
 				var gp: Vector3 = g
-				_apply(Move.make(Move.CHOOSE, JsonUtil.as_int(d.get("player", 0)), {"value": Hex.to_json(arena.hex_at(gp))}))
+				var picked: Vector2i = arena.hex_at(gp)
+				var lit: Array = JsonUtil.as_array(d.get("options", []))
+				if lit.any(func(o: Variant) -> bool: return JsonUtil.as_hex(o) == picked):
+					_apply(Move.make(Move.CHOOSE, JsonUtil.as_int(d.get("player", 0)), {"value": Hex.to_json(picked)}))
+				else:
+					hud.toast("Click one of the yellow hexes", Palette.FG)
 			return
 		if not hud.choice_cores.is_empty():
 			var g: Variant = _ground_under_mouse()

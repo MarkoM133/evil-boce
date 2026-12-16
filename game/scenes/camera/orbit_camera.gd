@@ -133,7 +133,9 @@ func _held(key: Key) -> bool:
 	return keys_on and Input.is_key_pressed(key)
 
 
-func _process(delta: float) -> void:
+func _process(game_delta: float) -> void:
+	# The camera stays free while a paused replay stands still.
+	var delta: float = RealTime.step(game_delta)
 	var move := Vector2.ZERO
 	# The keys each player set (Settings → Keys); the arrows too.
 	if _held(GameSettings.key("cam_left")) or _held(KEY_LEFT):

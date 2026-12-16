@@ -66,7 +66,8 @@ func _exit_tree() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SESSION))
 
 
-func _process(delta: float) -> void:
+func _process(game_delta: float) -> void:
+	var delta: float = RealTime.step(game_delta)
 	clip.paused = hold or _box != null or _crash_box != null
 	hold = false
 	if _armed:

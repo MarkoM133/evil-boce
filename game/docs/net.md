@@ -31,6 +31,7 @@ without a scene; nothing else changes.
 | host | `refused` | move, reason | the engine (or the seat check) said no |
 | host | `balls` | p: {hero id: [x, y, z]} | ~20 Hz while the host's physics runs (unreliable) |
 | host | `roll` | RollOutcome dict | the roll ended; the paths are for drawing |
+| both | `dice` | slot (host) | who starts: a player threw its two balls. The guest says it without a slot, the host passes every throw on to all; each screen waits for the players at other computers (a seat that says nothing is thrown for after 16 s). The numbers come from the seed |
 | guest | `kick` | hold, deg | the guest holds its rolling ball (`hold` true: the host slows its table down, so every screen sees it) and then lets it go turned by `deg` (`hold` false); the host checks that the ball may be kicked, clamps the angle and lets go by itself after 3 s |
 | guest | `pause` / `resume` | why (pause: `"bug"` while writing a bug report, else empty) | anyone may pause; the pauser or the host resumes |
 | host | `paused` / `resumed` | by, name, why | why: `"bug"` shows "<name> is reporting a bug"; the host passes on only words it knows |
