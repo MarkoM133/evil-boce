@@ -1,7 +1,8 @@
 // Rastavljanje teksta efekta za renderer karata (oznake faze, RANGE, uvjet, natuknice).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEffect, parseEffects, richRuns, statBonusLines, tokenMarkParts } from '../js/render.js';
+import { parseEffect, parseEffects, richRuns, statBonusLines, inkOn } from '../js/render.js';
+import { bonusGroups } from '../js/type-face.js';
 
 test('range, phase and the rest of the text', () => {
   const e = parseEffect('[Range] Postroll Phase: Knockback an Opponent\'s Hero 3 spaces.');
@@ -73,15 +74,6 @@ test('colour bonuses that are only +N stat leave the text for the bonus boxes; s
   assert.deepEqual(parseEffect('Purple Bonus: -1 KB.').lines, [{ bullet: false, text: '-1 KB.' }]);
 });
 
-test('token mark: as much as fits before the first stat box in the row under the art (GDD 10, 2026-11-14)', () => {
-  const L = { bonus: { pwr: { icon: [966, 1170, 128, 128] }, dmg: { icon: [566, 1170, 128, 128] }, hp: { icon: [316, 1170, 128, 128] }, kb: { icon: [316, 1899, 128, 128] }, rng: { icon: [60, 1899, 128, 128] } } };
-  assert.deepEqual(tokenMarkParts({}, L).parts, ['icon', 'word', 'rule']);
-  assert.deepEqual(tokenMarkParts({ pwr: 2000 }, L).parts, ['icon', 'word']);
-  assert.deepEqual(tokenMarkParts({ dmg: 2, pwr: 2000 }, L).parts, ['icon']);
-  assert.deepEqual(tokenMarkParts({ hp: 2 }, L).parts, ['icon']);
-  assert.deepEqual(tokenMarkParts({ kb: 1, rng: 2 }, L).parts, ['icon', 'word', 'rule'], 'KB and RNG sit in the bottom row');
-});
-
 test('a temporary evolution says how long it lasts (2026-11-15)', async () => {
   const { tempEvolutionLine } = await import('../js/render.js');
   assert.equal(tempEvolutionLine(0), '');
@@ -100,4 +92,22 @@ test('a tag bonus line is an effect of its own with the tag, no colours (2026-11
   assert.equal(parseEffect('{Mage & Brave Hero} Bonus: +2 DMG.').bonusTag, 'Mage & Brave Hero');
   assert.equal(parseEffect('Red Bonus: +2 DMG.').bonusTag, null);
   assert.deepEqual(statBonusLines('{Flazzard} Bonus: +1 DMG.').chips, [], 'a tag bonus stays in the text: the boxes are per colour');
+});
+
+test('colour bonus band: lines by colour, numbers apart from sentences, the rest stays text', () => {
+  const { rest, groups } = bonusGroups('Roll Phase: Roll again.\nYellow Bonus: +1 DMG.\nYellow Bonus: +1000 Power.\nCyan / Purple Bonus:\nDraw a card.');
+  assert.equal(rest, 'Roll Phase: Roll again.');
+  assert.deepEqual(groups.map(g => [g.cols, g.stats, g.text]), [
+    [['Yellow'], [['dmg', 1], ['pwr', 1000]], '+1 DMG.\n+1000 Power.'],
+    [['Cyan', 'Purple'], null, 'Draw a card.'],
+  ]);
+  assert.equal(bonusGroups('Red Bonus: +1 DMG.\nRed Bonus: It also heals 2 HP.').groups[0].stats, null, 'a number beside a sentence is text');
+  assert.deepEqual(bonusGroups('{Sword} Bonus: +1 DMG.').groups, [], 'a tag bonus has no colour');
+  assert.deepEqual(bonusGroups(undefined), { rest: '', groups: [] });
+});
+
+test('COMBO letters: whichever reads better on the worse of the two colours, white when it is close', () => {
+  assert.equal(inkOn('#ffff00', '#00ffff'), '#0d0b0e');
+  assert.equal(inkOn('#ff0000', '#2f6bff'), '#ffffff');
+  assert.equal(inkOn('#ffff00', '#2f6bff'), '#0d0b0e', 'white would vanish on yellow');
 });

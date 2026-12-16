@@ -1,5 +1,6 @@
 import { splitTerms, termNames } from './terms.js';
 import { KB_VERB_NEXT } from './card-text.js';
+import { renderTypeFace } from './type-face.js';
 // Crtanje karte za editor karata: iz karte, predloška (data/card-frames/<predložak>/layout.json) i arta
 // nacrta platno 1500×2100. Isti modul koriste preview u editoru, Objava (PNG) i provjere.
 // Predložak je podatak: slojevi okvira (Card Engine exporti, bijeli, tintaju se bojom karte), prozor arta
@@ -10,32 +11,33 @@ export const CARD_H = 2100;
 
 // Boje karata kao u Card Engineu (tinta okvira) i za oznake faza.
 export const TINTS = { Cyan: '#00ffff', Yellow: '#ffff00', Purple: '#ff00ff', Red: '#ff0000', Blue: '#0000ff', Green: '#00ff00' };
-const STAT_TINTS = { pwr: '#ffff00', dmg: '#ff0000', kb: '#0000ff', rng: '#00ffff', hp: '#00ff00' };
+// Knockback is the blue of the Hero cards: pure blue was too dark on black (Marko 2026-12-16).
+export const STAT_TINTS = { pwr: '#ffff00', dmg: '#ff0000', kb: '#4f7cff', rng: '#00ffff', hp: '#00ff00' };
 const LIGHT = new Set(['Cyan', 'Yellow', 'Green', 'None']);
 // Boje oznaka faza (odluka 2026-11-05): svaka faza svoja boja, a ne boja karte; Start i End tihi (siva),
 // PASSIVE bijel. Tekst crn na svijetloj oznaci, bijel na tamnoj.
 export const PHASE_COLORS = { PASSIVE: '#f3efe7', START: '#80838b', PREROLL: '#9ee34a', ROLL: '#00ffff', POSTROLL: '#ff6fb1', BATTLE: '#ff0000', END: '#80838b' };
 const darkInk = hex => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150; };
-// Colorless karta (color "None"): siv okvir; boje bonusa (bonusColors) su na rubu costa i u oznaci bonusa.
-const CARD_TINTS = { ...TINTS, None: '#c4cad1' };
+// Colorless karta (color "None"): siv okvir; boje bonusa (bonusColors) su na rubu dijamanta i u traci bonusa.
+export const CARD_TINTS = { ...TINTS, None: '#c4cad1' };
 // Token (GDD 10, Marko 2026-11-14, mockup token-ghost.html "A + riječ"): the frame is always violet, whatever the
 // card's colour (the colour still counts for the rules and the text); under the art an hourglass, TOKEN and the rule.
 export const TOKEN_TINT = '#8f5cff';
-const TOKEN_INK = '#c9b3ff';
-const TOKEN_RULE = 'Disappears at the end of the turn';
+export const TOKEN_INK = '#c9b3ff';
+export const TOKEN_RULE = 'Disappears at the end of the turn';
 // The hourglass, the token mark (24 × 24, as in the mockup).
-const HOURGLASS = 'M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9s10 4 10 9';
+export const HOURGLASS = 'M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9s10 4 10 9';
 // Card types whose effects stay in play: an effect of theirs without a phase is PASSIVE.
-const PASSIVE_TYPES = ['Hero', 'Evolution', 'Equipment', 'Assist'];
-const BONUS_DOT = { Cyan: '#00ffff', Yellow: '#ffee00', Purple: '#b040ff', Red: '#ff2a1f', Blue: '#2a6bff', Green: '#00ff40' };
+export const PASSIVE_TYPES = ['Hero', 'Evolution', 'Equipment', 'Assist'];
+export const BONUS_DOT = { Cyan: '#00ffff', Yellow: '#ffee00', Purple: '#b040ff', Red: '#ff2a1f', Blue: '#2a6bff', Green: '#00ff40' };
 const COLOR_WORD = '(Cyan|Yellow|Purple|Red|Blue|Green)';
 const STAT_WORDS = { power: 'pwr', dmg: 'dmg', hp: 'hp', range: 'rng', kb: 'kb', knockback: 'kb' };
 // "Red Bonus:" ili "Cyan / Purple Bonus:" na početku retka: bonus za te boje.
-const BONUS_RE = new RegExp(`^${COLOR_WORD}(?:\\s*/\\s*${COLOR_WORD})?(?:\\s*/\\s*${COLOR_WORD})?\\s+Bonus\\s*:\\s*`, 'i');
+export const BONUS_RE = new RegExp(`^${COLOR_WORD}(?:\\s*/\\s*${COLOR_WORD})?(?:\\s*/\\s*${COLOR_WORD})?\\s+Bonus\\s*:\\s*`, 'i');
 // "{Flazzard} Bonus:" (Marko 2026-11-21): a bonus for the hero called that, or carrying that tag. Same chip, no dots.
 const TAG_BONUS_RE = /^\{([^}]+)\}\s+Bonus\s*:\s*/i;
 
-const TITLE_FONT = '"Agency FB", "Barlow Condensed", "Arial Narrow", sans-serif';
+export const TITLE_FONT = '"Agency FB", "Barlow Condensed", "Arial Narrow", sans-serif';
 const TEXT_FONT = '"Barlow Semi Condensed", "Barlow Condensed", "Arial Narrow", sans-serif';
 
 const PHASE_RE = /^((?:Start|Preroll|Roll|Postroll|Battle|End)(?: Phase)?)(\s+Once Per Turn)?\s*:\s*/i;
@@ -134,48 +136,25 @@ export function renderCard(canvas, card, tpl, art, emblem = null) {
   canvas.width = CARD_W;
   canvas.height = CARD_H;
   const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, CARD_W, CARD_H);
+  if (tpl.layout.name === 'action') return renderTypeFace(ctx, card, tpl, art);
+  return renderStage(ctx, card, tpl, art);
+}
+
+// Stage: its own grey frame, black name and text on a light box.
+function renderStage(ctx, card, tpl, art) {
   const L = tpl.layout;
   const warnings = [];
-  ctx.clearRect(0, 0, CARD_W, CARD_H);
-  const color = CARD_TINTS[card.color] ? card.color : 'Purple';
-  const frameTint = card.token ? TOKEN_TINT : CARD_TINTS[color];
-  if (tpl.layers) {
-    for (const l of tpl.layers) {
-      if (l.art) drawArt(ctx, art, card.artCrop, L, true);
-      else if (l.img) ctx.drawImage(tinted(l.img, l.tint === true ? frameTint : l.tint || null), 0, 0, CARD_W, CARD_H);
-    }
-  } else {
-    drawArt(ctx, art, card.artCrop, L);
-    const frame = tpl.interim[card.token ? 'Purple' : color];
-    if (frame) ctx.drawImage(frame, 0, 0, CARD_W, CARD_H);
+  for (const l of tpl.layers ?? [{ art: true }]) {
+    if (l.art) drawArt(ctx, art, card.artCrop, L, !!tpl.layers);
+    else ctx.drawImage(tinted(l.img, l.tint || null), 0, 0, CARD_W, CARD_H);
   }
   if (!art) warnings.push('No art yet.');
-
-  // Boja teksta po kućici (Stage: crni naslov i tekst); kućice koje predložak nema se preskaču.
   const ink = box => box?.color ?? '#ffffff';
   if (!fitLine(ctx, card.name ?? '', L.title, { font: TITLE_FONT, color: ink(L.title) })) warnings.push('The name is too long for the title bar.');
-  fitLine(ctx, card.cost == null ? '' : String(card.cost), L.cost, { font: TITLE_FONT, color: ink(L.cost) });
-  if (color === 'None' && L.cost && card.cost != null) drawCostRim(ctx, L.cost.box, card.bonusColors ?? []);
-  fitLine(ctx, card.type ?? '', L.type, { font: TITLE_FONT, color: ink(L.type) });
-  if (card.subtype) drawSubtype(ctx, card.subtype, L.type);
   fitLine(ctx, card.id ?? '', L.code, { font: TITLE_FONT, color: ink(L.code) });
   if (card.comboMark) drawComboMark(ctx, card.id ?? '', L.code);
-  drawBonus(ctx, card.bonus ?? {}, L, tpl.icons);
-  if (card.token) drawTokenMark(ctx, card.bonus ?? {}, L);
-  if (L.tags && !drawTags(ctx, card.traits ?? [], L.tags)) warnings.push('The tags are too long for the tag bar.');
-  // A colour bonus that is only "+N stat" ("Yellow Bonus: +1 DMG.") leaves the text and goes into a box per colour,
-  // hanging under the line below the stats; the text box then starts below the boxes. Card text stays as it is.
-  let text = card.text ?? '';
-  let effectBox = L.effect;
-  const sb = L.bonus ? statBonusLines(text) : { chips: [] };
-  if (sb.chips.length) {
-    text = sb.rest;
-    const bottom = drawBonusBoxes(ctx, sb.chips, L, tpl.icons, frameTint);
-    const [ex, ey, ew, eh] = L.effect.box;
-    const push = Math.max(0, bottom + 12 - ey);
-    effectBox = { ...L.effect, box: [ex, ey + push, ew, eh - push] };
-  }
-  const t = drawEffect(ctx, text, color, effectBox, tpl.icons, '', PASSIVE_TYPES.includes(card.type));
+  const t = drawEffect(ctx, card.text ?? '', 'None', L.effect, tpl.icons, '', false);
   if (t.atMin) warnings.push('The text only fits at the smallest size; shorten it.');
   return warnings;
 }
@@ -183,7 +162,7 @@ export function renderCard(canvas, card, tpl, art, emblem = null) {
 // Art u kutiji arta (cover), s izrezom {x, y, zoom}: točka slike (x, y) u sredini kutije, zoom na cover.
 // S pravim slojevima art pokriva cijelu kutiju (okvir iznad ga reže, kao u Card Engineu);
 // uz privremeni okvir izrezan je na prozor (zaobljeni pravokutnik), da ne viri ispod prozirnih dijelova.
-function drawArt(ctx, art, crop, L, full = false) {
+export function drawArt(ctx, art, crop, L, full = false) {
   const [wx, wy, ww, wh, wr] = full ? [...L.artBox, 0] : L.artWindow;
   ctx.save();
   roundRect(ctx, wx, wy, ww, wh, wr);
@@ -213,7 +192,7 @@ function drawArt(ctx, art, crop, L, full = false) {
 
 // Bijeli sloj obojen bojom karte (kao Card Engine: množenje), na zasebnom platnu.
 const tintCache = new Map();
-function tinted(img, color) {
+export function tinted(img, color) {
   if (!color) return img;
   const key = img.src + color;
   if (tintCache.has(key)) return tintCache.get(key);
@@ -237,30 +216,7 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // Jedan redak u kućici, smanjuje se dok ne stane; false kad ni najmanji ne stane.
-// Subtype (Companion, Marko 2026-11-21): a small gold tab right of the type label, same height.
-function drawSubtype(ctx, text, box) {
-  if (!box || !text) return;
-  const [tx, ty, tw, th] = box.box;
-  const size = Math.round(box.size * 0.95);
-  ctx.save();
-  ctx.font = `${size}px ${TITLE_FONT}`;
-  const pad = th * 0.45;
-  const w = ctx.measureText(text).width + pad * 2;
-  const x = tx + tw + th * 0.25;
-  ctx.lineWidth = Math.max(2, th * 0.07);
-  ctx.strokeStyle = TERM_INK;
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  roundRect(ctx, x, ty, w, th, th * 0.28);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = TERM_INK;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, x + w / 2, ty + th / 2 + size * 0.04);
-  ctx.restore();
-}
-
-function fitLine(ctx, text, box, { font, color, bold = false }) {
+export function fitLine(ctx, text, box, { font, color, bold = false }) {
   if (!box || !text) return true;
   const [x, y, w, h] = box.box;
   let size = box.size;
@@ -278,7 +234,7 @@ function fitLine(ctx, text, box, { font, color, bold = false }) {
   return ctx.measureText(text).width <= w;
 }
 
-// Retci "Yellow Bonus: +1 DMG." (samo broj na stat) izlaze iz teksta i idu u kutije bonusa; ostali ostaju.
+// Retci "Yellow Bonus: +1 DMG." (samo broj na stat) izlaze iz teksta i idu u traku bonusa (type-face.js); ostali ostaju.
 export function statBonusLines(text) {
   const chips = [];
   const rest = [];
@@ -293,81 +249,8 @@ export function statBonusLines(text) {
   return { rest: rest.join('\n'), chips };
 }
 
-// Kutije bonusa boje (odluka 2026-11-04): jedna kutija po boji (ili paru boja koji dijeli bonus), visi ispod
-// linije ispod statova, desno, kao oznaka tipa lijevo; rub u boji bonusa (dvije boje: pola-pola), unutra ikona
-// stata u njegovoj boji i broj. Kutije su desno poravnate; slova se smanje da sve stane do oznake tipa.
-// Mjesto daje predložak (layout.bonusBoxes: line y, desni rub, lijeva granica), inače vrijednosti okvira Actiona.
-// Vraća donji rub kutija.
-function drawBonusBoxes(ctx, chips, L, icons, frameTint) {
-  const at = L.bonusBoxes ?? {};
-  const lineY = at.y ?? 1326;
-  const right = at.right ?? 1362;
-  const leftLimit = at.left ?? 480;
-  const groups = [];
-  for (const c of chips) {
-    const cols = (c.colors.length ? c.colors : ['Yellow']).slice(0, 2);
-    const key = cols.join('/');
-    let g = groups.find(x => x.key === key);
-    if (!g) groups.push(g = { key, cols, items: [] });
-    g.items.push(c);
-  }
-  const label = c => `${c.value > 0 ? '+' : ''}${c.value}`;
-  const measure = size => {
-    ctx.font = `${size}px ${TITLE_FONT}`;
-    const icon = size * 0.9;
-    const itemW = c => icon + size * 0.12 + ctx.measureText(label(c)).width;
-    const inner = size * 0.35;
-    const pad = 10;
-    const boxes = groups.map(g => pad * 2 + inner * 2 + g.items.reduce((acc, c, i) => acc + itemW(c) + (i ? size * 0.5 : 0), 0));
-    const total = boxes.reduce((x, y) => x + y, 0) + 14 * (boxes.length - 1);
-    return { size, icon, inner, pad, boxes, total };
-  };
-  let M = measure(58);
-  while (M.total > right - leftLimit && M.size > 34) M = measure(M.size - 2);
-  const size = M.size;
-  const h = Math.round(size * 1.75);
-  const cy = lineY + h / 2 + 4;
-  const boxPath = (x, w) => { ctx.beginPath(); ctx.roundRect(x, lineY, w, h, [0, 0, 18, 18]); };
-  ctx.save();
-  let x = right - M.total;
-  groups.forEach((g, gi) => {
-    const w = M.boxes[gi];
-    boxPath(x, w);
-    ctx.fillStyle = '#1a1a1c';
-    ctx.fill();
-    ctx.lineWidth = 9;
-    g.cols.forEach((col, i) => {
-      ctx.save();
-      if (g.cols.length > 1) { ctx.beginPath(); ctx.rect(x - 10 + (i ? w / 2 + 10 : 0), lineY - 10, w / 2 + 10, h + 20); ctx.clip(); }
-      boxPath(x, w);
-      ctx.strokeStyle = BONUS_DOT[col] ?? frameTint;
-      ctx.stroke();
-      ctx.restore();
-    });
-    let cx = x + M.pad + M.inner;
-    g.items.forEach((c, i) => {
-      if (i) cx += size * 0.5;
-      const icon = icons[`stat-${c.stat}`];
-      if (icon) {
-        const sc = Math.min(M.icon / icon.width, M.icon / icon.height);
-        ctx.drawImage(tinted(icon, STAT_TINTS[c.stat]), cx, cy - icon.height * sc / 2, icon.width * sc, icon.height * sc);
-        cx += M.icon + size * 0.12;
-      }
-      ctx.font = `${size}px ${TITLE_FONT}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(label(c), cx, cy + size * 0.04);
-      cx += ctx.measureText(label(c)).width;
-    });
-    x += w + 14;
-  });
-  ctx.restore();
-  return lineY + h;
-}
-
 // Bonusi statova (Action/Equipment: "+2000 Power"): ikona u boji stata i broj, na mjestima iz predloška.
-function drawBonus(ctx, bonus, L, icons) {
+export function drawBonus(ctx, bonus, L, icons) {
   for (const [k, slot] of Object.entries(L.bonus ?? {})) {
     const v = bonus[k];
     if (!v) continue;
@@ -382,55 +265,8 @@ function drawBonus(ctx, bonus, L, icons) {
   }
 }
 
-// Token mark in the stat row under the art: the hourglass always at its left end; TOKEN and the rule beside it as
-// far as the first stat box leaves room (no stats: all three; PWR only: hourglass and TOKEN; DMG or HP: hourglass).
-export function tokenMarkParts(bonus, L) {
-  const row = L.bonus?.pwr?.icon?.[1] ?? 1170;
-  const slots = Object.entries(L.bonus ?? {}).filter(([k, slot]) => bonus[k] && slot.icon[1] === row).map(([, slot]) => slot.icon[0]);
-  const limit = Math.min(1350, ...slots) - 24;
-  const left = 195;
-  const icon = 105;
-  const word = left + icon + 39 + 300;
-  const full = left + icon + 39 + 620;
-  return { row, left, icon, limit, parts: full <= limit ? ['icon', 'word', 'rule'] : word <= limit ? ['icon', 'word'] : ['icon'] };
-}
-
-function drawTokenMark(ctx, bonus, L) {
-  const m = tokenMarkParts(bonus, L);
-  const cy = m.row + 64;
-  ctx.save();
-  ctx.translate(m.left, cy - m.icon / 2);
-  ctx.scale(m.icon / 24, m.icon / 24);
-  ctx.strokeStyle = TOKEN_INK;
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.stroke(new Path2D(HOURGLASS));
-  ctx.lineWidth = 2.6;
-  ctx.stroke(new Path2D('M9.5 18.5h5'));
-  ctx.restore();
-  if (!m.parts.includes('word')) return;
-  const x = m.left + m.icon + 39;
-  ctx.save();
-  ctx.fillStyle = '#e6dbff';
-  ctx.textAlign = 'left';
-  ctx.font = `italic bold 84px ${TITLE_FONT}`;
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '13px';
-  const two = m.parts.includes('rule');
-  ctx.textBaseline = two ? 'alphabetic' : 'middle';
-  ctx.fillText('TOKEN', x, two ? cy + 8 : cy);
-  if (two) {
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    ctx.font = `500 50px ${TITLE_FONT}`;
-    ctx.fillStyle = '#b7a8d8';
-    ctx.textBaseline = 'top';
-    ctx.fillText(TOKEN_RULE, x, cy + 20);
-  }
-  ctx.restore();
-}
-
 // Tagovi: prvi bijel i podebljan, ostali prigušeni, odvojeni točkom; do dva reda, uz smanjivanje.
-function drawTags(ctx, tags, box) {
+export function drawTags(ctx, tags, box) {
   if (!tags.length) return true;
   const [x, y, w, h] = box.box;
   const sep = '  ·  ';
@@ -490,39 +326,6 @@ function drawRunLine(ctx, line, cx, cy, size, font) {
 
 // ---------- tekst efekta ----------
 
-// Rub kućice costa u boji bonusa: cijeli za jednu boju, dijagonalno podijeljen za dvije ili tri (gore lijevo prva).
-function drawCostRim(ctx, box, colors) {
-  const cols = colors.filter(c => BONUS_DOT[c]).slice(0, 3);
-  if (!cols.length) return;
-  const [x, y, w, h] = box;
-  const pad = 22;
-  cols.forEach((c, i) => {
-    ctx.save();
-    ctx.beginPath();
-    if (cols.length === 1) ctx.rect(x - pad, y - pad, w + pad * 2, h + pad * 2);
-    else {
-      // Dijelovi duž dijagonale od gore desno prema dolje lijevo.
-      const n = cols.length;
-      const t0 = i / n;
-      const t1 = (i + 1) / n;
-      const pt = t => [x - pad + (w + pad * 2) * 2 * t, y - pad];
-      const pb = t => [x - pad, y - pad + (h + pad * 2) * 2 * t];
-      const [ax, ay] = pt(t0);
-      const [bx, by] = pt(t1);
-      const [cx2, cy2] = pb(t1);
-      const [dx, dy] = pb(t0);
-      ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(cx2, cy2); ctx.lineTo(dx, dy);
-      ctx.closePath();
-    }
-    ctx.clip();
-    roundRect(ctx, x + 4, y + 4, w - 8, h - 8, 14);
-    ctx.lineWidth = 14;
-    ctx.strokeStyle = BONUS_DOT[c];
-    ctx.stroke();
-    ctx.restore();
-  });
-}
-
 // Rastavi tekst: [Range], faza (+ Once Per Turn), uvjet na početku, zatim tekst s ikonama i natuknicama.
 // Karta može imati više efekata: svaki redak koji počinje fazom ili [Range] počinje novi efekt
 // (s natuknicama ispod sebe). Tekst prije prvog takvog retka je prvi efekt (trajni, bez oznake).
@@ -572,7 +375,7 @@ export function parseEffect(text) {
 // i svoj tekst. Font se smanjuje od najvećeg do najmanjeg dok sve ne stane; cijeli blok je okomito centriran.
 // passive: the card type keeps its effects in play (Hero, Evolution, Equipment, Assist), so an effect without a phase
 // gets a PASSIVE chip, like a phase chip (Marko 2026-11-05).
-function drawEffect(ctx, text, color, box, icons, heading = '', passive = false) {
+export function drawEffect(ctx, text, color, box, icons, heading = '', passive = false) {
   const blocks = parseEffects(text);
   const [x, y, w, h] = box.box;
   const chipFull = box.chip ?? 64;
@@ -749,7 +552,10 @@ function drawRich(ctx, line, cx, cy, size, icons, ink = '#ffffff') {
       const img = icons[`text-${p.icon}`];
       if (img) {
         const s = (size * 0.9) / Math.max(img.width, img.height);
-        ctx.drawImage(tinted(img, STAT_TINTS[p.icon]), x + (p.w - img.width * s) / 2, cy - (img.height * s) / 2, img.width * s, img.height * s);
+        const put = (color, dx = 0, dy = 0) => ctx.drawImage(tinted(img, color), x + (p.w - img.width * s) / 2 + dx, cy - (img.height * s) / 2 + dy, img.width * s, img.height * s);
+        // On a light box (Stage, black text) yellow and cyan fade into the paper: a thin dark edge (Marko 2026-12-16).
+        if (/^#000/.test(ink)) for (let i = 0; i < 16; i++) put('#15120c', Math.cos(i * Math.PI / 8) * size * 0.05, Math.sin(i * Math.PI / 8) * size * 0.05);
+        put(STAT_TINTS[p.icon]);
       }
     } else if (p.tag) {
       const st = tagLook(size);
@@ -885,8 +691,8 @@ function renderImage(canvas, card, tpl, art) {
   const num = `${v > 0 ? '+' : ''}${v}`;
   const icon = tpl.icons[`text-${k}`];
   let size = L.effect.size;
-  ctx.font = `${size}px ${TITLE_FONT}`;
-  while (size > L.effect.min && ctx.measureText(num).width + size * 1.05 > w) ctx.font = `${(size -= 4)}px ${TITLE_FONT}`;
+  ctx.font = `bold ${size}px ${TITLE_FONT}`;
+  while (size > L.effect.min && ctx.measureText(num).width + size * 1.05 > w) ctx.font = `bold ${(size -= 4)}px ${TITLE_FONT}`;
   const tw = ctx.measureText(num).width;
   const iw = size * 0.85;
   const left = x + (w - tw - iw - size * 0.08) / 2;
@@ -944,7 +750,7 @@ export function drawComboSpark(ctx, cx, cy, s, color = COMBO_GOLD) {
   ctx.restore();
 }
 // Iskra odmah lijevo od teksta koda (kod je centriran u kućici; ista veličina kao fitLine).
-function drawComboMark(ctx, code, box) {
+export function drawComboMark(ctx, code, box) {
   if (!box || !code) return;
   const [x, y, w, h] = box.box;
   let size = box.size;
@@ -966,6 +772,61 @@ function comboGradient(ctx, colors, x0, y0, x1, y1) {
   g.addColorStop(0.54, b);
   g.addColorStop(1, b);
   return g;
+}
+
+// Black or white letters, whichever reads better on the worse of two colours; white when it is close.
+export function inkOn(a, b) {
+  const light = hex => {
+    const [r, g, bl] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const both = [light(a), light(b)];
+  const white = Math.min(...both.map(l => 1.05 / (l + 0.05)));
+  const black = Math.min(...both.map(l => (l + 0.05) / 0.053));
+  return black > white * 1.25 ? '#0d0b0e' : '#ffffff';
+}
+
+// The cost of an Evolution and a Combo (Marko 2026-12-16): the shape of Energy, small and dark, edged in the card's own look.
+function drawCostDiamond(ctx, text, { x, y, r, edge, line, size, nudge = 0 }, rim) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r, y);
+  ctx.closePath();
+  ctx.lineWidth = edge;
+  ctx.strokeStyle = '#000000';
+  ctx.stroke();
+  ctx.fillStyle = '#0d0b0e';
+  ctx.fill();
+  ctx.lineWidth = line;
+  ctx.strokeStyle = rim;
+  ctx.stroke();
+  ctx.font = `bold ${size}px ${TITLE_FONT}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + nudge, y + size * 0.05);
+  ctx.restore();
+}
+
+// The Evolution frame has a black circle for the cost drawn into it: its place is filled with the plate around it, row
+// by row from the colour at its left to the one at its right.
+function clearCostCircle(ctx) {
+  const [x0, y0, w, h] = [1846, 88, 145, 146];
+  const part = ctx.getImageData(x0, y0, w, h);
+  const d = part.data;
+  for (let y = 0; y < h; y++) {
+    const left = y * w * 4;
+    const right = left + (w - 1) * 4;
+    for (let x = 1; x < w - 1; x++) {
+      const t = x / (w - 1);
+      for (let c = 0; c < 3; c++) d[left + x * 4 + c] = d[left + c] * (1 - t) + d[right + c] * t;
+    }
+  }
+  ctx.putImageData(part, x0, y0);
 }
 
 // Oznaka Team comba: tamna pločica s bijelim rubom i dvije figure (glava i ramena) u bojama dviju karata.
@@ -1016,21 +877,31 @@ function renderCombo(canvas, card, tpl, art) {
   if (art) {
     const [bx, by, bw, bh] = L.artBox;
     const c = { x: 0.5, y: 0.5, zoom: 1, ...(card.artCrop ?? {}) };
-    const sc = Math.max(bw / art.width, bh / art.height) * Math.max(c.zoom, 0.05);
+    // The picture is the whole card, so it always covers it: no zoom below 1 and no edge pulled inside.
+    const sc = Math.max(bw / art.width, bh / art.height) * Math.max(c.zoom, 1);
+    const hx = bw / 2 / (art.width * sc);
+    const hy = bh / 2 / (art.height * sc);
+    c.x = Math.min(1 - hx, Math.max(hx, c.x));
+    c.y = Math.min(1 - hy, Math.max(hy, c.y));
     ctx.drawImage(art, bx + bw / 2 - c.x * art.width * sc, by + bh / 2 - c.y * art.height * sc, art.width * sc, art.height * sc);
   } else warnings.push('No art yet.');
+  // A text that would get small has a taller box, and the dark field behind it starts higher (Marko 2026-12-16).
+  const textColor = colors[0] === 'None' ? 'Purple' : colors[0];
+  const probe = document.createElement('canvas').getContext('2d');
+  const tall = drawEffect(probe, card.text ?? '', textColor, { ...L.effect, min: 60 }, tpl.icons).atMin;
+  const up = tall ? 0.1 : 0;
   let gr = ctx.createLinearGradient(0, 0, 0, H * 0.2);
   gr.addColorStop(0, 'rgba(0,0,0,.72)');
   gr.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = gr;
   ctx.fillRect(0, 0, W, H * 0.2);
-  gr = ctx.createLinearGradient(0, H * 0.55, 0, H * 0.75);
+  gr = ctx.createLinearGradient(0, H * (0.55 - up), 0, H * (0.75 - up));
   gr.addColorStop(0, 'rgba(0,0,0,0)');
   gr.addColorStop(1, 'rgba(0,0,0,.84)');
   ctx.fillStyle = gr;
-  ctx.fillRect(0, H * 0.55, W, H * 0.2);
+  ctx.fillRect(0, H * (0.55 - up), W, H * 0.2);
   ctx.fillStyle = 'rgba(0,0,0,.84)';
-  ctx.fillRect(0, H * 0.75, W, H * 0.25);
+  ctx.fillRect(0, H * (0.75 - up), W, H * (0.25 + up));
   ctx.restore();
   // Rub u bojama sastojaka, lijevo → desno.
   roundRect(ctx, inset + rim / 2, inset + rim / 2, W - inset * 2 - rim, H - inset * 2 - rim, R - rim / 2);
@@ -1043,18 +914,14 @@ function renderCombo(canvas, card, tpl, art) {
   ctx.shadowBlur = 18;
   if (!fitLine(ctx, card.name ?? '', L.title, { font: TITLE_FONT, color: '#ffffff', bold: true })) warnings.push('The name is too long for the title.');
   ctx.restore();
-  // +X: dodatna energija, u kvadratu s rubom u istim bojama.
+  // +X: the extra Energy, in a small dark diamond edged in the same colours.
   if (L.cost) {
-    const [cx, cy, cw, ch] = L.cost.box;
-    roundRect(ctx, cx, cy, cw, ch, 14);
-    ctx.fillStyle = '#0d0b0e';
-    ctx.fill();
-    ctx.lineWidth = 9;
-    ctx.strokeStyle = comboGradient(ctx, colors, cx, cy, cx + cw, cy + ch);
-    ctx.stroke();
-    fitLine(ctx, `+${card.extraCost ?? 0}`, L.cost, { font: TITLE_FONT, color: '#ffffff', bold: true });
+    const [bx, by, bw, bh] = L.cost.box;
+    const [x, y, r] = [bx + bw / 2 + 8, by + bh / 2, 78];
+    drawCostDiamond(ctx, `+${card.extraCost ?? 0}`, { x, y, r, edge: 16, line: 9, size: 74, nudge: -3 }, comboGradient(ctx, colors, x - r, y - r, x + r, y + r));
   }
-  // Oznaka COMBO kao u Card Studiju (Marko 2026-11-07): gladak prijelaz boja sastojaka, bijela podebljana slova.
+  // Oznaka COMBO kao u Card Studiju (Marko 2026-11-07): gladak prijelaz boja sastojaka, podebljana slova, crna ili bijela
+  // prema boji (Marko 2026-12-16).
   if (L.tag) {
     const [tx, ty, tw, th] = L.tag.box;
     roundRect(ctx, tx, ty, tw, th, Math.round(th * 0.18));
@@ -1066,13 +933,13 @@ function renderCombo(canvas, card, tpl, art) {
     ctx.fill();
     ctx.save();
     ctx.letterSpacing = `${Math.round(th * 0.04)}px`;
-    fitLine(ctx, 'COMBO', { box: [tx, ty, tw, th], size: L.tag.size ?? 48, min: 24 }, { font: TEXT_FONT, color: '#ffffff', bold: true });
+    fitLine(ctx, 'COMBO', { box: [tx, ty, tw, th], size: L.tag.size ?? 48, min: 24 }, { font: TEXT_FONT, color: inkOn(ca, cb), bold: true });
     ctx.restore();
     // Team (Marko 2026-11-22, mockup B4): beside COMBO a dark pill with two figures in the colours of the two cards (a
     // colourless card gives a white one). A solo combo, one hero playing both cards, has no mark.
     if (card.comboKind === 'team') drawTeamMark(ctx, tx + tw + Math.round(th * 0.18), ty, th, [ca, cb]);
   }
-  const t = drawEffect(ctx, card.text ?? '', colors[0] === 'None' ? 'Purple' : colors[0], L.effect, tpl.icons, '', false);
+  const t = drawEffect(ctx, card.text ?? '', textColor, tall ? { ...L.effect, box: [70, 870, 1960, 474] } : L.effect, tpl.icons);
   if (t.atMin) warnings.push('The text only fits at the smallest size; shorten it.');
   const names = card.ingredientNames?.length ? card.ingredientNames : (card.ingredients ?? []);
   if (names.length) fitLine(ctx, names.join('  +  '), L.ingredients, { font: TITLE_FONT, color: '#ffffff', bold: true });
@@ -1154,7 +1021,14 @@ function renderHero(canvas, card, tpl, art, emblem) {
   ctx.restore();
   // Naslov je puno ime karte ("Luffy, Gear Second").
   if (!fitLine(ctx, card.name ?? '', L.title, { font: TITLE_FONT, color: plateText, bold: true })) warnings.push('The name is too long for the plate.');
-  if (evo && L.cost && card.cost != null) fitLine(ctx, String(card.cost), L.cost, { font: TITLE_FONT, color: '#ffffff' });
+  if (evo && card.cost != null) {
+    clearCostCircle(ctx);
+    const silver = ctx.createLinearGradient(1852, 90, 1992, 230);
+    silver.addColorStop(0, '#ffffff');
+    silver.addColorStop(0.5, '#9aa2ad');
+    silver.addColorStop(1, '#e6e9ee');
+    drawCostDiamond(ctx, String(card.cost), { x: 1922, y: 160, r: 70, edge: 14, line: 7, size: 80 }, silver);
+  }
   const tints = { ...STAT_TINTS, ...(L.statTints ?? {}) };
   for (const [k, slot] of Object.entries(L.stats)) {
     const v = card.stats?.[k];

@@ -2,6 +2,7 @@
 // Kućice se mogu uređivati (JSON) i vidjeti obrubljene preko karte; sprema samo Marko (dogovor, ne zaštita).
 import * as fs from './fsdir.js';
 import { loadTemplate, renderCard, loadImage, templateName } from './render.js';
+import { OWN_BOXES } from './type-face.js';
 
 export const TEMPLATES = ['action', 'hero', 'evolution', 'stage', 'core'];
 
@@ -66,7 +67,8 @@ export function createFramesView(ctx) {
     g.save();
     g.lineWidth = 4;
     g.font = 'bold 26px sans-serif';
-    layoutBoxes(layout).forEach(({ name, box: [x, y, w, bh] }, i) => {
+    const boxes = layoutBoxes(layout).filter(b => v.name !== 'action' || !OWN_BOXES.test(b.name));
+    boxes.forEach(({ name, box: [x, y, w, bh] }, i) => {
       const hue = (i * 47) % 360;
       g.strokeStyle = `hsl(${hue} 90% 55%)`;
       g.fillStyle = `hsl(${hue} 90% 55%)`;
