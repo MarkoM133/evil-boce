@@ -1691,9 +1691,13 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if seen.is_empty():
 				return {}
 			var take: Array = ["Take none"]
-			for cid: Variant in _with_tag(seen, args[1]):
-				take.append("Take %s" % _card_title(str(cid)))
-			return {"player": player, "kind": "option", "options": take, "private": true, "cards": seen,
+			# Where in "cards" each "Take ..." stands: the window marks those cards.
+			var fits: Array = []
+			for i: int in seen.size():
+				if not _with_tag([seen[i]], args[1]).is_empty():
+					take.append("Take %s" % _card_title(str(seen[i])))
+					fits.append(i)
+			return {"player": player, "kind": "option", "options": take, "private": true, "cards": seen, "fits": fits, "tag": args[1].trim_prefix("{").trim_suffix("}"),
 				"prompt": "The top %d: %s" % [seen.size(), ", ".join(seen.map(func(cid: Variant) -> Variant: return _card_title(str(cid))))]}
 		"SCRY":
 			var deck: PackedStringArray = s.player(player).deck

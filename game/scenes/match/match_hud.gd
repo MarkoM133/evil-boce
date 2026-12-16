@@ -136,8 +136,15 @@ const TOAST_CLEAR: float = 14.0
 const MULLIGAN_DIM: float = 0.55
 const MULLIGAN_DIM_TIME: float = 0.2
 ## The card beside a choice it asks for: how tall, upright and on its side.
+const DIALOG_BG := Color(0.03, 0.03, 0.03, 0.96)
 const CHOICE_CARD_H: float = 250.0
 const CHOICE_CARD_H_WIDE: float = 170.0
+## The cards of a look at the deck (`_look_dialog`): in a row, the one card alone, and that one when it lies.
+const LOOK_H: float = 280.0
+const LOOK_ONE_H: float = 330.0
+const LOOK_LYING_H: float = 297.0
+const LOOK_GAP: int = 16
+const LOOK_ROW_W: float = 1240.0
 ## The battle's balance bar: how far down, and how far it keeps from what stands beside it.
 const TUG_Y: float = 106.0
 const TUG_CLEAR: float = 14.0
@@ -1269,7 +1276,7 @@ func _build() -> void:
 	add_child(_dialog_center)
 	_dialog = PanelContainer.new()
 	_dialog.visible = false
-	var dsb: StyleBoxFlat = UiTheme.box(Color(0.03, 0.03, 0.03, 0.96), 0, Color(0, 0, 0, 0), 28, 22)
+	var dsb: StyleBoxFlat = UiTheme.box(DIALOG_BG, 0, Color(0, 0, 0, 0), 28, 22)
 	dsb.border_color = Palette.GOLD
 	dsb.border_width_top = 4
 	_dialog.add_theme_stylebox_override("panel", dsb)
@@ -3703,6 +3710,7 @@ func _refresh_dialog() -> void:
 	_prompt_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if energy_on_table else Control.CURSOR_ARROW
 	_damage_dim.visible = false
 	_dialog_sb.border_color = Palette.GOLD
+	_dialog_sb.bg_color = DIALOG_BG
 	_set_dialog_pad(28, 22)
 	_dialog_center.offset_bottom = 0.0
 	# Not over a band: the choice comes once the bands are through (`_next_banner` asks again).
@@ -3741,6 +3749,7 @@ func _small_dialog(top: Color) -> void:
 	_dialog.visible = true
 	_damage_dim.visible = true
 	_dialog_sb.border_color = top
+	_dialog_sb.bg_color = DIALOG_BG
 	_set_dialog_pad(16, 16)
 	# Centred on the room above the hand.
 	_dialog_center.offset_bottom = -110.0
@@ -4412,6 +4421,10 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 	# Which way a loser flies is clicked on the wheel round its ball (the match draws it).
 	if is_kb_dir(d):
 		return
+	# A look at cards of the deck: the cards themselves, not their names.
+	if JsonUtil.as_bool(d.get("private", false)) and not JsonUtil.as_array(d.get("cards", [])).is_empty():
+		_look_dialog(d, who)
+		return
 	_small_dialog(Palette.GOLD)
 	var ctx: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {}))
 	var source: String = str(ctx.get("card", ""))
@@ -4462,6 +4475,136 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.add_theme_font_size_override("font_size", 18)
 		b.custom_minimum_size = Vector2(0, 66)
+
+
+## A look at the top of the deck (Marko 2026-12-16, from the mockups): the cards lie on the dimmed table with no
+## window round them. A search shows them all in the deck's order, the ones that may be taken with a gold edge, a
+## click takes one; a look at the top card shows that card alone, big, over its two buttons.
+func _look_dialog(d: Dictionary, who: int) -> void:
+	_small_dialog(Color(0, 0, 0, 0))
+	_dialog_sb.bg_color = Color(0, 0, 0, 0)
+	var cards: PackedStringArray = JsonUtil.as_strings(d.get("cards", []))
+	var search: bool = d.has("fits")
+	var fits: Array = JsonUtil.as_array(d.get("fits", [])).map(func(x: Variant) -> int: return JsonUtil.as_int(x))
+	var source: String = str(JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {})).get("card", ""))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	_dialog_box.add_child(col)
+	var head := VBoxContainer.new()
+	head.add_theme_constant_override("separation", 0)
+	col.add_child(head)
+	var over: String = _card_name(source).to_upper()
+	if search:
+		over += "  ·  TOP %d CARDS OF YOUR DECK" % cards.size() if cards.size() > 1 else "  ·  LAST CARD OF YOUR DECK"
+	if local_slots.size() > 1:
+		over += "  ·  %s" % player_name(who).to_upper()
+	head.add_child(_centred(over, 15, Palette.GOLD))
+	var title: String = "TOP CARD OF YOUR DECK"
+	if search:
+		title = ("TAKE ONE %s CARD" if not fits.is_empty() else "NO %s CARD") % str(d.get("tag", "")).to_upper()
+	head.add_child(_centred(title, 34, Palette.FG))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", LOOK_GAP)
+	col.add_child(row)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 4)
+	col.add_child(buttons)
+	if not search:
+		row.add_child(_look_card(cards[0], LOOK_ONE_H, true, false, Callable()))
+		buttons.add_child(_look_button("KEEP ON TOP", true, who, 0))
+		buttons.add_child(_look_button("PUT ON THE BOTTOM", false, who, 1))
+		return
+	# As big as the row lets them be: five stand at full size, more of them shrink together.
+	var room: float = minf(size.x - 80.0, LOOK_ROW_W) - LOOK_GAP * (cards.size() - 1)
+	var h: float = minf(LOOK_H, room / cards.size() * CARD_SIZE.y / CARD_SIZE.x)
+	for i: int in cards.size():
+		var nth: int = fits.find(i)
+		row.add_child(_look_card(cards[i], h, false, nth >= 0, func() -> void: choose_pressed.emit(who, nth + 1)))
+	buttons.add_child(_look_button("TAKE NONE" if not fits.is_empty() else "PUT THEM ON THE BOTTOM", fits.is_empty(), who, 0))
+	col.add_child(_centred("%s to the bottom of your deck in a random order   ·   %s: see a card big" % [
+		"The rest go" if not fits.is_empty() else "They go", GameSettings.key_name(GameSettings.key("card_zoom")).to_upper()], 15, Palette.MUTED))
+
+
+func _centred(text: String, font_size: int, ink: Color) -> Label:
+	var l: Label = UiTheme.label(text, font_size, ink)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+
+func _look_button(text: String, gold: bool, who: int, answer: int) -> Button:
+	var b: Button = _option_button(text, func() -> void: choose_pressed.emit(who, answer))
+	_dialog_box.remove_child(b)
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(290, 50)
+	if gold:
+		b.theme_type_variation = &"Gold"
+	return b
+
+
+## One card of `_look_dialog`, `h` tall. An Evolution stands upright among others, as in the hand, and lies as
+## printed when it is `alone`; the card-zoom key shows any of them big. `takeable` ones have the gold edge and
+## call `take`, the others of a search are dark.
+func _look_card(cid: String, h: float, alone: bool, takeable: bool, take: Callable) -> Control:
+	var tex: Texture2D = _combo_texture(cid)
+	var lying: bool = tex != null and tex.get_width() > tex.get_height()
+	var sz := Vector2(h * CARD_SIZE.x / CARD_SIZE.y, h)
+	if lying and alone:
+		sz = Vector2(LOOK_LYING_H * tex.get_width() / tex.get_height(), LOOK_LYING_H)
+	var seat := Control.new()
+	seat.custom_minimum_size = sz
+	seat.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	seat.mouse_filter = Control.MOUSE_FILTER_STOP
+	if takeable:
+		var edge := Panel.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Palette.GOLD
+		sb.set_corner_radius_all(int(sz.x * 0.06) + 4)
+		sb.shadow_color = Color(Palette.GOLD, 0.35)
+		sb.shadow_size = 14
+		edge.add_theme_stylebox_override("panel", sb)
+		edge.position = Vector2(-4, -4)
+		edge.size = sz + Vector2(8, 8)
+		edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seat.add_child(edge)
+		seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if tex != null:
+		var pic := TextureRect.new()
+		pic.texture = tex
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_SCALE
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		pic.size = sz
+		if lying and not alone:
+			pic.size = Vector2(sz.y, sz.x)
+			pic.rotation = PI * 0.5
+			pic.position = Vector2(sz.x, 0)
+		pic.material = round_corners(pic.size.x / pic.size.y)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seat.add_child(pic)
+	else:
+		# No picture here (a guest without it): its name on a plain card.
+		var back := ColorRect.new()
+		var c: CardDef = engine.catalog.get_card(cid)
+		back.color = Palette.hero(c.color if c != null else "").darkened(0.45)
+		back.size = sz
+		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seat.add_child(back)
+		var name_l: Label = _centred(_card_name(cid), 18, Palette.FG)
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_l.size = sz
+		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seat.add_child(name_l)
+	if not takeable and not alone:
+		seat.modulate = Color(0.42, 0.42, 0.42)
+	zoomable(seat, cid)
+	if takeable:
+		seat.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				take.call())
+	return seat
 
 
 ## Combo offer (2026-11-07; Marko 2026-11-08, from the mockups): the second card of a pair was played.
