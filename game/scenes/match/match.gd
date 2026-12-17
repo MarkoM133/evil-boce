@@ -5575,8 +5575,8 @@ func demo_tokens_gone() -> void:
 
 ## Screenshot helper (Marko 2026-12-03, for the pile and hand icon mockups): the HUD at its fullest. A full hand
 ## of 10 and two tokens, three Assists on each side, equipment, cores and evolutions on the heroes, both
-## graveyards filled; player 1 in the Preroll with the hand raised. Open the Assist rows with
-## --setting=display/assist_row:true,display/assist_row_other:true. Use after demo_until_cards.
+## graveyards filled; player 1 in the Preroll with the hand raised. Use after
+## demo_until_cards.
 func demo_crowded() -> void:
 	_demo = true
 	state.phase = GameState.PHASE_PREROLL
@@ -7107,7 +7107,7 @@ func demo_evolved() -> void:
 			return
 
 
-## Screenshot helper: a Preroll card round with a hand, a graveyard and the deck piles.
+## Screenshot helper: a Preroll card round with a hand and a graveyard.
 func demo_piles() -> void:
 	_demo = true
 	state.phase = GameState.PHASE_PREROLL

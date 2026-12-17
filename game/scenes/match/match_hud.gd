@@ -74,11 +74,13 @@ const TOKEN_OUT_TIME: float = 0.8
 const HAND_HEIGHT: float = 210.0
 ## The hand's width.
 const HAND_WIDTH: float = 760.0
-## The deck and the graveyard: how big, how far from the left, and how far above the bottom.
-const PILE_SCALE: float = 0.75
-const PILES_X: float = 180.0
-const DECK_PILE_Y: float = -148.0
-const GRAVE_PILE_Y: float = -78.0
+## A player's counts (hand, deck, graveyard) at the end of its column: how tall their small cards are, the numbers'
+## size, and the ink of the tokens' "+1".
+const COUNTS_CARD_H: float = 24.0
+const COUNTS_FONT: int = 23
+const TOKEN_INK := Color(0.74, 0.58, 1.0)
+## How tall an Assist's picture in its box is.
+const ASSIST_PIC_H: float = 46.0
 const BANNER_TIME: float = 0.8
 ## How long a tag out of a hero's panel stays (plate_tag).
 const PLATE_TAG_TIME: float = 1.8
@@ -354,10 +356,11 @@ var _key_hint: Label
 var _mulligan_slot: int = -1
 var _fps: Label
 var _tray: HBoxContainer
-## Energy, bottom left: yours (big) and the opponent's (small, red) above it.
+## Your energy, bottom left. The other side's is in its column (_counts_strip).
 var _energy: EnergyDial
-var _energy_them: EnergyDial
-var _energy_them_label: Label
+## The other side's energy as last shown, and when it last dropped (msec): its number flashes then.
+var _energy_shown: Dictionary = {}
+var _energy_dropped: Dictionary = {}
 var _dialog: PanelContainer
 var _dialog_box: VBoxContainer
 var _over: Control
@@ -391,10 +394,9 @@ var pick_rolls: Dictionary = {}
 var pick_exits: Dictionary = {}
 ## Slot -> hex a local player clicked to walk to (pick W1), until CONFIRM WALK, a throw or a right click.
 var pick_walks: Dictionary = {}
-var _piles: VBoxContainer
 var _prompt_card: PanelContainer
-## The graveyard pile, left of the hand.
-var _grave_spot: Control
+## Slot -> the small deck in its column (_counts_strip): cards off the deck come from there.
+var _deck_pics: Dictionary = {}
 var _ball_choice: HBoxContainer
 var _choice_hero: String = ""
 var _choice_left_at: int = 0
@@ -531,28 +533,24 @@ func refresh() -> void:
 	_refresh_prompt()
 	# Not behind the starting hand: the hand and its two buttons say it all (Marko 2026-11-09).
 	_prompt_card.visible = not (_prompt.text.is_empty() and _detail.text.is_empty()) and not board_blocked()
-	_refresh_piles()
 	_refresh_dialog()
 	_refresh_over()
 
 
-## Your energy on the big dial (the hand's owner, else the first local seat), the opponent's on
-## the small red one with their name. Hidden before the first turn.
+## Your energy on the big dial (_dial_slot). Hidden before the first turn.
 func _refresh_energy() -> void:
 	var on: bool = state.turn > 0 and not state.players.is_empty()
 	_energy.visible = on
-	_energy_them.visible = on
-	_energy_them_label.visible = on
-	if not on:
-		return
+	if on:
+		_energy.set_value(state.player(_dial_slot()).energy, mini(state.turn, state.settings.max_energy), state.settings.max_energy)
+
+
+## Whose energy is on the big dial: the hand's owner, else the first local seat. The other side's is in its column.
+func _dial_slot() -> int:
 	var mine: int = hand_slot()
 	if mine < 0:
 		mine = local_slots[0] if not local_slots.is_empty() else 0
-	var them: int = engine.other_slot(state, mine)
-	var cap: int = mini(state.turn, state.settings.max_energy)
-	_energy.set_value(state.player(mine).energy, cap, state.settings.max_energy)
-	_energy_them.set_value(state.player(them).energy, cap, state.settings.max_energy)
-	_energy_them_label.text = "%s  %d/%d" % [player_name(them).to_upper(), state.player(them).energy, cap]
+	return mine
 
 
 ## "BATTLE 1 / 2 · LUFFY 5000 VS GIORNO 4000", each side in its team's colour.
@@ -1123,24 +1121,13 @@ func _build() -> void:
 		_rosters.append(col)
 
 	# Bottom left: what the game wants now.
-	# Bottom left corner: your energy big, the opponent's small and red just above it.
+	# Bottom left corner: your energy.
 	_energy = EnergyDial.new()
 	_energy.custom_minimum_size = Vector2(150, 150)
 	_energy.size = Vector2(150, 150)
 	_energy.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_energy.position = Vector2(14, -164)
 	add_child(_energy)
-	_energy_them = EnergyDial.new()
-	_energy_them.color = Palette.ACCENT
-	_energy_them.number_color = Palette.FG
-	_energy_them.size = Vector2(52, 52)
-	_energy_them.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_energy_them.position = Vector2(20, -226)
-	add_child(_energy_them)
-	_energy_them_label = UiTheme.label("", 15, Palette.ACCENT)
-	_energy_them_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_energy_them_label.position = Vector2(80, -210)
-	add_child(_energy_them_label)
 
 	var prompt_col := VBoxContainer.new()
 	prompt_col.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -1230,22 +1217,6 @@ func _build() -> void:
 	_tray.add_theme_constant_override("separation", 26)
 	add_child(_tray)
 
-	# The deck and the graveyard of the player whose hand shows: the graveyard left of the hand,
-	# the deck right of it (Marko 2026-10-26).
-	_piles = VBoxContainer.new()
-	# Small, one above the other beside the energy, clear of the hand (Marko 2026-11-08, from the mockups).
-	_piles.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_piles.position = Vector2(PILES_X, DECK_PILE_Y)
-	_piles.scale = Vector2.ONE * PILE_SCALE
-	_piles.add_theme_constant_override("separation", 18)
-	_piles.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_piles)
-	_grave_spot = Control.new()
-	_grave_spot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_grave_spot.position = Vector2(PILES_X, GRAVE_PILE_Y)
-	_grave_spot.scale = Vector2.ONE * PILE_SCALE
-	_grave_spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_grave_spot)
 	# The hand: a fan of cards at the bottom; it slides down when the mouse is over the table.
 	_damage_dim = ColorRect.new()
 	_damage_dim.color = Color(0, 0, 0, 0.38)
@@ -1490,59 +1461,20 @@ func _fill_roster(col: VBoxContainer, slot: int) -> void:
 		inv.text = "%d core%s to put back" % [p.inventory.size(), "" if p.inventory.size() == 1 else "s"]
 		inv.horizontal_alignment = align
 		col.add_child(inv)
-	if state.turn > 0 and not state.is_over() and not battle_cam:
-		col.add_child(_side_board(slot, right))
+	if state.turn > 0 and not state.is_over():
+		if not battle_cam:
+			col.add_child(_side_board(slot, right))
 		if not p.assists.is_empty():
-			col.add_child(_assist_board(p, slot, right))
-	# Your own deck and graveyard stand as piles by the hand (_refresh_piles); the counts here
-	# are for the other side (and for two players at one screen).
-	if local_slots.size() == 1 and local_slots[0] == slot:
-		return
-	# Not during setup (Marko 2026-11-06), as the piles by the hand.
+			col.add_child(_assist_box(p, slot, right))
+	# Not during setup (Marko 2026-11-06): no cards yet.
 	if intro_dice or state.phase == GameState.PHASE_SETUP_STAGES or state.phase == GameState.PHASE_SETUP_CORES:
 		return
-	# Under the heroes: what the player holds; the graveyard's cards on hover.
-	var info := Label.new()
-	info.add_theme_color_override("font_color", Palette.MUTED)
-	info.add_theme_font_size_override("font_size", 13)
-	info.text = "Hand %d  ·  Deck %d  ·  Grave %d" % [p.hand.size(), p.deck.size(), p.graveyard.size()]
-	info.horizontal_alignment = align
-	info.tooltip_text = "Graveyard: " + (", ".join(_card_names(p.graveyard)) if not p.graveyard.is_empty() else "empty")
-	info.mouse_filter = Control.MOUSE_FILTER_PASS
-	# A click shows the cards (open_graveyard).
-	info.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var gslot: int = slot
-	info.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed \
-				and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			open_graveyard(gslot))
-	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_right" if right else "margin_left", 18)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.add_child(info)
-	col.add_child(pad)
-	# Its tokens are open to everyone (GDD 10, 2026-11-14) and not part of the hand count: one violet name each,
-	# a click shows the card.
-	if not p.tokens.is_empty():
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_END if right else BoxContainer.ALIGNMENT_BEGIN
-		row.add_theme_constant_override("separation", 6)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		for cid: String in p.tokens:
-			var chip: UiShape = UiShape.chip("TOKEN · " + _card_name(cid), Color(0.23, 0.12, 0.47, 0.92), Color(0.9, 0.86, 1.0), 11, 20.0, 7.0)
-			chip.mouse_filter = Control.MOUSE_FILTER_STOP
-			chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			chip.tooltip_text = "A token: open to everyone, not in the hand count, gone at the end of the turn"
-			var show: String = cid
-			chip.gui_input.connect(func(e: InputEvent) -> void:
-				if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-					_show_big(show))
-			row.add_child(chip)
-		var tpad := MarginContainer.new()
-		tpad.add_theme_constant_override("margin_right" if right else "margin_left", 18)
-		tpad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tpad.add_child(row)
-		col.add_child(tpad)
+	# A little apart from what is in play above it.
+	var air := Control.new()
+	air.custom_minimum_size = Vector2(0, 2)
+	air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(air)
+	col.add_child(_counts_strip(p, slot, right))
 
 
 # --- token cards (GDD 10, Marko 2026-11-14; mockup token-ghost.html "A + rijec") ---
@@ -4579,12 +4511,12 @@ func _look_dialog(d: Dictionary, who: int) -> void:
 		buttons.add_child(_look_button("TAKE NONE" if not fits.is_empty() else "PUT THEM ON THE BOTTOM", fits.is_empty(), who, 0, "bottom"))
 		after.add_child(_centred("%s to the bottom of your deck in a random order   ·   %s: see a card big" % [
 			"The rest go" if not fits.is_empty() else "They go", GameSettings.key_name(GameSettings.key("card_zoom")).to_upper()], 15, Palette.MUTED))
-	_look_arrive(after)
+	_look_arrive(after, who)
 
 
 ## The cards come off the deck one after another, turning over on the way; then the gold edges light up, the cards
 ## that do not fit go dark and the buttons show.
-func _look_arrive(after: Control) -> void:
+func _look_arrive(after: Control, who: int) -> void:
 	var k: float = GameSettings.anim_scale()
 	var n: int = _look_seats.size()
 	# After a card that is still on its way back from the last look.
@@ -4601,7 +4533,7 @@ func _look_arrive(after: Control) -> void:
 	# Where the seats are is known once the window has laid itself out.
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var deck: Rect2 = _deck_spot()
+	var deck: Rect2 = _deck_spot(who)
 	for i: int in n:
 		if i >= _look_seats.size() or not is_instance_valid(_look_seats[i]):
 			return
@@ -4642,11 +4574,11 @@ func _look_answer(who: int, answer: int, back_to: String, taken: Control = null)
 	stage.set_anchors_preset(Control.PRESET_FULL_RECT)
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
-	# Cards that go under the deck slide in behind it.
-	if back_to == "bottom":
-		move_child(stage, _piles.get_index())
+	# Cards that go under the deck slide in behind it, and behind the strip it stands in.
+	if back_to == "bottom" and state.team_of(who) < _rosters.size():
+		move_child(stage, _rosters[state.team_of(who)].get_index())
 	var k: float = GameSettings.anim_scale()
-	var deck: Rect2 = _deck_spot()
+	var deck: Rect2 = _deck_spot(who)
 	var nth: int = 0
 	for seat: Control in _look_seats:
 		var mover: Control = seat.get_meta("mover")
@@ -4757,11 +4689,12 @@ func _show_found(cid: String, slot: int) -> void:
 	t.tween_callback(mover.queue_free)
 
 
-## Where the deck of the player here lies on the screen.
-func _deck_spot() -> Rect2:
-	if _piles != null and _piles.visible and _piles.get_child_count() > 0:
-		return (_piles.get_child(_piles.get_child_count() - 1) as Control).get_global_rect()
-	return Rect2(PILES_X, size.y + DECK_PILE_Y, 42, 58)
+## Where `slot`'s deck lies on the screen: the small one in its column.
+func _deck_spot(slot: int) -> Rect2:
+	if is_instance_valid(_deck_pics.get(slot)):
+		var pic: Control = _deck_pics[slot]
+		return pic.get_global_rect()
+	return Rect2(20, size.y * 0.6, 20, COUNTS_CARD_H)
 
 
 func _centred(text: String, font_size: int, ink: Color) -> Label:
@@ -4879,15 +4812,16 @@ func _look_turn(mover: Control, up: bool, wait: float, time: float) -> void:
 
 
 ## The back of a card: the logo on black, with the red rim of the deck by the hand.
-func _card_back(sz: Vector2) -> Control:
+func _card_back(sz: Vector2, rim: Color = Palette.ACCENT) -> Control:
 	var card := Panel.new()
 	card.name = "Back"
 	var short: float = minf(sz.x, sz.y)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color("1b1720")
-	sb.border_color = Palette.ACCENT
-	sb.set_border_width_all(maxi(1, int(short * 0.035)))
-	sb.set_corner_radius_all(int(short * 0.06))
+	sb.border_color = rim
+	# The smallest ones (_counts_strip) keep a rim that still shows.
+	sb.set_border_width_all(maxi(2, int(short * 0.035)))
+	sb.set_corner_radius_all(maxi(3, int(short * 0.06)))
 	card.add_theme_stylebox_override("panel", sb)
 	card.size = sz
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -7706,84 +7640,6 @@ func _equip_mini(cid: String, h: HeroState = null) -> Control:
 	return box
 
 
-## The piles by the hand: the graveyard left (its top card, faded; hover lists it, right click
-## shows it big), the deck right (a stack), each with its count. Hidden during setup.
-func _refresh_piles() -> void:
-	if _piles == null or state == null:
-		return
-	_clear(_piles)
-	_clear(_grave_spot)
-	var slot: int = hand_slot()
-	if slot < 0 and not local_slots.is_empty():
-		slot = local_slots[0]
-	var p: PlayerState = state.player(slot) if slot >= 0 else null
-	# Not while who starts is rolled or stages and cores are placed (Marko 2026-11-06): no cards yet.
-	var setup: bool = intro_dice or state.phase == GameState.PHASE_SETUP_STAGES or state.phase == GameState.PHASE_SETUP_CORES
-	# Nor behind the starting hand (Marko 2026-11-09): nothing to look at there yet.
-	_piles.visible = p != null and not setup and not board_blocked()
-	_grave_spot.visible = p != null and not setup and not board_blocked()
-	if not _piles.visible:
-		return
-	var top: String = p.graveyard[p.graveyard.size() - 1] if not p.graveyard.is_empty() else ""
-	var grave: Control = _pile(top, "GRAVE %d" % p.graveyard.size(), false)
-	grave.tooltip_text = "Graveyard: " + (", ".join(_card_names(p.graveyard)) if not p.graveyard.is_empty() else "empty")
-	var who: int = slot
-	grave.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	grave.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed \
-				and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			open_graveyard(who))
-	zoomable(grave, top)
-	_grave_spot.add_child(grave)
-	_piles.add_child(_pile("", "DECK %d" % p.deck.size(), true))
-
-
-## One pile: a face-down stack (deck) or the top card faded (graveyard; an empty slot when none),
-## its count on a dark tab under it.
-func _pile(cid: String, count: String, face_down: bool) -> Control:
-	var box := Control.new()
-	box.custom_minimum_size = Vector2(56, 78)
-	box.mouse_filter = Control.MOUSE_FILTER_STOP
-	var layers: int = 3 if face_down else 1
-	for i: int in layers:
-		var k: int = layers - 1 - i
-		var card := Panel.new()
-		var sb := StyleBoxFlat.new()
-		sb.set_corner_radius_all(5)
-		sb.set_border_width_all(2)
-		sb.border_color = Color("141110")
-		sb.bg_color = Palette.ACCENT.darkened(0.15 * k) if face_down else Color(0.42, 0.37, 0.33, 0.45 if cid.is_empty() else 0.9)
-		card.add_theme_stylebox_override("panel", sb)
-		card.position = Vector2(2.0 * k, -2.0 * k)
-		card.size = Vector2(56, 78)
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(card)
-	if not face_down and not cid.is_empty():
-		var tex: Texture2D = db.thumb(cid) if db != null else null
-		if tex != null:
-			var pic := TextureRect.new()
-			pic.texture = tex
-			pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			pic.position = Vector2(3, 3)
-			pic.size = Vector2(50, 72)
-			# A landscape card (an evolution) stands upright, as in the hand (playtest 2026-11-07: it
-			# lay across the pile): a quarter turn about its top left corner, moved back in.
-			if tex.get_width() > tex.get_height():
-				pic.stretch_mode = TextureRect.STRETCH_SCALE
-				pic.size = Vector2(72, 50)
-				pic.rotation = PI * 0.5
-				pic.position = Vector2(53, 3)
-			pic.modulate = Color(1, 1, 1, 0.7)
-			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			box.add_child(pic)
-	var tab: UiShape = UiShape.chip(count, Color("141110"), Palette.FG, 12, 18.0, 6.0)
-	tab.position = Vector2(-4, 66)
-	tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(tab)
-	return box
-
-
 ## Whether the mouse is on the Roll / Stay under a ball.
 ## The hero whose Roll / Stay shows under its ball, "" when hidden.
 func ball_choice_hero() -> String:
@@ -8088,97 +7944,209 @@ func _place_fig_tip() -> void:
 ## is one bar the whole width, ASSISTS n/3 and the chevron where the stage box has it; a click on it opens the row of
 ## each one's picture and name, and a click folds it again. Hovering a card shows it big (a right click too, as on a
 ## hero panel).
-func _assist_board(p: PlayerState, slot: int, right: bool) -> Control:
+## A slanted box of `slot`'s column round `inside`, with its colour on the edge: as wide as a hero panel, or only as
+## what is in it needs (`wide` false).
+func _column_box(inside: Control, slot: int, right: bool, wide: bool, pad: int) -> HeroSlice:
 	var box := HeroSlice.new()
 	box.set_mirrored(right)
 	box.art_w = 0.0
 	box.bg = Palette.PANEL_SOLID
 	box.color_edge = Palette.team(state.team_of(slot))
-	box.custom_minimum_size = Vector2(ROSTER_WIDTH, 40)
 	box.size_flags_horizontal = Control.SIZE_SHRINK_END if right else Control.SIZE_SHRINK_BEGIN
 	var cut: int = int(HeroSlice.CUT) + 8
 	box.content.add_theme_constant_override("margin_left", cut)
 	box.content.add_theme_constant_override("margin_right", cut)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.content.add_child(col)
+	box.content.add_theme_constant_override("margin_top", pad)
+	box.content.add_theme_constant_override("margin_bottom", pad)
+	box.content.add_child(inside)
+	var least: float = ROSTER_WIDTH if wide else 0.0
+	box.custom_minimum_size = Vector2(least, 20)
 	var fit := func() -> void:
 		if is_instance_valid(box):
-			box.custom_minimum_size.y = box.content.get_combined_minimum_size().y
+			var need: Vector2 = box.content.get_combined_minimum_size()
+			box.custom_minimum_size = Vector2(maxf(least, need.x), need.y)
 	box.content.minimum_size_changed.connect(fit)
 	fit.call_deferred()
-	var own: bool = local_slots.has(slot)
-	var open: bool = GameSettings.assist_row(own)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	head.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
-	head.mouse_filter = Control.MOUSE_FILTER_STOP
-	head.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	head.tooltip_text = "Open or fold the assists (they stand on the table too)"
-	head.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			head.accept_event()
-			GameSettings.set_value("display", "assist_row" if own else "assist_row_other", not open)
-			refresh())
-	head.add_child(UiTheme.label("ASSISTS" if own else "%s ASSISTS" % player_name(slot).to_upper(), 12,
-		Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3)))
-	head.add_child(UiTheme.label("%d/%d" % [p.assists.size(), state.settings.assist_limit], 12, Palette.MUTED))
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head.add_child(spacer)
-	var chev_room := Control.new()
-	chev_room.custom_minimum_size = FOLD_CHEVRON_SIZE
-	chev_room.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head.add_child(chev_room)
-	var chev: Control = _fold_chevron(open)
-	box.add_child(chev)
-	var place_chev := func() -> void:
-		var inner: float = box.edge_inner_x(FOLD_CHEVRON_Y + FOLD_CHEVRON_SIZE.y * 0.5)
-		chev.position = Vector2(inner + FOLD_CHEVRON_GAP - FOLD_CHEVRON_INK.x if right else inner - FOLD_CHEVRON_GAP - FOLD_CHEVRON_INK.y, FOLD_CHEVRON_Y)
-	box.resized.connect(place_chev)
-	col.add_child(head)
-	if not open:
-		return box
-	var cards := HBoxContainer.new()
-	cards.add_theme_constant_override("separation", 12)
-	cards.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
-	cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(cards)
-	for cid: String in p.assists:
-		var card: CardDef = engine.catalog.get_card(cid)
-		var cell := HBoxContainer.new()
-		cell.add_theme_constant_override("separation", 6)
-		cell.mouse_filter = Control.MOUSE_FILTER_STOP
-		cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		cell.tooltip_text = _card_tip("%s\n%s" % [card.name, card.text]) if card != null else ""
-		var tex: Texture2D = db.thumb(cid) if db != null else null
-		if tex != null:
-			var pic := TextureRect.new()
-			pic.texture = tex
-			pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			pic.stretch_mode = TextureRect.STRETCH_SCALE
-			pic.custom_minimum_size = Vector2(30, 42)
-			pic.material = round_corners()
-			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			cell.add_child(pic)
-		var name_l: Label = UiTheme.label(card.name if card != null else cid, 16, Palette.FG)
-		name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(name_l)
-		cell.mouse_entered.connect(func() -> void:
-			_hover_cid = cid
-			_show_big(cid))
-		cell.mouse_exited.connect(func() -> void:
-			if _hover_cid == cid:
-				_hover_cid = ""
-			if _big_cid == cid:
-				_show_big(""))
-		cell.gui_input.connect(func(e: InputEvent) -> void:
-			_card_click(e, cid))
-		cards.add_child(cell)
 	return box
+
+
+## The Assists in play in a box of their own (Marko 2026-12-17, pick P1: they ran together with hand, deck and
+## graveyard): each its picture on a slant like the stages above, a free place an outline. Their figures stand on
+## the table too.
+func _assist_box(p: PlayerState, slot: int, right: bool) -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var own: bool = local_slots.has(slot)
+	var word: Label = UiTheme.label("ASSISTS", 12, Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3))
+	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
+	word.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(word)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row)
+	for i: int in maxi(state.settings.assist_limit, p.assists.size()):
+		row.add_child(_assist_pic(p.assists[i] if i < p.assists.size() else ""))
+	return _column_box(col, slot, right, true, 4)
+
+
+func _assist_pic(cid: String) -> HeroSlice:
+	var t := HeroSlice.new()
+	# All picture.
+	t.art_w = 400.0
+	t.bg = Color(0, 0, 0, 0)
+	t.custom_minimum_size = Vector2(60, ASSIST_PIC_H)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if cid.is_empty():
+		t.art_fallback = Color(0, 0, 0, 0)
+		t.outline = Color(0.55, 0.5, 0.45, 0.45)
+		t.outline_width = 1.5
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return t
+	t.art = db.thumb(cid) if db != null else null
+	t.art_region = Rect2(0.13, 0.125, 0.76, 0.36)
+	var card: CardDef = engine.catalog.get_card(cid)
+	t.tooltip_text = _card_tip("%s\n%s" % [card.name, card.text]) if card != null else ""
+	zoomable(t, cid)
+	return t
+
+
+## The end of a player's column: hand, deck and graveyard as small cards with their numbers, the tokens as a violet
+## "+1" by the hand, the other side's energy first (Marko 2026-12-17, pick P1 with the colour edge). Narrower than
+## the boxes of what is in play. A click on the graveyard lays it out.
+func _counts_strip(p: PlayerState, slot: int, right: bool) -> Control:
+	var h: float = COUNTS_CARD_H
+	var w: float = roundf(h * CARD_SIZE.x / CARD_SIZE.y)
+	var team: Color = Palette.team(state.team_of(slot))
+	var energy: bool = state.turn > 0 and slot != _dial_slot()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14 if energy else 20)
+	row.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if energy:
+		var gem: UiShape = UiShape.make(UiShape.Kind.DIAMOND, team, Vector2(h, h) * 0.92)
+		var e: HBoxContainer = _count_pair(gem, p.energy, team.lightened(0.25))
+		e.tooltip_text = "Energy %d of %d" % [p.energy, mini(state.turn, state.settings.max_energy)]
+		_flash_energy(e, slot, p.energy)
+		row.add_child(e)
+	# The hand: two backs fanned out.
+	var fan := Control.new()
+	fan.custom_minimum_size = Vector2(w * 1.55, h)
+	for lean: Vector2 in [Vector2(0.0, -12.0), Vector2(0.5, 10.0)]:
+		var back: Control = _card_back(Vector2(w, h), team)
+		back.position = Vector2(lean.x * w, 0)
+		back.pivot_offset = Vector2(w * 0.5, h)
+		back.rotation_degrees = lean.y
+		fan.add_child(back)
+	var hand: HBoxContainer = _count_pair(fan, p.hand.size())
+	hand.tooltip_text = "Cards in hand: %d" % p.hand.size()
+	if not p.tokens.is_empty():
+		# Open to everyone (GDD 10, 2026-11-14) and not part of the hand count: a click shows them, one after another.
+		hand.get_child(1).add_child(UiTheme.label("+%d" % p.tokens.size(), COUNTS_FONT, TOKEN_INK))
+		hand.tooltip_text += "\nTokens: %s (open to everyone, gone at the end of the turn). Click to see." % ", ".join(_card_names(p.tokens))
+		hand.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var tokens: PackedStringArray = p.tokens.duplicate()
+		var next: Array[int] = [0]
+		hand.gui_input.connect(func(e: InputEvent) -> void:
+			if _left_click(e):
+				_show_big(tokens[next[0] % tokens.size()])
+				next[0] += 1)
+	row.add_child(hand)
+	# The deck: a small stack.
+	var pile := Control.new()
+	pile.custom_minimum_size = Vector2(w + 3.0, h)
+	for k: float in [3.0, 1.5, 0.0]:
+		var back: Control = _card_back(Vector2(w, h - 3.0), team)
+		back.position = Vector2(k, 3.0 - k)
+		pile.add_child(back)
+	var deck: HBoxContainer = _count_pair(pile, p.deck.size())
+	deck.tooltip_text = "Cards in the deck: %d" % p.deck.size()
+	_deck_pics[slot] = pile
+	row.add_child(deck)
+	# The graveyard: its top card.
+	var top: String = p.graveyard[p.graveyard.size() - 1] if not p.graveyard.is_empty() else ""
+	var grave: HBoxContainer = _count_pair(_grave_card(top, Vector2(w, h)), p.graveyard.size())
+	grave.tooltip_text = "Graveyard: " + (", ".join(_card_names(p.graveyard)) if not p.graveyard.is_empty() else "empty")
+	grave.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	grave.gui_input.connect(func(e: InputEvent) -> void:
+		if _left_click(e):
+			open_graveyard(slot))
+	zoomable(grave, top)
+	row.add_child(grave)
+	return _column_box(row, slot, right, false, 4)
+
+
+static func _left_click(e: InputEvent) -> bool:
+	var b := e as InputEventMouseButton
+	return b != null and b.pressed and b.button_index == MOUSE_BUTTON_LEFT
+
+
+## A small picture and its number beside it; the pair takes the mouse.
+func _count_pair(pic: Control, n: int, ink: Color = Palette.FG) -> HBoxContainer:
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 4)
+	pair.mouse_filter = Control.MOUSE_FILTER_STOP
+	pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pair.add_child(pic)
+	var nums := HBoxContainer.new()
+	nums.add_theme_constant_override("separation", 0)
+	nums.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nums.add_child(UiTheme.label(str(n), COUNTS_FONT, ink))
+	pair.add_child(nums)
+	return pair
+
+
+## The other side spent energy: its number flashes, as the big dial does for yours.
+func _flash_energy(pair: Control, slot: int, now: int) -> void:
+	if now < JsonUtil.as_int(_energy_shown.get(slot, now)):
+		_energy_dropped[slot] = Time.get_ticks_msec()
+	_energy_shown[slot] = now
+	# The column is rebuilt on every refresh: what is left of the flash goes on.
+	var left: float = 0.4 - (Time.get_ticks_msec() - JsonUtil.as_int(_energy_dropped.get(slot, -1000))) * 0.001
+	if left <= 0.0:
+		return
+	pair.modulate = Color.WHITE.lerp(Color(2.2, 2.2, 2.2), left / 0.4)
+	pair.create_tween().tween_property(pair, "modulate", Color.WHITE, left)
+
+
+## The graveyard's top card, small, dimmed and a little turned; an empty place when there is none.
+func _grave_card(top: String, sz: Vector2) -> Control:
+	var seat := Control.new()
+	seat.custom_minimum_size = sz
+	var card := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("141110") if not top.is_empty() else Color(0.42, 0.37, 0.33, 0.22)
+	sb.border_color = Color("141110") if not top.is_empty() else Color(0.55, 0.5, 0.45, 0.5)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	card.add_theme_stylebox_override("panel", sb)
+	card.size = sz
+	card.pivot_offset = sz * 0.5
+	card.rotation_degrees = -6.0
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seat.add_child(card)
+	var tex: Texture2D = db.thumb(top) if db != null and not top.is_empty() else null
+	if tex == null:
+		return seat
+	var pic := TextureRect.new()
+	pic.texture = tex
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_SCALE
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	pic.material = round_corners()
+	pic.position = Vector2.ONE
+	pic.size = sz - Vector2(2, 2)
+	# A landscape card (an evolution) stands upright, as in the hand (playtest 2026-11-07).
+	if tex.get_width() > tex.get_height():
+		pic.size = Vector2(sz.y - 2.0, sz.x - 2.0)
+		pic.rotation = PI * 0.5
+		pic.position = Vector2(sz.x - 1.0, 1)
+	pic.modulate = Color(0.74, 0.74, 0.74)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(pic)
+	return seat
 
 
 func _fold_chevron(open: bool) -> Control:

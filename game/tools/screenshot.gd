@@ -35,7 +35,7 @@ func _run() -> void:
 		var at: PackedStringArray = kv[0].split("/", true, 1)
 		if kv.size() == 2 and at.size() == 2:
 			GameSettings.in_memory = true
-			# "true", "false" and numbers as such (an Assist row open: display/assist_row:true); words stay words.
+			# "true", "false" and numbers as such (the stage box folded: display/stage_strip:false); words stay words.
 			var parsed: Variant = str_to_var(kv[1])
 			GameSettings.set_value(at[0], at[1], parsed if parsed != null else kv[1])
 	GameSettings.apply_quality(self)
