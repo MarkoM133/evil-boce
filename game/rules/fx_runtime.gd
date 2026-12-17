@@ -967,6 +967,56 @@ func grave_count(s: GameState, slot: int, tag: String) -> int:
 	return n
 
 
+## What in play counts `slot`'s graveyard, in the order of sources(): the mark beside the pile and the gold cards in it.
+## A card in a hand is not here, it would tell the other side what is held. Each:
+##   "card" CardDef, "hero" its hero's id or "", "tag" the counted tag and "n" how many there are;
+##   "times" how often the effect holds now (0: not yet), "need" how many cards one time takes;
+##   "other" and "other_n" the tag it is compared with (GRAVE_MORE), else "" and 0;
+##   "verb", "stat" (of a BUFF) and "amount" (all times together, 0 when the verb has no number).
+func grave_watch(s: GameState, slot: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for src: Dictionary in sources(s):
+		if JsonUtil.as_int(src["player"]) != slot:
+			continue
+		var card: CardDef = src["card"]
+		var hero: HeroState = src["hero"]
+		for e: FxEffect in card.effects:
+			if e.actions.is_empty():
+				continue
+			var act: Dictionary = e.actions[0]
+			var args: PackedStringArray = JsonUtil.as_strings(act.get("args", []))
+			var at: int = args.find("PER")
+			var tag: String = ""
+			var other: String = ""
+			var need: int = 1
+			var per: bool = at >= 0 and at + 2 < args.size() and args[at + 1] == "GRAVE"
+			if per:
+				tag = args[at + 2]
+				need = maxi(args[at + 3].to_int() if at + 3 < args.size() else 1, 1)
+			elif e.cond == "GRAVE" and not e.cond_args.is_empty():
+				tag = e.cond_args[0]
+				need = maxi(e.cond_args[1].to_int() if e.cond_args.size() > 1 else 1, 1)
+			elif e.cond == "GRAVE_MORE" and e.cond_args.size() >= 2:
+				tag = e.cond_args[0]
+				other = e.cond_args[1]
+			else:
+				continue
+			var n: int = grave_count(s, slot, tag)
+			var other_n: int = grave_count(s, slot, other) if not other.is_empty() else 0
+			@warning_ignore("integer_division")
+			var times: int = n / need
+			if not per:
+				times = int(n > other_n) if not other.is_empty() else int(n >= need)
+			var verb: String = str(act.get("verb", ""))
+			var number: String = args[1 if verb == "BUFF" else 0] if args.size() > (1 if verb == "BUFF" else 0) else ""
+			out.append({"card": card, "hero": hero.id if hero != null else "",
+				"tag": tag.trim_prefix("{").trim_suffix("}"), "n": n, "need": need, "times": times,
+				"other": other.trim_prefix("{").trim_suffix("}"), "other_n": other_n,
+				"verb": verb, "stat": args[0] if verb == "BUFF" else "",
+				"amount": number.to_int() * times if number.is_valid_int() else 0})
+	return out
+
+
 ## OPP_PLAYED <TURN|BATTLE> {Tag} [{Tag}…]: an opponent played a card with one of the tags this turn, or in the
 ## battle the context is about.
 func _opp_played(s: GameState, ctx: Dictionary, args: PackedStringArray) -> bool:

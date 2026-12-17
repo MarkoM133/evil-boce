@@ -782,6 +782,39 @@ func test_the_opponents_cards_give_less_power_for_each_tagged_card_in_the_gravey
 	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), now + 8000, "only the Keeper's own graveyard counts")
 
 
+func test_the_mark_beside_the_graveyard_says_what_counts_it() -> void:
+	var s: GameState = _state("TD-056")
+	var keeper: HeroState = _on_map(s, "p1:TD-056", Hex.offset_to_axial(3, 3))
+	s.player(1).graveyard = PackedStringArray(["TD-048", "TX-010", "TD-048", "TD-054", "TD-054", "TD-101"])
+	s.player(0).graveyard = PackedStringArray(["TD-048"])
+	var list: Array[Dictionary] = engine.fx.grave_watch(s, 1)
+	assert_eq(list.size(), 1)
+	assert_eq(str(list[0]["hero"]), keeper.id)
+	assert_eq(str(list[0]["tag"]), "Haki")
+	assert_eq([list[0]["n"], list[0]["need"], list[0]["times"], list[0]["amount"]], [5, 2, 2, 2000])
+	assert_eq(engine.fx.grave_watch(s, 0), [] as Array[Dictionary], "the other side has nothing in play that counts")
+	s.player(1).graveyard = PackedStringArray(["TD-048"])
+	list = engine.fx.grave_watch(s, 1)
+	assert_eq([list[0]["n"], list[0]["times"], list[0]["amount"]], [1, 0, 0], "one short of the first 1000")
+	# A card that is only held tells nothing.
+	s.player(0).hand = PackedStringArray(["TD-025", "TD-026"])
+	assert_eq(engine.fx.grave_watch(s, 0), [] as Array[Dictionary])
+	# A hero that is out counts no more.
+	keeper.zone = HeroState.ZONE_KO
+	assert_eq(engine.fx.grave_watch(s, 1), [] as Array[Dictionary])
+
+
+func test_the_mark_for_more_of_one_tag_than_the_other() -> void:
+	var s: GameState = _state("TD-029")
+	_on_map(s, "p1:TD-029", Hex.offset_to_axial(3, 3))
+	_grave(s, 1, ["TA-049", "TA-012"])
+	var list: Array[Dictionary] = engine.fx.grave_watch(s, 1)
+	assert_eq(list.size(), 2, "a line for each way round")
+	assert_eq([list[0]["n"], list[0]["other_n"], list[0]["times"]], [2, 1, 1])
+	assert_eq([list[0]["verb"], list[0]["stat"], list[0]["amount"]], ["BUFF", "KB", 2])
+	assert_eq([list[1]["n"], list[1]["other_n"], list[1]["times"]], [1, 2, 0])
+
+
 # --- gained tags, heroes picked out by a tag, payments, stone, KO, heroes held still ------------------
 
 func test_tags_and_statuses_read() -> void:

@@ -244,6 +244,8 @@ var _pass_wait: float = -1.0
 var _clocks: Dictionary = {}
 var _clock_rng := RandomNumberGenerator.new()
 var _press_on_empty: bool = false
+## Where the left button went down: let go at the same place it was a click, not a drag of the table.
+var _press_at: Vector2 = Vector2.ZERO
 var _menu: Control
 ## The match log beside the pause menu (its Log button).
 var _menu_log: PanelContainer
@@ -4824,7 +4826,8 @@ func _replay_input(event: InputEvent) -> void:
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		match GameSettings.logical_key((event as InputEventKey).keycode):
 			KEY_ESCAPE:
-				_toggle_menu()
+				if not hud.put_away():
+					_toggle_menu()
 			KEY_SPACE:
 				_toggle_play()
 			KEY_RIGHT:
@@ -4838,6 +4841,10 @@ func _replay_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			cam.begin_drag(OrbitCamera.Drag.PAN if mb.pressed else OrbitCamera.Drag.NONE)
+			if mb.pressed:
+				_press_at = get_viewport().get_mouse_position()
+			else:
+				_close_grave_by_click()
 	if event is InputEventMouseMotion and not cam.is_dragging():
 		_set_hover(_hero_under_mouse(), true)
 	cam.handle_input(event)
@@ -4848,7 +4855,9 @@ func _on_key(k: InputEventKey) -> void:
 		return
 	match GameSettings.logical_key(k.keycode):
 		KEY_ESCAPE:
-			if hud.is_targeting():
+			if hud.put_away():
+				pass
+			elif hud.is_targeting():
 				hud.cancel_targeting()
 			elif _sling.is_aiming():
 				_sling.cancel()
@@ -4901,6 +4910,7 @@ func _on_left(pressed: bool) -> void:
 		# A click on the table puts a PASS offer away (a click on the ball offers it again).
 		hud.hide_ball_pass()
 		_press_on_empty = false
+		_press_at = get_viewport().get_mouse_position()
 		var item: String = _setup_item()
 		if not item.is_empty() and _hero_under_mouse().is_empty():
 			_place_at_mouse(item)
@@ -4988,7 +4998,15 @@ func _on_left(pressed: bool) -> void:
 		_release_aim()
 		return
 	cam.begin_drag(OrbitCamera.Drag.NONE)
+	if _press_on_empty:
+		_close_grave_by_click()
 	_press_on_empty = false
+
+
+## A click on the bare table puts an open graveyard away; one that does something, or a drag, leaves it open.
+func _close_grave_by_click() -> void:
+	if _press_at.distance_to(get_viewport().get_mouse_position()) < 8.0:
+		hud.close_graveyard()
 
 
 ## Starts aiming when `id` is a local player's activated hero that still has to aim.

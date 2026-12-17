@@ -345,6 +345,13 @@ var menu_open: bool = false
 var hand_leaving: int = -1
 var _ribbon: HBoxContainer
 var _rosters: Array[VBoxContainer] = []
+## The open graveyard (GraveDrawer), or null; the last thing over it in its column; and that it lies in its place, so
+## what it covers there is out of sight.
+var _grave: GraveDrawer = null
+var _grave_under: Dictionary[int, Control] = {}
+var _grave_lies: bool = false
+## The drawer on its way out.
+var _leaving_grave: GraveDrawer = null
 var _kicker: Label
 ## The move timer over the prompt (set_clock).
 var _clock: Label
@@ -455,6 +462,8 @@ var battle_cam: bool = false
 var _letterbox: Array[ColorRect] = []
 ## The big card above the hand (GDD 11): the card under the mouse ("" = none) and the one shown.
 var _hover_cid: String = ""
+## That card is not one of the hand (a graveyard, a stage box …): the dial does not count what it would cost.
+var _hover_elsewhere: bool = false
 ## The hero panel now drawn for each hero id (the panel hover looks them up).
 var _slice_of: Dictionary[String, Control] = {}
 ## Tags out of the hero panels (plate_tag): their layer, and the one showing for each hero.
@@ -528,6 +537,7 @@ func refresh() -> void:
 	for slot: int in state.players.size():
 		if slot < _rosters.size():
 			_fill_roster(_rosters[slot], slot)
+	_refresh_grave()
 	# The hand first: a freshly dealt starting hand says when its buttons may come.
 	_refresh_hand()
 	_refresh_prompt()
@@ -1480,6 +1490,7 @@ func _fill_roster(col: VBoxContainer, slot: int) -> void:
 			continue
 		col.add_child(_hero_slice(h, right))
 	# Under the third hero, so it does not push the heroes down (playtest 2026-10-30).
+	_grave_under[slot] = col.get_child(col.get_child_count() - 1) as Control
 	if not p.inventory.is_empty():
 		var inv := Label.new()
 		inv.add_theme_color_override("font_color", Palette.GOLD)
@@ -1487,6 +1498,8 @@ func _fill_roster(col: VBoxContainer, slot: int) -> void:
 		inv.text = "%d core%s to put back" % [p.inventory.size(), "" if p.inventory.size() == 1 else "s"]
 		inv.horizontal_alignment = align
 		col.add_child(inv)
+		_grave_under[slot] = inv
+	var under: int = col.get_child_count()
 	if state.turn > 0 and not state.is_over():
 		if not battle_cam:
 			col.add_child(_side_board(slot, right))
@@ -1501,6 +1514,17 @@ func _fill_roster(col: VBoxContainer, slot: int) -> void:
 	air.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(air)
 	col.add_child(_counts_strip(p, slot, right))
+	if _grave != null and _grave_lies and _grave.slot == slot:
+		# Their places stay (the deck's cards fly from there), only not seen and not under the mouse.
+		for i: int in range(under, col.get_child_count()):
+			_put_out(col.get_child(i) as Control)
+
+
+static func _put_out(c: Control) -> void:
+	c.modulate.a = 0.0
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for n: Node in c.find_children("*", "Control", true, false):
+		(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 # --- token cards (GDD 10, Marko 2026-11-14; mockup token-ghost.html "A + rijec") ---
@@ -2764,12 +2788,13 @@ func _process(delta: float) -> void:
 	if _hand_box == null or state == null:
 		return
 	_place_energy_rows()
+	_place_grave()
 	_fit_tug()
 	# A card under the mouse shows on the dial what would be left after paying for it.
 	if _energy != null and _energy.visible:
 		var left: int = -1
 		var slot: int = hand_slot()
-		if not _hover_cid.is_empty() and slot >= 0 and state.player(slot).hand.has(_hover_cid):
+		if not _hover_cid.is_empty() and not _hover_elsewhere and slot >= 0 and state.player(slot).hand.has(_hover_cid):
 			var c: CardDef = engine.catalog.get_card(_hover_cid)
 			if c != null:
 				var cost: int = engine.card_cost(state, state.player(slot), c)
@@ -3585,6 +3610,7 @@ func _drag_input(event: InputEvent) -> bool:
 ## The mouse is on card `cid`; with the zoom key held, the big card follows it.
 func _hovered(cid: String) -> void:
 	_hover_cid = cid
+	_hover_elsewhere = false
 	if GameSettings.zoom_mode() == "hold" and Input.is_key_pressed(GameSettings.key("card_zoom")):
 		_show_big(cid)
 
@@ -3597,7 +3623,9 @@ func zoomable(c: Control, cid: String) -> void:
 		return
 	if c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
 		c.mouse_filter = Control.MOUSE_FILTER_PASS
-	c.mouse_entered.connect(func() -> void: _hovered(cid))
+	c.mouse_entered.connect(func() -> void:
+		_hovered(cid)
+		_hover_elsewhere = true)
 	c.mouse_exited.connect(func() -> void:
 		if _hover_cid == cid:
 			_hover_cid = "")
@@ -7677,77 +7705,131 @@ func ball_choice_has_mouse() -> bool:
 			and _ball_choice.get_global_rect().grow(8).has_point(get_global_mouse_position())
 
 
-## A player's graveyard laid out as cards over the table (Marko 2026-10-26): the latest first;
-## hover a card for its text, right click (or Alt) shows it big, a click anywhere else closes it.
+## A click on a graveyard: its drawer comes out under that player's heroes (GraveDrawer, Marko 2026-12-17), or goes
+## back in. By tag at once when something in play counts it, else the newest card first.
 func open_graveyard(slot: int) -> void:
-	var p: PlayerState = state.player(slot) if state != null else null
-	if p == null:
+	if state == null or slot < 0 or slot >= mini(state.players.size(), _rosters.size()):
 		return
-	var overlay := Control.new()
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(overlay)
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.7)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.add_child(dim)
-	overlay.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed:
-			var b: MouseButton = (e as InputEventMouseButton).button_index
-			overlay.accept_event()
-			# The wheel scrolls the cards (playtest 2026-11-07: it closed the window and zoomed the map).
-			if b == MOUSE_BUTTON_LEFT or b == MOUSE_BUTTON_RIGHT:
-				overlay.queue_free())
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.add_child(center)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 14)
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(col)
-	var title: Label = UiTheme.label("%s · GRAVEYARD  %d" % [player_name(slot).to_upper(), p.graveyard.size()], 34)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
-	if p.graveyard.is_empty():
-		var none: Label = UiTheme.label("No cards yet", 22, Palette.DIM)
-		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		col.add_child(none)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(minf(size.x - 120.0, 1180.0), minf(size.y - 220.0, 640.0))
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.visible = not p.graveyard.is_empty()
-	col.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.columns = maxi(1, int((scroll.custom_minimum_size.x + 12.0) / 172.0))
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	scroll.add_child(grid)
-	for i: int in range(p.graveyard.size() - 1, -1, -1):
-		var cid: String = p.graveyard[i]
-		var card: CardDef = engine.catalog.get_card(cid)
-		var tex: Texture2D = db.large(cid) if db != null and db.large(cid) != null else (db.thumb(cid) if db != null else null)
-		var cell := Control.new()
-		cell.custom_minimum_size = Vector2(160, 224)
-		cell.mouse_filter = Control.MOUSE_FILTER_PASS
-		if card != null:
-			cell.tooltip_text = _card_tip("%s\n%s" % [card.name, card.text])
-		var pic := TextureRect.new()
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic.texture = tex
-		pic.size = Vector2(160, 224)
-		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if tex != null and tex.get_width() > tex.get_height():
-			# Upright, as in the hand.
-			pic.stretch_mode = TextureRect.STRETCH_SCALE
-			pic.size = Vector2(224, 160)
-			pic.rotation = PI * 0.5
-			pic.position = Vector2(160, 0)
-		cell.add_child(pic)
-		zoomable(cell, cid)
-		grid.add_child(cell)
+	if _grave != null and _grave.slot == slot:
+		close_graveyard()
+		return
+	var by_tag: bool = engine.fx.grave_watch(state, slot).any(func(w: Dictionary) -> bool: return not grave_mark_words(w, slot).is_empty())
+	show_graveyard(slot, by_tag)
+
+
+func show_graveyard(slot: int, by_tag: bool) -> void:
+	if _grave != null and _grave.slot == slot:
+		if _grave.by_tag != by_tag:
+			_grave.by_tag = by_tag
+			_grave.fill()
+			_grave.to_top()
+		return
+	close_graveyard()
+	# What lay under the mouse goes out of sight, and no mouse_exited comes from it.
+	_hover_cid = ""
+	var d := GraveDrawer.new()
+	d.setup(self, slot, slot == 1, by_tag)
+	_grave = d
+	_grave_lies = false
+	add_child(d)
+	# Over the columns and the table, under the buttons, the hand, the banners and the windows.
+	move_child(d, _energy.get_index())
+	_place_grave()
+	d.slide(true, func() -> void:
+		if _grave == d:
+			_grave_lies = true
+			_fill_roster(_rosters[slot], slot))
+
+
+## The drawer goes back in. False when none was open.
+func close_graveyard() -> bool:
+	if _grave == null:
+		return false
+	var d: GraveDrawer = _grave
+	_grave = null
+	_hover_cid = ""
+	if _grave_lies:
+		_grave_lies = false
+		_fill_roster(_rosters[d.slot], d.slot)
+	d.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	d.slide(false, d.queue_free)
+	_leaving_grave = d
+	return true
+
+
+## Esc: puts away what was opened to be read, the big card before the graveyard. False when nothing was open.
+func put_away() -> bool:
+	if not _big_cid.is_empty():
+		_show_big("")
+		return true
+	return close_graveyard()
+
+
+func graveyard_open() -> bool:
+	return _grave != null
+
+
+## The open drawer follows the match; it goes when there is nothing to show it over.
+func _refresh_grave() -> void:
+	if _grave == null:
+		return
+	if board_blocked() or state.is_over() or state.turn <= 0 or _grave.slot >= state.players.size():
+		close_graveyard()
+	else:
+		_grave.fill()
+
+
+## Every frame: under the last hero of its column, down to a little over the energy dial on the left (the Assists on
+## the table stay in sight there) and to the buttons on the right.
+func _place_grave() -> void:
+	for d: GraveDrawer in [_grave, _leaving_grave if is_instance_valid(_leaving_grave) else null] as Array[GraveDrawer]:
+		if d == null:
+			continue
+		var over: Control = _grave_under.get(d.slot) if is_instance_valid(_grave_under.get(d.slot)) else null
+		# (A column just built again is not laid out yet: the place of the last frame holds.)
+		if over != null and over.position.y > 0.0:
+			d.top = _rosters[d.slot].position.y + over.position.y + over.size.y + 7.0
+		d.low = size.y - 20.0
+		if d.slot == 0:
+			if _energy.visible:
+				d.low = _energy.position.y - 34.0
+		else:
+			for box: Control in [_prompt_card, _actions] as Array[Control]:
+				if box.visible and (box != _actions or _actions.get_child_count() > 0):
+					d.low = minf(d.low, (box.get_parent() as Control).position.y + box.position.y - 8.0)
+		d.place()
+
+
+## What the gold mark says of one entry of FxRuntime.grave_watch: what is counted and what it makes now; empty while
+## there is nothing to say (no such card yet, or the other line of a comparison holds).
+func grave_mark_words(w: Dictionary, slot: int) -> PackedStringArray:
+	var n: int = JsonUtil.as_int(w["n"])
+	var need: int = JsonUtil.as_int(w["need"])
+	var what: String = "%s %d" % [str(w["tag"]).to_upper(), n]
+	var other: String = str(w["other"])
+	var holds: bool = JsonUtil.as_int(w["times"]) > 0
+	if n <= 0 or (not other.is_empty() and not holds):
+		return PackedStringArray()
+	if not other.is_empty():
+		what += "  >  %s %d" % [other.to_upper(), JsonUtil.as_int(w["other_n"])]
+	if not holds:
+		return PackedStringArray([what, "%d / %d" % [n, need]])
+	var amount: int = JsonUtil.as_int(w["amount"])
+	var gives: String = str(w["verb"]).replace("_", " ")
+	match str(w["verb"]):
+		"BUFF":
+			gives = "%s%d %s" % ["+" if amount >= 0 else "−", absi(amount), str(w["stat"])]
+		"WEAKEN_CARD":
+			# Whose cards: "their" of your own graveyard, "your" of the other side's; two players of one screen, or a
+			# spectator, have no "your".
+			var whose: String = "ENEMY"
+			if local_slots.size() == 1:
+				whose = "THEIR" if local_slots.has(slot) else "YOUR"
+			gives = "%s CARDS −%d PWR" % [whose, amount]
+		_:
+			if amount != 0:
+				gives += " %d" % amount
+	return PackedStringArray([what, gives])
 
 
 ## "Zoro vs Shanks" for an event's "heroes".
@@ -8029,7 +8111,7 @@ func _assist_pic(cid: String) -> HeroSlice:
 
 ## The end of a player's column: hand, deck and graveyard as small cards with their numbers, the tokens as a violet
 ## "+1" by the hand, the other side's energy first (Marko 2026-12-17, pick P1 with the colour edge). Narrower than
-## the boxes of what is in play. A click on the graveyard lays it out.
+## the boxes of what is in play. A click on the graveyard opens it (GraveDrawer).
 func _counts_strip(p: PlayerState, slot: int, right: bool) -> Control:
 	var h: float = COUNTS_CARD_H
 	var w: float = roundf(h * CARD_SIZE.x / CARD_SIZE.y)
@@ -8089,7 +8171,53 @@ func _counts_strip(p: PlayerState, slot: int, right: bool) -> Control:
 			open_graveyard(slot))
 	zoomable(grave, top)
 	row.add_child(grave)
-	return _column_box(row, slot, right, false, 4)
+	var strip: HeroSlice = _column_box(row, slot, right, false, 4)
+	_grave_mark(strip, slot, right)
+	return strip
+
+
+## The gold mark out of the counts' end while something in play counts this graveyard (Marko 2026-12-17, pick Z1):
+## the tag and how many, and what that gives now. A click opens the graveyard.
+func _grave_mark(strip: HeroSlice, slot: int, right: bool) -> void:
+	var says := PackedStringArray()
+	var tips := PackedStringArray()
+	for w: Dictionary in engine.fx.grave_watch(state, slot):
+		var words: PackedStringArray = grave_mark_words(w, slot)
+		if words.is_empty():
+			continue
+		if says.is_empty():
+			says = words
+		var card: CardDef = w["card"]
+		if not tips.has("%s\n%s" % [card.name, card.text]):
+			tips.append("%s\n%s" % [card.name, card.text])
+	if says.is_empty():
+		return
+	var tab := PanelContainer.new()
+	tab.name = "GraveMark"
+	tab.add_theme_stylebox_override("panel", UiTheme.slant(Palette.GOLD, 12, 1))
+	tab.tooltip_text = _card_tip("\n\n".join(tips))
+	tab.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	tab.gui_input.connect(func(e: InputEvent) -> void:
+		if _left_click(e):
+			tab.accept_event()
+			open_graveyard(slot))
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", -5)
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tab.add_child(lines)
+	for l: Label in [UiTheme.label(says[0], 12, Color.BLACK, false), UiTheme.label(says[1], 16, Color.BLACK)]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines.add_child(l)
+	# It hangs out of the box and is no part of it: the column gets no wider.
+	strip.add_child(tab)
+	strip.resized.connect(_hang_mark.bind(strip, tab, right))
+	_hang_mark(strip, tab, right)
+
+
+func _hang_mark(strip: Control, tab: Control, right: bool) -> void:
+	tab.size = tab.get_combined_minimum_size()
+	tab.position = Vector2(-tab.size.x - 2.0 if right else strip.size.x + 2.0, (strip.size.y - tab.size.y) * 0.5)
 
 
 static func _left_click(e: InputEvent) -> bool:
