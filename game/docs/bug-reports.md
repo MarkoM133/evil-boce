@@ -30,7 +30,7 @@ crash right after keeps it.
 
 `report.json`:
 
-- `format` 1, `status` `"new"` (set to `"seen"` once the dev has read it, `"fixed"` when fixed)
+- `format` 1, `status` `"new"` (set to `"seen"` once the dev has read it, `"fixed"` when fixed, `"closed"` when there is nothing to fix)
 - `note`: the player's words, may be empty
 - `at` (UTC), `player`, `game_version`, `cards_version`, `seat` (`local`, `host`, `client`, `replay`)
 - `where` ("TURN 4 · BATTLE", "PAUSE · TURN 4 · BATTLE", "PAUSE › SETTINGS · …", "REPLAY · …", "END SCREEN",
