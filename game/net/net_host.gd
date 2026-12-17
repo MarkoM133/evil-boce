@@ -232,8 +232,7 @@ func resume_match(record: MatchRecord) -> String:
 	started = true
 	match_started.emit()
 	if not all_connected():
-		set_paused(true, host_slot)
-		_auto_pause = true
+		_wait_for_all()
 	return ""
 
 
@@ -405,9 +404,13 @@ func throw_dice(slot: int) -> void:
 func set_paused(on: bool, by: int, why: String = "") -> String:
 	if on == paused:
 		return ""
-	_auto_pause = false
 	if not on and paused_by != by and by != host_slot:
 		return "only %s or the host can resume" % str(seat(paused_by).get("name", "?"))
+	if not on and started and recorder != null and not streaming and not recorder.state.is_over() and not all_connected():
+		# Someone dropped meanwhile: the match waits for them instead.
+		_wait_for_all()
+		return ""
+	_auto_pause = false
 	paused = on
 	paused_by = by if on else -1
 	paused_why = why if on else ""
@@ -417,6 +420,17 @@ func set_paused(on: bool, by: int, why: String = "") -> String:
 		link.broadcast({"t": NetProtocol.RESUMED})
 	paused_changed.emit(on, by)
 	return ""
+
+
+## The match stands until every seat is back, then goes on by itself (_welcome). Takes over a pause whose player
+## dropped: nobody else could end it (the menu has no pause of its own, Marko 2026-12-17).
+func _wait_for_all() -> void:
+	paused = true
+	paused_by = host_slot
+	paused_why = "wait"
+	_auto_pause = true
+	link.broadcast(_paused_msg())
+	paused_changed.emit(true, host_slot)
 
 
 func _paused_msg() -> Dictionary:
@@ -526,10 +540,15 @@ func _stream_start_message() -> Dictionary:
 		"seed": _stream_record.seed, "cards_version": cards_version, "replay": true}
 
 
-func stream_state(s: GameState) -> void:
+func stream_state(s: GameState, jump: bool = false) -> void:
 	if streaming:
 		_stream_state = s.to_dict()
-		link.broadcast({"t": NetProtocol.STATE, "state": _stream_state})
+		link.broadcast({"t": NetProtocol.STATE, "state": _stream_state, "jump": jump})
+
+
+func stream_speed(speed: float) -> void:
+	if streaming:
+		link.broadcast({"t": NetProtocol.SPEED, "speed": speed})
 
 
 func stream_roll(o: RollOutcome) -> void:
@@ -720,9 +739,8 @@ func _on_peer_left(peer: int) -> void:
 	if started:
 		link.broadcast({"t": NetProtocol.PLAYER, "slot": slot, "name": s["name"], "connected": false})
 		player_changed.emit(slot, false)
-		if not paused:
-			set_paused(true, host_slot)
-			_auto_pause = true
+		if not paused or paused_by == slot:
+			_wait_for_all()
 	else:
 		seats.erase(s)
 		for i: int in seats.size():

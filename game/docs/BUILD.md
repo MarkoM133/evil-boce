@@ -46,6 +46,8 @@ godot_console --headless --path game -s res://tools/check_scripts.gd
   match scene and a guest over 127.0.0.1): `godot_console --headless --path game -s res://tools/net_jo1.gd -- --case=kick`
   (the guest sees the host's aim and aims last, holds its rolling ball, the host's table slows down, the ball is let
   go turned) or `--case=zipper` (the guest's ball goes through a pair of Zippers; the roll and the record carry the jump).
+- **Replay check** (headless, read only): plays every replay on this computer, or the files named after `--`, through
+  today's rules and says which phases come out as recorded: `godot_console --headless --path game -s res://tools/replay_check.gd`
 - **Bot games** (headless, engine only: grid knockback and the analytic roll of `test_bot.gd`; random
   decks from the shared folder, `--fixtures` for the test cards). Counts hero damage by source, hand
   cards discarded for hits, KOs, how the matches ended, turns, cards played per turn and the energy

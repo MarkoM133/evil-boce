@@ -17,6 +17,7 @@ signal dice_thrown(slot: int)
 signal move_refused(move: Dictionary, reason: String)
 signal balls_received(positions: Dictionary)
 signal roll_received(outcome: RollOutcome)
+signal stream_speed_changed(speed: float)
 signal paused_changed(paused: bool, by: int, name: String)
 signal player_changed(slot: int, name: String, connected: bool)
 signal match_over(summary: Dictionary, record: MatchRecord)
@@ -43,6 +44,8 @@ var started: bool = false
 var spectating: bool = false
 ## The host is streaming a replay (START with `replay`): watch only, hands open.
 var replay_stream: bool = false
+## The state last received is one the host's replay jumped to (nothing is animated on the way).
+var stream_jump: bool = false
 var _spectate: bool = false
 var paused: bool = false
 ## Who paused it, for a match scene that opens while it is paused.
@@ -147,6 +150,7 @@ func _on_message(_peer: int, msg: Dictionary) -> void:
 			match_started.emit(msg)
 		NetProtocol.STATE:
 			state = GameState.from_dict(JsonUtil.as_dict(msg.get("state", {})))
+			stream_jump = JsonUtil.as_bool(msg.get("jump", false))
 			state_received.emit(state)
 		NetProtocol.DICE:
 			var threw: int = JsonUtil.as_int(msg.get("slot", -1), -1)
@@ -162,6 +166,8 @@ func _on_message(_peer: int, msg: Dictionary) -> void:
 			move_refused.emit(JsonUtil.as_dict(msg.get("move", {})), str(msg.get("reason", "")))
 		NetProtocol.BALLS:
 			balls_received.emit(JsonUtil.as_dict(msg.get("p", {})))
+		NetProtocol.SPEED:
+			stream_speed_changed.emit(clampf(JsonUtil.as_float(msg.get("speed", 1.0), 1.0), 0.0, 4.0))
 		NetProtocol.ROLL:
 			roll_received.emit(RollOutcome.from_dict(JsonUtil.as_dict(msg.get("outcome", {}))))
 		NetProtocol.PAUSED:

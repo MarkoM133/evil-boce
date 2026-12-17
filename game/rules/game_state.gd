@@ -377,7 +377,8 @@ func to_dict() -> Dictionary:
 		"walls": ws,
 		"companions": comps,
 		"rng_seed": rng_seed,
-		"rng_state": rng_state,
+		# Words, not a number: JSON reads numbers as floats, which do not hold 64 bits.
+		"rng_state": str(rng_state),
 		"active": act,
 		"choices": ch,
 		"aims": am,

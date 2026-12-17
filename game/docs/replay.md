@@ -40,6 +40,9 @@ the record, the physics never runs again), a **save** (resume from the last phas
 - **Roll paths**: each `RollOutcome` keeps the sampled path of every ball; the replay view
   draws those instead of throwing.
 - Moves refused by the engine are not recorded.
+- **`rng_state` is a string** (2026-12-17): it is a 64-bit number and JSON reads numbers as floats, which lose its
+  last digits, so a phase played again drew other cards. Older files hold the bare number; read a record with
+  `JsonUtil.parse_record`, which keeps it exact.
 
 Since 2026-11-30 a roll result may also say `mirrors` (times a mirror side sent the ball back), `zips` (times it went through a Zipper: the two ends are neighbouring points of the path, far apart, and are played as a jump) and `kicked` / `kick_deg`. The state may hold `clouds`, `zippers`, `aim_peek`, `turn_snapshot` and `specials_made`, a core `special`, a hero `swap_with` / `body_card` / `body_wt`. Older records have none of these and read as before.
 
@@ -55,6 +58,25 @@ the record is branched there (`MatchRecord.branch_at`), the moves of that frame 
 (the player makes them again), and recording goes on from that state. The original record is
 untouched.
 
+## Watching it (`ReplaySteps`, since 2026-12-17)
+
+The match scene plays a phase move by move: `ReplaySteps.of(engine, record, frame)` puts the recorded moves through
+the rules one at a time (`next()`, `advance()`) and the throws from their recorded paths. The next step waits until the
+table is done with the last one (balls, bands, KOs, cards). **The recorded state has the last word:** at the end of a
+phase the next frame's state is shown, and a move today's rules refuse (`refused`) skips the rest of the phase's moves,
+so a replay from an older version may leave some moves out but never goes wrong for good.
+
+- Pause stops the whole clock (`Engine.time_scale` 0), also in the middle of a throw, a battle or a KO; the speed is
+  the speed of that clock. F8 over a replay stops it the same way until the box closes.
+- Next: from a pause at the start of a phase it plays that phase and stops; otherwise it jumps to the next phase.
+  Back: to the start of this phase, from its start to the one before. A jump has no animation and leaves nothing of
+  what was being shown.
+- The left and right arrows go from phase to phase and do not move the camera (up, down and WASD do).
+- Balls are puppets there (`BallBody.puppet`): they go where the record says and the physics never moves them.
+
+`tools/replay_check.gd` plays every replay on this computer through the rules and says which phases come out as they
+were recorded (read only).
+
 ## Files (`ReplayStore`)
 
 | What | Where | Notes |
@@ -66,14 +88,6 @@ untouched.
 
 `user://` is `%APPDATA%\EvilBoce\` (project setting `custom_user_dir_name`). Replays stay on the
 player's machine; only the summary goes into the shared folder (GDD 2).
-
-## What is left for the UI (step 2, part 5 and step 3)
-
-- Replays menu: list, open, step by frame, play/pause/speed, delete, "continue from here"
-  (`MatchRecorder.resume` with a frame index, then the match scene as usual).
-- Main menu "Continue" from `ReplayStore.load_current()`.
-- Replay view: draw `frames[i].state` like the match scene does, and animate `rolls` paths.
-- Host-shared viewing: the host streams frames; same data, no new format.
 
 `evolution_weights` (2026-11-29): an Evolution's `wt` in `cards` is a weight the card names (docs/rules.md,
 "Weight of an evolved hero"). Records without it wrote "wt": 2 on every Evolution, which named nothing, so

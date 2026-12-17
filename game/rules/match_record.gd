@@ -47,7 +47,9 @@ func last_frame() -> Dictionary:
 func state_at(i: int) -> GameState:
 	if i < 0 or i >= frames.size():
 		return null
-	return GameState.from_dict(JsonUtil.as_dict(frames[i].get("state", {})))
+	# A copy: the state shares its battles and the like with the dictionary it is read from, and a phase played
+	# from it changed the record.
+	return GameState.from_dict(JsonUtil.as_dict(frames[i].get("state", {})).duplicate(true))
 
 
 ## The last frame whose turn is `turn`, or -1.

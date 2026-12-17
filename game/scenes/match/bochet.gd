@@ -262,6 +262,8 @@ class Held extends RefCounted:
 	var gone: bool = false
 	## Its hit points when it left the table: less when it is set down is a squeeze (Bochet._hold_wait).
 	var hp0: int = 0
+	## Held over its spot until the cost of its ring-out is chosen (_hold_wait).
+	var asks: bool = false
 	## Where the rules put the ball itself back (INF until they have): thrown on from there, the picture is
 	## its own again.
 	var spot := Vector3.INF
@@ -635,6 +637,20 @@ func ko_busy() -> bool:
 		if held.gone:
 			return true
 	return false
+
+
+## He has a ball in his hands, or is putting one back (a replay waits for it). Not while he holds a ball over its spot
+## for the choice of what its ring-out costs: that choice is the replay's next step.
+func busy() -> bool:
+	if ko_busy():
+		return true
+	var asks: bool = false
+	for held: Held in _held.values():
+		if held.asks:
+			asks = true
+		elif held.stage != Stage.UNDER:
+			return true
+	return not asks and (_returning or not _held.is_empty())
 
 
 ## The match is over (Marko 2026-11-11: N1, R4): the eyes shut and are gone, both hands let go of the edges
@@ -1899,11 +1915,13 @@ func _hold_wait(held: Held) -> void:
 	var c: Claw = held.claw
 	var clock: float = 0.0
 	while ring_pending(_state, held.id):
+		held.asks = true
 		clock += get_process_delta_time()
 		c.position = held.hover + Vector3(sin(clock * 2.6) * 0.1, sin(clock * 4.2) * 0.12, 0)
 		await get_tree().process_frame
 		if gen != _gen or _held.get(held.id) != held:
 			return
+	held.asks = false
 	c.position = held.hover
 	var hero: HeroState = _state.hero(held.id)
 	if hero == null or hero.hp >= held.hp0 or not _views.has(held.id):

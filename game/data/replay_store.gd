@@ -220,7 +220,7 @@ static func _write_json(path: String, d: Dictionary) -> void:
 static func _read_json(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
-	return JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	return JsonUtil.parse_record(FileAccess.get_file_as_string(path))
 
 
 static func _safe(s: String) -> String:

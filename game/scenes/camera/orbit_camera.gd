@@ -13,6 +13,8 @@ enum Drag { NONE, ORBIT, PAN }
 
 ## Off while the pause menu is up.
 var keys_on: bool = true
+## The left and right arrows move the camera too; in a replay they go from phase to phase.
+var side_arrows: bool = true
 var camera: Camera3D
 ## Target, yaw, pitch and distance the camera eases towards.
 var target := Vector3.ZERO
@@ -138,9 +140,9 @@ func _process(game_delta: float) -> void:
 	var delta: float = RealTime.step(game_delta)
 	var move := Vector2.ZERO
 	# The keys each player set (Settings → Keys); the arrows too.
-	if _held(GameSettings.key("cam_left")) or _held(KEY_LEFT):
+	if _held(GameSettings.key("cam_left")) or (side_arrows and _held(KEY_LEFT)):
 		move.x -= 1.0
-	if _held(GameSettings.key("cam_right")) or _held(KEY_RIGHT):
+	if _held(GameSettings.key("cam_right")) or (side_arrows and _held(KEY_RIGHT)):
 		move.x += 1.0
 	if _held(GameSettings.key("cam_forward")) or _held(KEY_UP):
 		move.y += 1.0

@@ -3,6 +3,13 @@ extends RefCounted
 ## Typed reads from parsed JSON (numbers come back as float, anything may be missing).
 
 
+## JSON text with a 64-bit number kept whole: JSON.parse_string makes every number a float, and the last digits of the
+## random state were lost, so a match loaded from its record drew other cards than the one played.
+static func parse_record(text: String) -> Dictionary:
+	var re := RegEx.create_from_string("\"rng_state\":\\s*(-?\\d+)")
+	return as_dict(JSON.parse_string(re.sub(text, "\"rng_state\":\"$1\"", true)))
+
+
 static func as_int(v: Variant, fallback: int = 0) -> int:
 	if v is int:
 		var i: int = v

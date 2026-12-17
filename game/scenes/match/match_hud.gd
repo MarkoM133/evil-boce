@@ -721,9 +721,9 @@ func plate_tag(hero_id: String, text: String) -> void:
 	if s == null or not is_instance_valid(s) or not s.is_visible_in_tree():
 		toast("%s: %s" % [_hero_label(hero_id), text])
 		return
-	var old: Control = _plate_tags.get(hero_id)
-	if old != null and is_instance_valid(old):
-		old.queue_free()
+	# (Asked before it is put in a variable: the last one is freed by then, and that stopped the whole tag.)
+	if is_instance_valid(_plate_tags.get(hero_id)):
+		_plate_tags[hero_id].queue_free()
 	# The panel's row holds its ability tabs too: the tag comes out past them.
 	var row: Control = s.get_parent().get_parent() as Control if s.get_parent() != null else null
 	var inv: Transform2D = _tag_box.get_global_transform().affine_inverse()
@@ -924,6 +924,31 @@ func _battle_tag(e: Dictionary) -> Dictionary:
 ## each other and over a choice).
 func is_announcing() -> bool:
 	return _banner_busy
+
+
+## The KO announcement stands still until the question whether a card answers the KO is answered (KoHold).
+func waits_for_answer() -> bool:
+	return _ko_hold != null and _ko_hold.frozen and _ko_hold.next.is_empty()
+
+
+## A replay jumped: no band of where it was goes on, and the log up to now is old news.
+func forget_shown() -> void:
+	_banners.clear()
+	_group.clear()
+	_ko_waiting.clear()
+	_ko_hold = null
+	_ko_hold_queued = ""
+	if _band != null and is_instance_valid(_band):
+		_band.queue_free()
+	_band = null
+	_band_tween = null
+	_now = {}
+	_log_seen = -1
+	_live_key = ""
+	_called_phase = ""
+	if _banner_busy:
+		_banner_busy = false
+		announcing_changed.emit(false)
 
 
 ## The bands of one moment, merged: BATTLE! and the ties stand alone (they show both sides);
@@ -7779,13 +7804,7 @@ func _side_board(slot: int, right: bool) -> Control:
 	col.add_theme_constant_override("separation", 4)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.content.add_child(col)
-	# The slice is a plain control: it takes its height from what is inside.
-	# The box may be gone by the deferred call: a second refresh in the same frame rebuilds the column.
-	var fit := func() -> void:
-		if is_instance_valid(box):
-			box.custom_minimum_size.y = box.content.get_combined_minimum_size().y
-	box.content.minimum_size_changed.connect(fit)
-	fit.call_deferred()
+	box.fit_content(ROSTER_WIDTH, false)
 	var open: bool = GameSettings.stage_strip(local_slots.has(slot))
 	var claimed: int = engine.claimed_count(state, slot)
 	var mine: Array[StageState] = []
@@ -7961,12 +7980,7 @@ func _column_box(inside: Control, slot: int, right: bool, wide: bool, pad: int) 
 	box.content.add_child(inside)
 	var least: float = ROSTER_WIDTH if wide else 0.0
 	box.custom_minimum_size = Vector2(least, 20)
-	var fit := func() -> void:
-		if is_instance_valid(box):
-			var need: Vector2 = box.content.get_combined_minimum_size()
-			box.custom_minimum_size = Vector2(maxf(least, need.x), need.y)
-	box.content.minimum_size_changed.connect(fit)
-	fit.call_deferred()
+	box.fit_content(least, true)
 	return box
 
 

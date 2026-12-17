@@ -29,6 +29,8 @@ var stripe: Color = Color(0, 0, 0, 0)
 var color_edge: Color = Color(0, 0, 0, 0)
 ## Where the text goes (margins keep it off the art and the cut).
 var content: MarginContainer
+var _least: float = 0.0
+var _grows: bool = false
 
 
 func _init() -> void:
@@ -152,3 +154,18 @@ static func card_art_region(tex: Texture2D, aspect: float) -> Rect2:
 		return Rect2(box.position.x, box.position.y + (bh - nh) * 0.15 / px.y, box.size.x, nh / px.y)
 	var nw: float = bh * aspect
 	return Rect2(box.position.x + (bw - nw) * 0.5 / px.x, box.position.y, nw / px.x, box.size.y)
+
+
+## A slice is a plain control: from now on it is as tall as what is inside, and `least` wide, or wider when its
+## content needs more and `grows`. (A method, not a lambda in the HUD: a column is built again in the same frame and
+## the freed slice's lambda filled the log with errors.)
+func fit_content(least: float, grows: bool) -> void:
+	_least = least
+	_grows = grows
+	content.minimum_size_changed.connect(_fit)
+	_fit.call_deferred()
+
+
+func _fit() -> void:
+	var need: Vector2 = content.get_combined_minimum_size()
+	custom_minimum_size = Vector2(maxf(_least, need.x) if _grows else _least, need.y)

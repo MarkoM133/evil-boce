@@ -68,9 +68,6 @@ var _sliding: Dictionary[String, bool] = {}
 var _phase_hold: float = 0.0
 var _held_phase: String = ""
 var _ko_shown: Dictionary[String, bool] = {}
-## The pause menu online: the entry that stops the match for all, and the line under it.
-var _menu_pause: Button
-var _menu_pause_note: Label
 ## True while a redraw must not animate (a replay jumping frames).
 var _quiet: bool = false
 ## Slow motion already ran in this roll.
@@ -276,14 +273,28 @@ var _rule_open: int = 0
 ## hex under the mouse, for the preview.
 var _setup_pick: String = ""
 var _setup_hover := Vector2i(9999, 9999)
-## Watching a recorded match: the record, the frame shown, playback.
+## Watching a recorded match: the record, the phase (frame) shown, and how far into it the moves have been played
+## (null at its start). A phase played by hand ends at `_replay_stop` (-1: goes on).
 var _replay: MatchRecord
 var _frame: int = 0
 var _replay_bar: ReplayBar
 var _playing: bool = false
 var _play_wait: float = 0.0
 var _replay_speed: float = 1.0
-var _replay_busy: bool = false
+var _steps: ReplaySteps
+var _replay_stop: int = -1
+## A throw of the replay is on its way; a jump ends it (every jump is a new run), and what was still in the air then
+## is put right once it has landed (_replay_resync).
+var _replay_rolling: bool = false
+var _replay_run: int = 0
+var _replay_resync: bool = false
+var _replay_busy_for: float = 0.0
+## Seconds between two moves of a replay once the table is done with the first: what is only said (a pass) goes
+## quicker than what is to be read (a card). And at the start of a phase, and the longest the table is waited for.
+const REPLAY_STEP_WAIT: float = 0.7
+const REPLAY_MOVE_WAIT: Dictionary = {Move.PASS: 0.3, Move.AIM: 0.2, Move.SELECT: 0.5, Move.MULLIGAN: 0.5, Move.PLAY_CARD: 1.4}
+const REPLAY_PHASE_WAIT: float = 0.8
+const REPLAY_BUSY_MOST: float = 15.0
 ## Paused: the table stands still (_freeze_replay); `_bug_held_replay` while a bug report does it.
 var _replay_frozen: bool = false
 var _bug_held_replay: bool = false
@@ -333,6 +344,12 @@ func _ready() -> void:
 				hud.show_drop(who, true))
 	elif net_role == "client":
 		net_client = net["node"]
+		net_client.stream_speed_changed.connect(func(s: float) -> void:
+			# Watching along: this table's clock is the host's.
+			_replay_frozen = s <= 0.0
+			if s > 0.0:
+				_replay_speed = s
+			Engine.time_scale = s)
 		settings = MatchSettings.from_dict(net_client.settings)
 		state = net_client.state
 		net_client.state_received.connect(func(_s: GameState) -> void: _on_net_state())
@@ -431,6 +448,7 @@ func _ready() -> void:
 	cam = OrbitCamera.new()
 	cam.name = "Camera"
 	add_child(cam)
+	cam.side_arrows = _replay == null
 	cam.frame_table(arena.extent(), 0.13, 1.32)
 
 	_line_mat = MeshKit.unshaded(Color.WHITE)
@@ -555,6 +573,7 @@ func _build_balls() -> void:
 		var card: CardDef = db.catalog.get_card(h.card_id)
 		var def: HeroDef = _hero_def(h.card_id)
 		var b := BallBody.new()
+		b.puppet = _replay != null or net_role == "client"
 		b.name = h.id.replace(":", "_")
 		b.setup(h.id, engine.weight(h), world)
 		var v := BallView.new()
@@ -691,10 +710,14 @@ func _build_hud() -> void:
 		_replay_bar = ReplayBar.new()
 		_replay_bar.theme = UiTheme.get_theme()
 		hud.add_child(_replay_bar)
-		_replay_bar.step_pressed.connect(func(d: int) -> void: _step_replay(_frame + d, d > 0))
-		_replay_bar.jump_pressed.connect(func(to_end: bool) -> void: _step_replay(_replay.frame_count() - 1 if to_end else 0, false))
+		_replay_bar.step_pressed.connect(func(d: int) -> void:
+			if d > 0:
+				_next_phase()
+			else:
+				_previous_phase())
+		_replay_bar.jump_pressed.connect(func(to_end: bool) -> void: _jump_replay(_replay.frame_count() - 1 if to_end else 0))
 		_replay_bar.play_toggled.connect(_toggle_play)
-		_replay_bar.speed_changed.connect(func(s: float) -> void: _replay_speed = s)
+		_replay_bar.speed_changed.connect(_set_replay_speed)
 		_replay_bar.continue_pressed.connect(func() -> void:
 			if _streaming():
 				# Watched together: the people at the table play on from here (NetHost.continue_from).
@@ -836,23 +859,6 @@ func _build_menu_overlay() -> Control:
 	gap.custom_minimum_size = Vector2(0, 24)
 	col.add_child(gap)
 	_menu_first = _menu_entry(col, "RESUME", _toggle_menu)
-	if net_role != "":
-		# This menu stops nothing online; that entry does (Marko 2026-12-15: "what is that button?").
-		_menu_pause = _menu_entry(col, "PAUSE FOR EVERYONE", func() -> void:
-			_toggle_menu()
-			if net_role == "host":
-				var why: String = net_host.set_paused(not net_host.paused, net_host.host_slot)
-				if not why.is_empty():
-					hud.toast(why, Palette.FG)
-			else:
-				net_client.send_pause(not net_client.paused))
-		_menu_pause_note = UiTheme.label("", 17, Palette.MUTED, false)
-		# In line with the entries' words.
-		var note_in := MarginContainer.new()
-		note_in.add_theme_constant_override("margin_left", 26)
-		note_in.add_theme_constant_override("margin_bottom", 6)
-		note_in.add_child(_menu_pause_note)
-		col.add_child(note_in)
 	for slot: int in hud.local_slots:
 		var who: String = (" · " + hud.player_name(slot).to_upper()) if hud.local_slots.size() > 1 else ""
 		_menu_entry(col, "SURRENDER" + who, func() -> void:
@@ -1214,11 +1220,6 @@ func _toggle_menu() -> void:
 	_menu.visible = not _menu.visible
 	hud.set_menu_open(_menu.visible)
 	if _menu.visible:
-		if _menu_pause != null:
-			var stopped: bool = net_host.paused if net_role == "host" else net_client.paused
-			_menu_pause.text = "RESUME FOR EVERYONE" if stopped else "PAUSE FOR EVERYONE"
-			_menu_pause_note.text = "The match is stopped for all players." if stopped \
-					else "The menu alone does not stop the match.\nThis stops it for all players."
 		# Nothing goes on under it: no ball stays lit, no throw stays in the hand.
 		_set_hover("", true)
 		if _sling.is_aiming():
@@ -1410,6 +1411,13 @@ func _on_net_state() -> void:
 			_kicked = PackedStringArray()
 		state = net_client.state
 		hud.state = state
+		if net_client.replay_stream:
+			# Watching along: the host's next state ends the throw still shown here, and a jump is no animation.
+			_replay_run += 1
+			_launching = false
+			if net_client.stream_jump:
+				_show_at_once()
+				return
 	else:
 		_after_change()
 	_sync()
@@ -1423,6 +1431,8 @@ func _on_net_pause(on: bool, _by: int, name: String) -> void:
 		hud.net_paused = ""
 	elif why == "bug":
 		hud.net_paused = "%s is reporting a bug" % (name if not name.is_empty() else "Someone")
+	elif why == "wait":
+		hud.net_paused = "Waiting for everyone to come back"
 	else:
 		hud.net_paused = "Paused by %s" % name
 	hud.refresh()
@@ -1459,17 +1469,20 @@ func _on_net_balls(positions: Dictionary) -> void:
 ## Online guest: a core a ball runs over goes from the table at once, as on the host (playtest
 ## 2026-11-07: it went only when the roll was over). The state after the roll settles it.
 func _net_touch_cores() -> void:
+	for id: String in _net_to:
+		_touch_cores(id, _net_to[id])
+
+
+## The ball of hero `id` is at `to`: the cores it runs over there go from the table.
+func _touch_cores(id: String, to: Vector3) -> void:
+	if not _bodies.has(id) or arena.area_at(to) != BallWorld.Area.MAP:
+		return
 	for c: CoreState in state.cores:
 		if c.place != CoreState.ON_FIELD or not _core_tokens.has(c.id) or not _core_tokens[c.id].visible:
 			continue
 		var at: Vector3 = arena.hex_center(c.hex)
-		for id: String in _net_to:
-			var to: Vector3 = _net_to[id]
-			if arena.area_at(to) != BallWorld.Area.MAP:
-				continue
-			if Vector2(to.x - at.x, to.z - at.z).length() < _bodies[id].radius() + CORE_RADIUS:
-				_core_tokens[c.id].visible = false
-				break
+		if Vector2(to.x - at.x, to.z - at.z).length() < _bodies[id].radius() + CORE_RADIUS:
+			_core_tokens[c.id].visible = false
 
 
 ## Saves the match in progress; when it is over, files the replay and the stats summary.
@@ -1552,14 +1565,19 @@ func _end_moment() -> void:
 	# jolted there and back before the band).
 	if found and not hud.battle_cam:
 		cam.focus(at, 12.0)
-	var winner: String = hud.player_name(state.winner).to_upper() if state.winner >= 0 else ""
-	var title: String = "DRAW" if state.winner < 0 else ("%s WINS" % winner)
-	var why: String = {"ko": "EVERY HERO OF THE OTHER SIDE IS DOWN", "stages": "THREE STAGES CLAIMED", "stages_energy": "MORE ENERGY IN THE STAGES",
-		"surrender": "SURRENDER"}.get(state.result, "")
+	var words: PackedStringArray = _end_words()
 	# After the bands of what decided it (Marko 2026-11-09: "PLAYER 1 WINS" came before STAGE
 	# CLAIMED): this runs before the table is redrawn, their bands are made then.
 	_end_pause = -1.0
-	_end_band.call_deferred(title, why)
+	_end_band.call_deferred(words[0], words[1])
+
+
+## The band of the end: who won, and why.
+func _end_words() -> PackedStringArray:
+	var title: String = "DRAW" if state.winner < 0 else ("%s WINS" % hud.player_name(state.winner).to_upper())
+	var why: String = {"ko": "EVERY HERO OF THE OTHER SIDE IS DOWN", "stages": "THREE STAGES CLAIMED", "stages_energy": "MORE ENERGY IN THE STAGES",
+		"surrender": "SURRENDER"}.get(state.result, "")
+	return PackedStringArray([title, why])
 
 
 ## The band of the end, once the table is drawn; with Evil Bochet once his claws have taken the last hero
@@ -1780,7 +1798,7 @@ func _sync_hero(h: HeroState) -> void:
 			var w_from: Vector2i = walk[0]
 			var w_to: Vector2i = walk[1]
 			_waddle(h, w_from, w_to)
-		elif h.is_on_map() and arena.area_at(b.global_position) == BallWorld.Area.MAP:
+		elif not _quiet and h.is_on_map() and arena.area_at(b.global_position) == BallWorld.Area.MAP:
 			_slide(b, target, v)
 		else:
 			var lay: Vector3 = b.global_position
@@ -1909,6 +1927,7 @@ func _sync_companions() -> void:
 
 func _make_companion(c: CompanionState) -> BallBody:
 	var b := BallBody.new()
+	b.puppet = _replay != null or net_role == "client"
 	b.name = c.id.replace(":", "_")
 	b.setup(c.id, 1, world)
 	var tok := CompanionToken.new()
@@ -4241,8 +4260,9 @@ func _process(delta: float) -> void:
 		if _comp_bodies.has(id) and is_instance_valid(_comp_tokens[id]) and _comp_tokens[id].get_parent() == _comp_bodies[id]:
 			var cb: BallBody = _comp_bodies[id]
 			_comp_tokens[id].position.y = -cb.radius() + arena.height_at(cb.global_position)
+	if net_role == "client" and net_client.replay_stream:
+		_keep_replay_clock()
 	if _replay != null:
-		_hold_replay()
 		_run_playback(delta)
 		return
 	_run_phase_hold(delta)
@@ -4261,40 +4281,139 @@ func _process(delta: float) -> void:
 
 # --- watching a replay --------------------------------------------------------------
 
-## Shows frame `i`; stepping one forward first plays the rolls recorded in the frame left.
-func _show_frame(i: int, animate: bool) -> void:
-	if _replay_busy:
+## Plays the match on from the phase shown: every recorded move and throw goes through the rules in its turn
+## (ReplaySteps), and the next one comes when the table is done with the last: balls, bands, KOs, cards (Marko
+## 2026-12-17: the replay was broken. It jumped from phase to phase every 1.2 s whatever the table still showed, so
+## the bar was a turn ahead of it, and a battle's cards were never seen played).
+func _run_playback(delta: float) -> void:
+	_run_replay_clock()
+	if _replay_resync and not _table_moving():
+		# What was in the air when the replay jumped has landed where it was going: back to where the state has it.
+		_replay_resync = false
+		_quiet = true
+		_sync()
+		_quiet = false
+	if not _playing or _replay_rolling or _replay_frozen or _replay_resync:
 		return
-	var to: int = clampi(i, 0, _replay.frame_count() - 1)
-	var from: int = _frame
-	_frame = to
-	if animate and to == from + 1:
-		var rolls: Array = JsonUtil.as_array(_replay.frames[from].get("rolls", []))
-		if not rolls.is_empty():
-			_replay_busy = true
-			for r: Variant in rolls:
-				if _streaming():
-					net_host.stream_roll(RollOutcome.from_dict(JsonUtil.as_dict(r)))
-				await _play_roll(RollOutcome.from_dict(JsonUtil.as_dict(r)))
-			_replay_busy = false
-	state = _replay.state_at(_frame)
+	if _table_busy():
+		_replay_busy_for += delta
+		# Nothing on the table takes this long: never stand still for good.
+		if _replay_busy_for < REPLAY_BUSY_MOST:
+			return
+	_play_wait -= delta
+	if _play_wait <= 0.0:
+		_replay_busy_for = 0.0
+		_play_step()
+
+
+## The next move or throw of the phase shown.
+func _play_step() -> void:
+	if _steps == null:
+		if _frame >= _replay.frame_count() - 1:
+			_set_playing(false)
+			return
+		_steps = ReplaySteps.of(engine, _replay, _frame)
+	var kind: String = _steps.next()
+	if kind == ReplaySteps.ROLL or kind == ReplaySteps.KNOCKBACK:
+		var o: RollOutcome = _steps.roll()
+		if _streaming():
+			net_host.stream_roll(o)
+		var run: int = _replay_run
+		_replay_rolling = true
+		if kind == ReplaySteps.KNOCKBACK:
+			_follow_knockback()
+		await _play_roll(o)
+		if run != _replay_run or not is_inside_tree():
+			return
+		_replay_rolling = false
+	_play_wait = REPLAY_STEP_WAIT
+	if kind == ReplaySteps.MOVE:
+		_play_wait = JsonUtil.as_float(REPLAY_MOVE_WAIT.get(_steps.move().type, REPLAY_STEP_WAIT), REPLAY_STEP_WAIT)
+	_steps.advance()
+	state = _steps.state
 	hud.state = state
+	if _steps.next().is_empty():
+		_steps = null
+		_frame = mini(_frame + 1, _replay.frame_count() - 1)
+		_play_wait = maxf(_play_wait, REPLAY_PHASE_WAIT)
 	if _streaming():
 		net_host.stream_state(state)
 	# Not "": an empty highlight must still clear the last one (the setup zones stayed lit).
 	_range_key = "-"
-	_quiet = not animate or to != from + 1
-	if _quiet and _bochet != null:
-		# A jump: Evil Bochet lets go of every ball at once (the state says where they are).
-		_bochet.reset()
-		for id: String in _ko_due:
-			hud.ko_done(id)
-		_ko_due.clear()
 	_sync()
-	_quiet = false
+	_replay_bar.show_frame(_frame, _replay.frame_count(), state.turn, state.phase)
+	if state.is_over():
+		_set_playing(false)
+		_say_replay_end()
+	elif _steps == null and _replay_stop >= 0 and _frame > _replay_stop:
+		_set_playing(false)
+
+
+## Who won and why, once the table has shown what decided it; there is no end screen over a replay.
+func _say_replay_end() -> void:
+	var run: int = _replay_run
+	while is_inside_tree() and run == _replay_run and _table_busy():
+		await get_tree().process_frame
+	if is_inside_tree() and run == _replay_run:
+		var words: PackedStringArray = _end_words()
+		hud.banner(words[0], Palette.GOLD if state.winner >= 0 else Palette.SURFACE_2, "", words[1], MatchHud.END_HOLD_TIME, "")
+
+
+## Something is still on its way to where the state has it.
+func _table_moving() -> bool:
+	return not _sliding.is_empty() or not _walking.is_empty() or not _hopping.is_empty() or not _flying_stages.is_empty()
+
+
+## The table has not finished showing the last move.
+func _table_busy() -> bool:
+	if hud.waits_for_answer():
+		# The claws wait for the answer (KoHold), and the answer is the next step.
+		return false
+	return hud.is_announcing() or not _ko_due.is_empty() or _table_moving() or (_bochet != null and _bochet.busy())
+
+
+## Shows the start of phase `i` at once, whatever the table was doing.
+func _jump_replay(i: int) -> void:
+	_freeze_replay(false)
+	_replay_run += 1
+	_replay_rolling = false
+	_launching = false
+	_steps = null
+	_frame = clampi(i, 0, _replay.frame_count() - 1)
+	state = _replay.state_at(_frame)
+	hud.state = state
+	if _streaming():
+		net_host.stream_state(state, true)
+	_show_at_once()
+	_play_wait = REPLAY_PHASE_WAIT
 	_replay_bar.show_frame(_frame, _replay.frame_count(), state.turn, state.phase)
 	if _frame >= _replay.frame_count() - 1:
 		_set_playing(false)
+
+
+## The table as the state has it, with no animation, and nothing left of what it was showing.
+func _show_at_once() -> void:
+	hud.forget_shown()
+	if _bochet != null:
+		# Evil Bochet lets go of every ball (the state says where they are).
+		_bochet.reset()
+	get_tree().call_group("ghost_cards", "queue_free")
+	_ghosts.clear()
+	_ko_due.clear()
+	_walk_due.clear()
+	_walks_shown.clear()
+	_stage_moves_shown.clear()
+	_stage_move_due.clear()
+	_gauge_shown.clear()
+	_cam_battle_key = ""
+	if hud.battle_cam:
+		hud.battle_cam = false
+		cam.reset_view()
+	_range_key = "-"
+	_replay_resync = _table_moving()
+	_quiet = true
+	_sync()
+	_quiet = false
 
 
 ## Whether a ball that was at `a` and is at `b` one sample later went through a Zipper (no roll is that fast).
@@ -4302,40 +4421,86 @@ func _is_jump(a: Vector3, b: Vector3) -> bool:
 	return Vector2(a.x - b.x, a.z - b.z).length() > tuning.hex_spacing() * 2.5
 
 
-## Moves every ball of the outcome along its recorded path, all at once.
+## Moves every ball of the outcome along its recorded path, all at once: the balls close, roll and take the cores they
+## run over, as when they were thrown. Another state (a jump) ends it where it is.
 func _play_roll(o: RollOutcome) -> void:
-	var step: float = float(tuning.path_sample_every) / float(Engine.physics_ticks_per_second) / _replay_speed
-	var longest: float = 0.0
+	var run: int = _replay_run
+	_launching = true
+	hud.rolling = true
+	hud.refresh()
+	var balls: Dictionary[String, RollResult] = {}
+	var longest: int = 0
 	for r: RollResult in o.results:
-		if not _bodies.has(r.ball_id) or r.path.size() < 2:
+		if r.path.size() < 2 or not (_bodies.has(r.ball_id) or _comp_bodies.has(r.ball_id)):
 			continue
-		var b: BallBody = _bodies[r.ball_id]
-		_views[r.ball_id].close_now()
-		b.freeze = true
-		var t: Tween = create_tween()
-		var before: Vector3 = r.path[0]
-		for p: Vector3 in r.path:
+		balls[r.ball_id] = r
+		longest = maxi(longest, r.path.size() - 1)
+		if _bodies.has(r.ball_id):
+			_bodies[r.ball_id].freeze = true
+			_views[r.ball_id].close(true)
+		else:
+			_comp_bodies[r.ball_id].freeze = true
+	if not balls.is_empty():
+		await get_tree().create_timer(BallView.CLOSE_TIME_FAST + 0.05).timeout
+	var step: float = float(tuning.path_sample_every) / float(Engine.physics_ticks_per_second)
+	var at: float = 0.0
+	while at < float(longest):
+		await get_tree().process_frame
+		if run != _replay_run or not is_inside_tree():
+			return
+		at += get_process_delta_time() / step
+		for id: String in balls:
+			var path: PackedVector3Array = balls[id].path
+			var i: int = mini(int(at), path.size() - 1)
+			var p: Vector3 = path[i]
 			# Two points far apart are the two ends of a Zipper: the ball is there at once, it does not slide across.
-			t.tween_property(b, "global_position", p, 0.0 if _is_jump(before, p) else step)
-			before = p
-		longest = maxf(longest, step * r.path.size())
-	await get_tree().create_timer(longest + 0.15).timeout
+			if i + 1 < path.size() and not _is_jump(p, path[i + 1]):
+				p = p.lerp(path[i + 1], at - float(i))
+			var b: BallBody = _bodies[id] if _bodies.has(id) else _comp_bodies[id]
+			if _views.has(id):
+				_views[id].roll(p - b.global_position)
+			b.global_position = p
+			_touch_cores(id, p)
+	if not balls.is_empty():
+		await get_tree().create_timer(0.15).timeout
+	if run == _replay_run:
+		_launching = false
 
 
 ## Play and pause. A pause stops the table where it is, a roll or a KO in the middle too (Marko 2026-12-15: it only
 ## kept the next phase from coming); playing on goes on from there.
 func _toggle_play() -> void:
-	if not _playing and not _replay_busy and not _replay_frozen and _frame >= _replay.frame_count() - 1:
-		_show_frame(0, false)
-	var on: bool = not _playing
-	_freeze_replay(not on)
-	_set_playing(on)
-
-
-## A step by hand. Out of a pause in the middle of a roll it first lets the roll end.
-func _step_replay(i: int, animate: bool) -> void:
+	if _playing:
+		_set_playing(false)
+		_freeze_replay(true)
+		return
 	_freeze_replay(false)
-	_show_frame(i, animate)
+	if _steps == null and _frame >= _replay.frame_count() - 1:
+		_jump_replay(0)
+	_replay_stop = -1
+	_set_playing(true)
+
+
+## Next: from a pause at the start of a phase that phase is played and the replay stops at the next one; while
+## something plays (or is paused half way) it goes to the next phase at once.
+func _next_phase() -> void:
+	if _playing or _steps != null:
+		if _replay_stop >= 0:
+			_set_playing(false)
+		_jump_replay(_frame + 1)
+		return
+	_freeze_replay(false)
+	if _frame >= _replay.frame_count() - 1:
+		return
+	_set_playing(true)
+	_replay_stop = _frame
+
+
+## Back: to the start of the phase shown, from its start to the one before.
+func _previous_phase() -> void:
+	if _replay_stop >= 0:
+		_set_playing(false)
+	_jump_replay(_frame if _steps != null else _frame - 1)
 
 
 ## The table's clock stands still (Engine.time_scale 0): rolls, KOs, bands and sprites. The camera and the buttons
@@ -4344,36 +4509,50 @@ func _freeze_replay(on: bool) -> void:
 	if _replay_frozen == on:
 		return
 	_replay_frozen = on
-	Engine.time_scale = 0.0 if on else 1.0
+	Engine.time_scale = 0.0 if on else _replay_speed
+	_stream_clock()
 
 
-## While a bug report is written over a replay it waits, and goes on when the box closes. Every frame also puts the
-## stop back when an effect's own slow motion has ended over it (Bochet's KO grip).
-func _hold_replay() -> void:
+## The speed of the replay is the speed of the table's whole clock: at 4× the bands and the KOs go four times as fast
+## too. An effect's own slow motion (below 1) has its moment; when it ends it leaves the clock at 1.
+## While a bug report is written over a replay it waits, and goes on when the box closes.
+func _run_replay_clock() -> void:
 	var writing: bool = BugReporter.is_open()
-	if writing and _playing and not _replay_frozen:
+	if writing and not _replay_frozen:
 		_bug_held_replay = true
 		_freeze_replay(true)
 	elif not writing and _bug_held_replay:
 		_bug_held_replay = false
 		_freeze_replay(false)
-	if _replay_frozen and Engine.time_scale != 0.0:
+	_keep_replay_clock()
+
+
+func _keep_replay_clock() -> void:
+	if _replay_frozen:
 		Engine.time_scale = 0.0
+	elif Engine.time_scale >= 1.0:
+		Engine.time_scale = _replay_speed
+
+
+func _set_replay_speed(s: float) -> void:
+	_replay_speed = s
+	if not _replay_frozen:
+		Engine.time_scale = s
+	_stream_clock()
+
+
+## Guests who watch along pause and speed up with the host.
+func _stream_clock() -> void:
+	if _streaming():
+		net_host.stream_speed(0.0 if _replay_frozen else _replay_speed)
 
 
 func _set_playing(on: bool) -> void:
 	_playing = on
-	_play_wait = 0.0
-	_replay_bar.set_playing(on)
-
-
-func _run_playback(delta: float) -> void:
-	if not _playing or _replay_busy:
-		return
-	_play_wait += delta * _replay_speed
-	if _play_wait >= 1.2:
+	if on:
 		_play_wait = 0.0
-		_show_frame(_frame + 1, true)
+	_replay_stop = -1
+	_replay_bar.set_playing(on)
 
 
 ## Auto-pass (GDD 8): a local player to act with nothing playable is passed for after a fixed
@@ -4649,9 +4828,9 @@ func _replay_input(event: InputEvent) -> void:
 			KEY_SPACE:
 				_toggle_play()
 			KEY_RIGHT:
-				_step_replay(_frame + 1, true)
+				_next_phase()
 			KEY_LEFT:
-				_step_replay(_frame - 1, false)
+				_previous_phase()
 			KEY_HOME:
 				cam.reset_view()
 		return
@@ -6547,7 +6726,7 @@ func _update_battle_cam(now: bool = false) -> void:
 	# A new turn never starts on the battle camera (Marko 2026-11-13: after a tie it stayed into the next turn).
 	if state.turn != _cam_turn:
 		_cam_turn = state.turn
-		if ids.is_empty() and hud.battle_cam and _replay == null:
+		if ids.is_empty() and hud.battle_cam:
 			_cam_battle_key = ""
 			hud.battle_cam = false
 			cam.reset_view()
@@ -6565,7 +6744,7 @@ func _update_battle_cam(now: bool = false) -> void:
 		return
 	var from_another: bool = not _cam_battle_key.is_empty()
 	_cam_battle_key = key
-	if GameSettings.battle_cam_auto() and _replay == null:
+	if GameSettings.battle_cam_auto():
 		# From one battle to the next: a moment on the one just fought first.
 		if from_another and hud.battle_cam and not now:
 			await get_tree().create_timer(1.2).timeout
@@ -6581,7 +6760,7 @@ func _update_battle_cam(now: bool = false) -> void:
 ## to the whole table for the way back.
 func _follow_knockback() -> void:
 	var ids: PackedStringArray = _current_battle()
-	if not hud.battle_cam or _replay != null or ids.is_empty():
+	if not hud.battle_cam or ids.is_empty():
 		return
 	var knocked: Array[String] = []
 	for k: Dictionary in state.pending_knockbacks:
@@ -7380,6 +7559,7 @@ func _ghost_card(card_id: String, hero_id: String) -> void:
 	# Fanned beside the hero, one step out per card already there.
 	var rest := at + Vector3(1.1 + 0.55 * n, 1.9, -0.2 * n)
 	card.position = rest + Vector3(0, 2.2, 0)
+	card.add_to_group("ghost_cards")
 	add_child(card)
 	var t: Tween = card.create_tween().set_parallel(true)
 	t.tween_property(card, "position", rest, 0.45 * GameSettings.anim_scale()).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -7424,7 +7604,7 @@ func _clear_ghosts() -> void:
 ## F8 (Marko 2026-12-13): the screen as it is, the last seconds before it, the match record up to now and the
 ## end of the log go into a new report in the shared folder at once (a crash right after keeps it); then the
 ## box asks for a note. The match waits under the box: a local one as under the pause menu, an online one
-## paused for everyone (Marko 2026-12-13) through the menu's PAUSE FOR EVERYONE, resumed when the box closes.
+## paused for everyone (Marko 2026-12-13), resumed when the box closes.
 func _open_bug() -> void:
 	var shot: Image = get_viewport().get_texture().get_image()
 	var clip: Array[Image] = []

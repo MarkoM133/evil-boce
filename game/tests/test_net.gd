@@ -186,6 +186,46 @@ func test_reconnect_keeps_the_seat_and_pauses_meanwhile() -> void:
 	assert_false(client.paused)
 
 
+## A bug report (F8) pauses for everyone; no menu entry can end it (Marko 2026-12-17), so it has to end by itself
+## when its player drops, and the host closing its own box must not let the match run on without a player.
+func test_a_bug_report_pause_never_stays_when_someone_drops() -> void:
+	_start_host()
+	host.set_my_deck(_deck(true))
+	_start_client("Guest")
+	await _settle()
+	client.send_deck(_deck(false))
+	client.send_ready(true)
+	await _settle(0.4)
+	assert_eq(host.start(9), "")
+	await _settle()
+	# The guest writes a report and drops with the box open.
+	client.send_pause(true, "bug")
+	await _settle(0.4)
+	assert_eq(host.paused_why, "bug")
+	client.link.close()
+	client.queue_free()
+	client = null
+	await _settle()
+	assert_true(host.paused)
+	assert_eq(host.paused_why, "wait", "now it waits for the player, not for the report")
+	_start_client("Guest")
+	await _settle(0.8)
+	assert_false(host.paused, "back: the match goes on")
+	# The host writes one while the guest drops: closing the box waits for the guest.
+	host.set_paused(true, host.host_slot, "bug")
+	client.link.close()
+	client.queue_free()
+	client = null
+	await _settle()
+	assert_eq(host.paused_why, "bug")
+	host.set_paused(false, host.host_slot)
+	assert_true(host.paused, "not without the guest")
+	_start_client("Guest")
+	await _settle(0.8)
+	assert_false(host.paused)
+	assert_false(client.paused)
+
+
 ## A host that left its online match carries it on from the record: it waits paused, the guest joins
 ## under its old name, gets its old seat and the state, and the match goes on (online playtest 2026-11-07).
 func test_the_host_carries_on_a_saved_match() -> void:
@@ -345,6 +385,16 @@ func test_a_replay_watched_together_is_played_on_from_its_frame() -> void:
 	host.stream_state(replay.state_at(0))
 	await _settle(0.4)
 	assert_true(client.replay_stream)
+	assert_false(client.stream_jump)
+	# The guests' tables keep the host's clock (0: paused) and know a jump from the next move.
+	var speeds: Array[float] = []
+	client.stream_speed_changed.connect(func(s: float) -> void: speeds.append(s))
+	host.stream_speed(0.0)
+	host.stream_speed(4.0)
+	host.stream_state(replay.state_at(0), true)
+	await _settle(0.4)
+	assert_eq(speeds, [0.0, 4.0] as Array[float])
+	assert_true(client.stream_jump)
 	assert_eq(host.continue_from(replay, frames + 3), "no such moment in the replay")
 	# Played on other cards than everyone has now: not online (Marko 2026-11-13, A).
 	replay.cards_version = 99

@@ -237,7 +237,7 @@ func _offer_crash() -> void:
 	var replay: Dictionary = {}
 	for path: String in [ReplayStore.CURRENT_SAVE, ReplayStore.CURRENT_ONLINE]:
 		if FileAccess.file_exists(path) and float(FileAccess.get_modified_time(path)) + 2.0 >= JsonUtil.as_float(last.get("started", 0.0)):
-			replay = JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(path)))
+			replay = JsonUtil.parse_record(FileAccess.get_file_as_string(path))
 	var where_text: String = str(last.get("where", ""))
 	var parts: PackedStringArray = [when_text(updated)]
 	if not where_text.is_empty():

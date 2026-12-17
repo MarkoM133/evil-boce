@@ -27,14 +27,15 @@ without a scene; nothing else changes.
 | host | `lobby` | players [{slot, name, ready, bot, connected, has_deck, shown}], settings, again | any lobby change; `again` = the host took everyone back after a match; `shown` = the seat's picks as the lobby shows them to the others (deck name, heroes, stages, cores; "" = random) |
 | host | `start` | settings, players (record header), seed, cards_version | the host pressed Start, or a reconnect into a running match  `replay`: the host is streaming a replay to watch together (hands open, nobody moves; the host's controls drive it, the end sends `lobby` with `again`) |
 | guest | `move` | Move dict | the player did something |
-| host | `state` | redacted GameState dict | after every accepted move or roll, to each guest separately |
+| host | `state` | redacted GameState dict, jump | after every accepted move or roll, to each guest separately; `jump` (a shared replay): shown at once, without animation |
+| host | `speed` | speed | a replay watched together: the speed of the host's clock, 0 = paused |
 | host | `refused` | move, reason | the engine (or the seat check) said no |
 | host | `balls` | p: {hero id: [x, y, z]} | ~20 Hz while the host's physics runs (unreliable) |
 | host | `roll` | RollOutcome dict | the roll ended; the paths are for drawing |
 | both | `dice` | slot (host) | who starts: a player threw its two balls. The guest says it without a slot, the host passes every throw on to all; each screen waits for the players at other computers (a seat that says nothing is thrown for after 16 s). The numbers come from the seed |
 | guest | `kick` | hold, deg | the guest holds its rolling ball (`hold` true: the host slows its table down, so every screen sees it) and then lets it go turned by `deg` (`hold` false); the host checks that the ball may be kicked, clamps the angle and lets go by itself after 3 s |
-| guest | `pause` / `resume` | why (pause: `"bug"` while writing a bug report, else empty) | anyone may pause; the pauser or the host resumes |
-| host | `paused` / `resumed` | by, name, why | why: `"bug"` shows "<name> is reporting a bug"; the host passes on only words it knows |
+| guest | `pause` / `resume` | why (pause: `"bug"` while writing a bug report, else empty) | sent while a bug report is written (F8), the only pause a player makes; the pauser or the host resumes |
+| host | `paused` / `resumed` | by, name, why | why: `"bug"` shows "<name> is reporting a bug", `"wait"` (the host's own) "Waiting for everyone to come back"; the host passes on only words it knows |
 | host | `clock` | clocks {slot: seconds left} | the move timer restarted for someone (`timer_seconds` > 0); guests count down from it and show it, the host makes the safe move when it runs out |
 | host | `draft` | draft (DraftState dict) | the open pack only, the other packs empty and no `rng_state` (`DraftState.public_dict`); the Draft mode moved on: heroes picked, a pack dealt or picked from; when it is done the host starts the match with the drafted decks |
 | host | `player` | slot, name, connected | a guest dropped or came back |
@@ -63,12 +64,14 @@ join again" (the host never sends cards or images; Syncthing is required, GDD 2)
   match. A `hello` with the same name takes the seat back and gets `start` + the current
   `state`. In the lobby a dropped guest's seat is removed.
 - Watching a replay together: the host picks a replay from the lobby (WATCH A REPLAY TOGETHER),
-  plays it and streams every frame (`start` with `replay`, then `state` with the hands open and
-  `roll` for the paths); guests only watch, the host's controls drive it, Exit takes everyone
+  plays it and streams every frame (`start` with `replay`, then `state` with the hands open after every
+  move, `roll` for the paths and `speed` for pause and speed); guests only watch, the host's controls drive it, Exit takes everyone
   back to the lobby (`lobby` with `again`). Spectators (`hello` with `spectate`, the lobby's
   WATCH) see a live match with both hands hidden and hold no seat.
-- Pause: anyone; resume: the one who paused, or the host. While paused the host refuses moves
-  with "paused".
+- The match is paused only while someone writes a bug report (F8) or a player is missing, and both end by
+  themselves: the box closes, the player is back. There is no pause button (removed 2026-12-17). When the writer
+  drops, or the box closes while someone is missing, the pause becomes a wait for everyone (`"wait"`). While paused
+  the host refuses moves with "paused".
 
 ## Lobby
 

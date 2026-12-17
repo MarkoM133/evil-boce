@@ -57,6 +57,10 @@ var ignores_terrain: bool = false
 ## starts that much slower when a hit wakes it, and slows down that much less: at 0.5 it goes half as far in the
 ## same time.
 var pace: float = 1.0
+## The ball only shows what happened elsewhere (a replay, a guest's table): whoever runs the game moves it, the physics
+## never takes it over. It says MOVING while it is moved and RESTING once it has lain still (Marko 2026-12-17: a
+## replay's balls stayed MOVING for good, so Evil Bochet never brought back the one he had caught).
+var puppet: bool = false
 ## A hit woke the ball: its first speed is cut to its pace in the next physics step.
 var _pace_due: bool = false
 ## A ghost ball (set by whoever runs the game): while a throw of it lasts it passes through the other balls and the
@@ -161,7 +165,7 @@ func set_wt(value: int) -> void:
 func place(pos: Vector3) -> void:
 	_kill_snap()
 	_set_ghosting(false)
-	freeze = false
+	freeze = puppet
 	linear_velocity = Vector3.ZERO
 	global_position = Vector3(pos.x, radius(), pos.z)
 	_last_pos = global_position
@@ -290,6 +294,10 @@ func _physics_process(delta: float) -> void:
 	var pos: Vector3 = global_position
 	var step: Vector3 = pos - _last_pos
 	_last_pos = pos
+	if puppet:
+		_slow_frames = 0 if step.length() > tuning.wake_speed * delta else _slow_frames + 1
+		motion = Motion.MOVING if _slow_frames < tuning.rest_frames else Motion.RESTING
+		return
 	if _jumped:
 		_jumped = false
 		step = Vector3.ZERO
