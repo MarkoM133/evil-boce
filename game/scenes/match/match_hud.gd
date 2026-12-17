@@ -717,8 +717,9 @@ func hide_drop() -> void:
 func plate_tag(hero_id: String, text: String) -> void:
 	# The panels of this refresh must be laid out first.
 	await get_tree().process_frame
-	var s: Control = _slice_of.get(hero_id)
-	if s == null or not is_instance_valid(s) or not s.is_visible_in_tree():
+	# (A freed panel cannot go into a typed variable: asked first.)
+	var s: Control = _slice_of[hero_id] if is_instance_valid(_slice_of.get(hero_id)) else null
+	if s == null or not s.is_visible_in_tree():
 		toast("%s: %s" % [_hero_label(hero_id), text])
 		return
 	# (Asked before it is put in a variable: the last one is freed by then, and that stopped the whole tag.)
