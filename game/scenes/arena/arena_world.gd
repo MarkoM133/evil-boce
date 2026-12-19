@@ -53,10 +53,10 @@ func zipper_exit(pos: Vector3, ball: BallBody) -> Variant:
 	return BallWorld.zipper_landing(to, ball.linear_velocity, ball, on_map, tuning.hex_spacing())
 
 
-func mirror_between(from: Vector3, to: Vector3) -> bool:
+func mirror_between(from: Vector3, to: Vector3, reach: float = 0.0) -> bool:
 	if terrain == null or not terrain.has(Terrain.Type.MIRROR):
 		return false
-	return TerrainPhysics.mirror_blocks(terrain, arena.hex_at(from), arena.hex_at(to))
+	return TerrainPhysics.mirror_crossed(terrain, arena.map, Vector2(from.x, from.z), Vector2(to.x, to.z), reach)
 
 
 func height_at(pos: Vector3) -> float:

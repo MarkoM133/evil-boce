@@ -8,7 +8,7 @@ class MirrorWorld:
 	extends BallWorld
 	var terrain: TerrainMap
 
-	func mirror_between(from: Vector3, to: Vector3) -> bool:
+	func mirror_between(from: Vector3, to: Vector3, _reach: float = 0.0) -> bool:
 		return TerrainPhysics.mirror_blocks(terrain, hex_at(from), hex_at(to))
 
 
@@ -169,3 +169,45 @@ func test_in_a_match_the_side_is_drawn_at_the_reveal_and_stops_a_grid_knockback(
 	engine.knockback(s, h, (st.wind_dir + 3) % 6, 3)
 	assert_eq(Hex.distance(h.hex, st.center), 3)
 	catalog.get_card(st.card_id).terrain = was
+
+
+## Playtest 2026-12-02: a throw along the mirror side went round its end, from the petal through the neighbouring
+## petal and out, and never crossed between the petal and the outside. The mirror reaches past its ends by the
+## ball's radius (half a hex edge at most), so that ball comes back; a ball well clear of the end goes out.
+func test_a_ball_that_skims_the_end_of_the_mirror_comes_back() -> void:
+	var tm: TerrainMap = _mirror()
+	var edges: Array[PackedVector2Array] = TerrainPhysics.mirror_edges(tm, map)
+	assert_eq(edges.size(), 3, "the side is three hex edges")
+	var stubs: Array[PackedVector2Array] = TerrainPhysics.mirror_stubs(tm, map, 0.4)
+	assert_eq(stubs.size(), 2, "one past each end")
+	var c: Vector2i = map.center_cell()
+	var petal: Vector2i = c + Hex.DIRECTIONS[SIDE]
+	var stub: PackedVector2Array = stubs[0]
+	var end: Vector2 = stub[0]
+	var along: Vector2 = (stub[1] - end).normalized()
+	# The neighbouring petal and the hex outside that meet the petal at this end.
+	var mid: Vector2i = map.from_world(end + along * 0.3)
+	assert_eq(Hex.distance(mid, c), 1, "the piece past the end lies in the neighbouring petal")
+	assert_ne(mid, petal)
+	# From the end, the neighbouring petal fills 60 degrees either way of the piece; past one of its edges lies the
+	# petal, past the other the outside.
+	var turn: float = deg_to_rad(80.0)
+	if Hex.distance(map.from_world(end + along.rotated(turn) * 0.25), c) <= 1:
+		turn = -turn
+	var m: Vector2 = end + along.rotated(-turn * 0.4) * 0.12
+	var q: Vector2 = end + along.rotated(turn) * 0.25
+	assert_eq(map.from_world(m), mid, "first in the neighbouring petal")
+	assert_gt(Hex.distance(map.from_world(q), c), 1, "then outside")
+	assert_false(TerrainPhysics.mirror_blocks(tm, mid, map.from_world(q)), "hex by hex the way is open")
+	assert_true(TerrainPhysics.mirror_crossed(tm, map, m, q, tuning.radius(2)), "but the ball meets the mirror's end")
+	assert_false(TerrainPhysics.mirror_crossed(tm, map, m, q, 0.0), "a point would slip by")
+	# Out of the neighbouring petal through the middle of its outer edge: open, as every other side.
+	var far: Vector2 = map.to_world(mid)
+	assert_false(TerrainPhysics.mirror_crossed(tm, map, far, map.to_world(map.from_world(q)), tuning.radius(3)))
+	# The throw preview: thrown from inside the petal past the end of the side, it comes back.
+	var from: Vector2 = end + along.rotated(-turn) * 0.3
+	assert_eq(map.from_world(from), petal)
+	var path: PackedVector2Array = TerrainPhysics.roll_path(tm, map, tuning, 2, from, q - from, 0.5)
+	var outside: Vector2i = map.from_world(q)
+	for pt: Vector2 in path:
+		assert_ne(map.from_world(pt), outside, "never out round the mirror's end")

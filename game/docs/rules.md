@@ -362,6 +362,9 @@ what it adds to the state; an older record or save simply has none of it.
   (`StageState.wind_dir`). A ball may not cross between the petal hex in that direction and a hex outside the
   stage (`TerrainPhysics.mirror_blocks`): the ball body reverses its velocity in the step that would cross, the
   throw preview does the same, and a grid knockback stops there. A hero that ignores terrain rolls through.
+  On the table the side reaches past each of its ends by the ball's radius, at most half a hex edge
+  (`TerrainPhysics.mirror_crossed`, playtest 2026-12-02): a ball skimming the end, through the neighbouring petal
+  and out, meets it too.
 - **Zipper** (`GameState.zippers`: player, hero, a, b): `place_zippers` wants two empty hexes off the stages; one
   pair per player; they go when their hero is knocked out. On the table a rolling ball whose centre comes onto
   one is moved to the same spot of the other in that physics step, velocity untouched (`BallWorld.zipper_exit`).

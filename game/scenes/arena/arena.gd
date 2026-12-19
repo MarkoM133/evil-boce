@@ -179,14 +179,9 @@ func _refresh_props() -> void:
 ## line with a soft glow on the ground along each edge between the petal hex and a hex outside the stage, sparkles
 ## along it, and MIRROR over the stage.
 func _add_mirror(center: Vector2i, petal: Vector2i) -> void:
-	var c2: Vector2 = map.to_world(petal)
-	var edges: Array[PackedVector2Array] = []
-	for d: int in 6:
-		var n: Vector2i = petal + Hex.DIRECTIONS[d]
-		if Hex.distance(n, center) <= 1:
-			continue
-		# Edge (corner d-1, corner d) faces DIRECTIONS[d] (Hex.corner).
-		edges.append(PackedVector2Array([c2 + Hex.corner(d + 5, map.hex_size), c2 + Hex.corner(d, map.hex_size)]))
+	var one := TerrainMap.new()
+	one.set_patch(center, Terrain.Type.MIRROR, map, Hex.DIRECTIONS.find(petal - center))
+	var edges: Array[PackedVector2Array] = TerrainPhysics.mirror_edges(one, map)
 	if edges.is_empty():
 		return
 	_props.add_child(JO1Looks.mirror(edges))

@@ -76,8 +76,8 @@ func on_zipper(_pos: Vector3) -> bool:
 	return false
 
 
-## Whether a mirror side lies between the two points (a Mirror stage): a rolling ball may not cross it.
-func mirror_between(_from: Vector3, _to: Vector3) -> bool:
+## Whether a mirror side lies between the two points (a Mirror stage): a rolling ball of radius `reach` may not cross it.
+func mirror_between(_from: Vector3, _to: Vector3, _reach: float = 0.0) -> bool:
 	return false
 
 

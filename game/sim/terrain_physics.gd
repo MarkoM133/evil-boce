@@ -51,6 +51,52 @@ static func mirror_blocks(tm: TerrainMap, a: Vector2i, b: Vector2i) -> bool:
 	return _mirror_side(tm, a, b) or _mirror_side(tm, b, a)
 
 
+## Whether a ball whose centre goes from `p` to `q` (map space) crosses a mirror side. `reach` is the ball's radius: past
+## each end of a side the mirror reaches on that far into the stage (at most half a hex edge), so a ball that
+## skims the corner, through the neighbouring petal and out, still meets it. Between hexes alone it would slip by
+## (playtest 2026-12-02: a throw along the side went out round its end).
+static func mirror_crossed(tm: TerrainMap, map: HexMap, p: Vector2, q: Vector2, reach: float = 0.0) -> bool:
+	if mirror_blocks(tm, map.from_world(p), map.from_world(q)):
+		return true
+	if reach <= 0.0:
+		return false
+	for stub: PackedVector2Array in mirror_stubs(tm, map, minf(reach, map.hex_size * 0.5)):
+		if Geometry2D.segment_intersects_segment(p, q, stub[0], stub[1]) != null:
+			return true
+	return false
+
+
+## The mirror side of every Mirror stage as world edges (x, z pairs): the edges between its petal and the hexes
+## outside the stage, as the table draws them.
+static func mirror_edges(tm: TerrainMap, map: HexMap) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var petals: Dictionary[Vector2i, Vector2i] = mirror_petals(tm)
+	for c: Vector2i in petals:
+		var at: Vector2 = map.to_world(petals[c])
+		for d: int in 6:
+			if Hex.distance(petals[c] + Hex.DIRECTIONS[d], c) <= 1:
+				continue
+			# Edge (corner d-1, corner d) faces DIRECTIONS[d] (Hex.corner).
+			out.append(PackedVector2Array([at + Hex.corner(d + 5, map.hex_size), at + Hex.corner(d, map.hex_size)]))
+	return out
+
+
+## Short pieces that carry each mirror side on past its two ends, `length` long, into the neighbouring petals.
+static func mirror_stubs(tm: TerrainMap, map: HexMap, length: float) -> Array[PackedVector2Array]:
+	var edges: Array[PackedVector2Array] = mirror_edges(tm, map)
+	var out: Array[PackedVector2Array] = []
+	for e: PackedVector2Array in edges:
+		for i: int in 2:
+			var end: Vector2 = e[i]
+			var shared: bool = false
+			for f: PackedVector2Array in edges:
+				if f != e and (f[0].distance_to(end) < 0.001 or f[1].distance_to(end) < 0.001):
+					shared = true
+			if not shared:
+				out.append(PackedVector2Array([end, end + (end - e[1 - i]).normalized() * length]))
+	return out
+
+
 ## Whether `petal` is the mirror petal of a Mirror stage that `other` is not part of.
 static func _mirror_side(tm: TerrainMap, petal: Vector2i, other: Vector2i) -> bool:
 	if tm.at(petal) != Terrain.Type.MIRROR:
@@ -93,7 +139,7 @@ static func roll_path(tm: TerrainMap, map: HexMap, tuning: PhysicsTuning, wt: in
 			break
 		v *= (speed - drop) / speed
 		# A mirror side sends it straight back the way it came.
-		if not ignores and mirror_blocks(tm, map.from_world(p), map.from_world(p + v * dt)):
+		if not ignores and mirror_crossed(tm, map, p, p + v * dt, tuning.radius(wt)):
 			v = -v
 		p += v * dt
 		out.append(p)

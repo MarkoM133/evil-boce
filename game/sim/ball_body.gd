@@ -282,7 +282,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	# back the way it came, at the speed it has.
 	if motion == Motion.MOVING and not ignores_terrain:
 		var at: Vector3 = state.transform.origin
-		if world.mirror_between(at, at + Vector3(out.x, 0.0, out.z) * state.step):
+		if world.mirror_between(at, at + Vector3(out.x, 0.0, out.z) * state.step, radius()):
 			out = Vector3(-out.x, out.y, -out.z)
 			if _result != null:
 				_result.mirrors += 1
