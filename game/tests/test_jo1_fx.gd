@@ -62,6 +62,10 @@ const CARDS: Array = [
 		"stats": {"hp": 12, "dmg": 4, "pwr": 3000, "rng": 3, "kb": 2}, "fx": "PLAY: MIN_COST 4"},
 	{"id": "TF-052", "name": "Gunner", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 8, "dmg": 2, "pwr": 2000, "rng": 4, "kb": 1},
 		"fx": "BATTLE ONCE OPTIONAL: DEACTIVATE_CORE SELF 2 UPTO; BUFF SELF DMG 1 PER COUNT"},
+	{"id": "TF-090", "name": "Mender", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 10, "dmg": 2, "pwr": 2000, "rng": 3, "kb": 1},
+		"fx": "POSTROLL ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; HEAL SELF 3"},
+	{"id": "TF-091", "name": "Nurse", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 10, "dmg": 2, "pwr": 2000, "rng": 3, "kb": 1},
+		"fx": "POSTROLL ONCE OPTIONAL RANGE: DEACTIVATE_CORE SELF 1; HEAL FRIENDLY 2"},
 	{"id": "TF-053", "name": "Revolver", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: CORE_LIMIT EQUIPPED 3"},
 	{"id": "TF-054", "name": "Brooch", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "PASSIVE: HEAL_MOD EQUIPPED 1 ABILITY\nPOSTROLL OPTIONAL RANGE: SACRIFICE; LADYBUG"},
@@ -778,6 +782,59 @@ func test_a_card_lets_the_heros_own_ability_deactivate_more_cores() -> void:
 	ctx["card"] = "TX-010"
 	ask = engine.fx._needed_choice(s, ctx, own.effects[0], own.effects[0].actions[0], null)
 	assert_eq(JsonUtil.as_array(ask.get("options", [])).size(), 3)
+
+
+func _give_core(s: GameState, h: HeroState, n: int = 1) -> void:
+	for i: int in n:
+		var c := CoreState.new()
+		c.id = "core:g%d" % s.cores.size()
+		c.card_id = "CR1-001"
+		c.owner = h.owner
+		c.place = CoreState.ON_HERO
+		c.holder = h.id
+		s.cores.append(c)
+		h.cores.append(c.id)
+
+
+## Marko 2026-12-19: Big Mom spent a Core to heal 3 at full HP. Not offered until she has lost HP.
+func test_a_heal_of_her_own_is_not_offered_at_full_hp() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TF-090")
+	var m: HeroState = s.hero("p0:TF-090")
+	_give_core(s, m)
+	assert_eq(_offered(s, "TF-090"), 0, "full HP: nothing to heal")
+	m.hp -= 1
+	assert_eq(_offered(s, "TF-090"), 1, "hurt: offered")
+
+
+## Marko 2026-12-19: Giorno's Core went on a friendly hero at full HP. The heal goes to a hero that lost HP; with none
+## in range it is not offered.
+func test_a_heal_for_a_friend_goes_to_one_that_lost_hp() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TF-091")
+	var n: HeroState = s.hero("p0:TF-091")
+	_give_core(s, n)
+	var b: HeroState = _near(s, BRAVO, n.id, 0, 2)
+	var c: HeroState = _near(s, CHARLIE, n.id, 3, 2)
+	assert_eq(_offered(s, "TF-091"), 0, "everyone in range at full HP")
+	c.hp -= 4
+	assert_eq(_offered(s, "TF-091"), 1)
+	var b_hp: int = b.hp
+	var c_hp: int = c.hp
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": n.id, "card": "TF-091", "index": 0})), "")
+	assert_eq(s.pending.filter(func(d: Dictionary) -> bool: return str(d.get("kind", "")) == "hero").size(), 0, "one hurt hero: nothing to ask")
+	assert_eq(c.hp, c_hp + 2, "the hurt one is healed")
+	assert_eq(b.hp, b_hp)
+	assert_eq(n.cores.size(), 0, "for its Core")
+	# Two hurt: the player picks between them, the one at full HP is not offered.
+	s.abilities_used.clear()
+	s.pending.clear()
+	_give_core(s, n)
+	b.hp -= 1
+	s.to_act = 0
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": n.id, "card": "TF-091", "index": 0})), "")
+	var ask: Array = s.pending.filter(func(d: Dictionary) -> bool: return str(d.get("kind", "")) == "hero")
+	assert_eq(ask.size(), 1)
+	if not ask.is_empty():
+		assert_eq(str(JsonUtil.as_array(ask[0]["options"])), str([c.id, b.id]) if JsonUtil.as_array(ask[0]["options"])[0] == c.id else str([b.id, c.id]))
 
 
 func _offered(s: GameState, card: String) -> int:

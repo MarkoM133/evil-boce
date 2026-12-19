@@ -253,17 +253,39 @@ func usable_abilities(s: GameState, slot: int) -> Array[Dictionary]:
 	return out
 
 
-## An ability that starts with "deactivate up to n Cores" and whose hero has no core: 0 is all it could pick, and
-## what follows counts those cores. A card played that way still plays (its other words may do something).
+## An ability that would do nothing (Marko 2026-12-19), so it is not offered: one that starts with "deactivate up to n
+## Cores" while its hero has no core (0 is all it could pick, and what follows counts those cores), and one whose only
+## gain is healing while every hero it could heal is at full HP (Big Mom, Giorno: a Core spent for nothing). A card
+## played that way still plays (its other words may do something).
 func _comes_to_nothing(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 	if e.actions.is_empty():
 		return false
 	var a: Dictionary = e.actions[0]
 	var args: PackedStringArray = a["args"]
-	if str(a["verb"]) != "DEACTIVATE_CORE" or not args.has("UPTO"):
-		return false
-	var me: HeroState = s.hero(str(ctx.get("hero", "")))
-	return me == null or me.cores.is_empty()
+	if str(a["verb"]) == "DEACTIVATE_CORE" and args.has("UPTO"):
+		var me: HeroState = s.hero(str(ctx.get("hero", "")))
+		return me == null or me.cores.is_empty()
+	var heals: bool = false
+	for x: Dictionary in e.actions:
+		var verb: String = str(x["verb"])
+		if verb == "HEAL":
+			heals = true
+			var target: String = str(x["target"])
+			if FxEffect.PICKED_TARGETS.has(target):
+				for id: Variant in _hero_options(s, ctx, e, target, verb):
+					if _wounded(s, s.hero(str(id))):
+						return false
+			else:
+				for h: HeroState in _targets(s, ctx, e, target, null):
+					if _wounded(s, h):
+						return false
+		elif not ["DEACTIVATE_CORE", "PAY"].has(verb):
+			return false
+	return heals
+
+
+func _wounded(s: GameState, h: HeroState) -> bool:
+	return h != null and h.hp < engine.max_hp(s, h)
 
 
 ## The context of an ability: an Assist has no hero of its own, so "your Hero" in its text is the player's hero that
@@ -2548,7 +2570,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				engine.hero_damage(s, h, n, unblockable, me.id if me != null else "", str(ctx.get("card", "")), s.team_of(player))
 		"HEAL":
-			for h: HeroState in _targets(s, ctx, e, target, answer):
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
 				# FULL: to full HP ("heals to full HP"); else the amount and what HEAL_MOD passives add.
 				var amount: int = engine.max_hp(s, h) if args[0] == "FULL" else args[0].to_int() + heal_mod(s, ctx, h)
 				engine.heal(s, h, amount)
@@ -3149,6 +3171,12 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 		if not _narrowed(s, ctx, h):
 			continue
 		out.append(h.id)
+	# A heal goes to a hero that has lost HP, when there is one (Marko 2026-12-19: Giorno's Core went on a hero at full
+	# HP).
+	if verb == "HEAL":
+		var hurt: Array = out.filter(func(id: Variant) -> bool: return _wounded(s, s.hero(str(id))))
+		if not hurt.is_empty():
+			return hurt
 	return out
 
 
