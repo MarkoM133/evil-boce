@@ -246,8 +246,24 @@ func usable_abilities(s: GameState, slot: int) -> Array[Dictionary]:
 			# Not offered when its first step cannot start (Zoro without a core to deactivate).
 			if not first_error(s, ctx, e).is_empty():
 				continue
+			# Nor when it would do nothing (Marko 2026-12-19: Mista's "deactivate up to 2 Cores" came up with none).
+			if _comes_to_nothing(s, ctx, e):
+				continue
 			out.append({"hero": h.id if h != null else "", "card": card.id, "index": i, "effect": e, "key": key})
 	return out
+
+
+## An ability that starts with "deactivate up to n Cores" and whose hero has no core: 0 is all it could pick, and
+## what follows counts those cores. A card played that way still plays (its other words may do something).
+func _comes_to_nothing(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
+	if e.actions.is_empty():
+		return false
+	var a: Dictionary = e.actions[0]
+	var args: PackedStringArray = a["args"]
+	if str(a["verb"]) != "DEACTIVATE_CORE" or not args.has("UPTO"):
+		return false
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	return me == null or me.cores.is_empty()
 
 
 ## The context of an ability: an Assist has no hero of its own, so "your Hero" in its text is the player's hero that

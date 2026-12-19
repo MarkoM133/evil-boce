@@ -780,6 +780,28 @@ func test_a_card_lets_the_heros_own_ability_deactivate_more_cores() -> void:
 	assert_eq(JsonUtil.as_array(ask.get("options", [])).size(), 3)
 
 
+func _offered(s: GameState, card: String) -> int:
+	return engine.fx.usable_abilities(s, 0).filter(func(a: Dictionary) -> bool: return str(a["card"]) == card).size()
+
+
+## Marko 2026-12-19: Mista's "deactivate up to 2 Cores" was offered with no core on him; it would do nothing.
+func test_deactivate_up_to_n_is_not_offered_without_a_core() -> void:
+	var s: GameState = _state(GameState.PHASE_BATTLE, "TF-052")
+	var g: HeroState = s.hero("p0:TF-052")
+	s.battles = [{"heroes": [g.id, ECHO], "resolved": false, "winner_team": -1, "tie": false}]
+	s.battle_index = 0
+	assert_eq(_offered(s, "TF-052"), 0, "no core: not offered")
+	var c := CoreState.new()
+	c.id = "core:t0"
+	c.card_id = "CR1-001"
+	c.owner = 0
+	c.place = CoreState.ON_HERO
+	c.holder = g.id
+	s.cores.append(c)
+	g.cores.append(c.id)
+	assert_eq(_offered(s, "TF-052"), 1, "a core: offered")
+
+
 func test_the_heros_own_ability_heals_more_and_the_equipment_gives_itself_up_for_a_ladybug_core() -> void:
 	var s: GameState = _state(GameState.PHASE_POSTROLL, "TF-055")
 	var medic: HeroState = s.hero("p0:TF-055")
