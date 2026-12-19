@@ -2157,6 +2157,7 @@ func _has_free_return_spot(s: GameState, c: CoreState) -> bool:
 ## most one battle.
 func _find_battles(s: GameState) -> void:
 	s.battles.clear()
+	_settle_locks(s)
 	var taken: PackedStringArray = PackedStringArray()
 	var seeds: Array[HeroState] = []
 	# Locked (tied) groups keep fighting first.
@@ -2212,6 +2213,47 @@ func _find_battles(s: GameState) -> void:
 		s.battles.append({"heroes": ids, "resolved": false, "winner_team": -1, "tie": false})
 	if not s.battles.is_empty():
 		s.event("battles", {"battles": s.battles.duplicate(true)})
+
+
+## A tied battle stays locked only while its heroes can reach each other (Marko 2026-12-19, playtest 2026-12-02:
+## two heroes knocked across the table still fought it). As battles form, a locked hero stays in when an enemy of
+## its locked group is in range with it, either way; the others leave the lock and are free heroes again, who join a
+## battle by the usual rules. A group with nobody left ends without a battle, and that counts as no tie. A hero that
+## can't be in a battle this turn sits it out and stays locked, as before.
+func _settle_locks(s: GameState) -> void:
+	var seen := PackedStringArray()
+	for h: HeroState in s.heroes:
+		if h.tie_turns <= 0 or seen.has(h.id):
+			continue
+		var group: Array[HeroState] = [h]
+		for lid: String in h.locked_with:
+			var l: HeroState = s.hero(lid)
+			if l != null and l.tie_turns > 0 and not group.has(l):
+				group.append(l)
+		var able: Array[HeroState] = []
+		for g: HeroState in group:
+			seen.append(g.id)
+			if g.is_on_map() and not no_battle(s, g):
+				able.append(g)
+		var stay: Array[HeroState] = []
+		for g: HeroState in able:
+			for o: HeroState in able:
+				if not s.same_team(g, o) and (in_range(s, g, o) or in_range(s, o, g)):
+					stay.append(g)
+					break
+		var left: Array = []
+		for g: HeroState in able:
+			if not stay.has(g):
+				g.tie_turns = 0
+				g.locked_with = PackedStringArray()
+				left.append(g.id)
+		for g: HeroState in stay:
+			g.locked_with = PackedStringArray()
+			for o: HeroState in stay:
+				if o != g:
+					g.locked_with.append(o.id)
+		if not left.is_empty():
+			s.event("battle_lock_left", {"heroes": left, "ended": stay.is_empty()})
 
 
 ## Heroes on the map, free and not yet in `members`, in range (either way) with a hero of

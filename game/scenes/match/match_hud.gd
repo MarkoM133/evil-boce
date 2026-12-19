@@ -2260,7 +2260,11 @@ func _hero_tag(h: HeroState, active: bool, pickable: bool, in_battle: bool) -> U
 	if h.is_ko():
 		return null
 	if in_battle:
-		return UiShape.chip("BATTLE", Palette.ACCENT, Palette.FG, 13, 20.0, 8.0)
+		# In a tied battle fought again: LOCKED says why it is in, not range alone (Marko 2026-12-19).
+		var why: UiShape = UiShape.chip("LOCKED" if h.tie_turns > 0 else "BATTLE", Palette.ACCENT, Palette.FG, 13, 20.0, 8.0)
+		if h.tie_turns > 0:
+			why.tooltip_text = "Tied last turn: fights this battle again"
+		return why
 	if active:
 		# What the activated hero does this turn, as far as its own player may know.
 		if local_slots.has(h.owner) and state.choices.has(h.owner):
@@ -5256,6 +5260,11 @@ func _banner_for(e: Dictionary) -> void:
 			# A tie (GDD 10): nobody is hurt, the heroes stay locked and fight again next turn.
 			# The band says it all (Marko 2026-11-09: the straw line above said the same a second early).
 			banner("TIE!", Palette.GOLD, _heroes_line(e).to_upper(), "SAME POWER · FIGHT AGAIN NEXT TURN", BATTLE_BANNER_TIME)
+		"battle_lock_left":
+			if JsonUtil.as_bool(e.get("ended", false)):
+				toast("%s: out of range, the tied battle is over" % _heroes_and(e))
+			else:
+				toast("%s: out of range, leaves the tied battle" % _heroes_and(e))
 		"battle_tie_break":
 			banner("TIE AGAIN!", Palette.ACCENT, _heroes_line(e).to_upper(), "BOTH KNOCKED BACK", BATTLE_BANNER_TIME)
 
@@ -6046,6 +6055,8 @@ func _describe(e: Dictionary) -> String:
 			return "Tie: %s, locked, fight again next turn" % _heroes_line(e)
 		"battle_tie_break":
 			return "Second tie: %s, both knocked back" % _heroes_line(e)
+		"battle_lock_left":
+			return "%s: out of range, %s" % [_heroes_and(e), "the tied battle is over" if JsonUtil.as_bool(e.get("ended", false)) else "leaves the tied battle"]
 		"turn_end":
 			return "— end of turn %d —" % JsonUtil.as_int(e.get("turn", 0))
 		"match_end":
@@ -6302,6 +6313,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + "Tie: %s stay locked and fight again next turn." % _esc(_heroes_line(e))
 		"battle_tie_break":
 			return dot + "Second tie: %s are both knocked back." % _esc(_heroes_line(e))
+		"battle_lock_left":
+			return dot + "%s: out of range, %s." % [_esc(_heroes_and(e)), "the tied battle is over" if JsonUtil.as_bool(e.get("ended", false)) else "leaves the tied battle"]
 		"hit_wasted":
 			var down := PackedStringArray()
 			for id: String in JsonUtil.as_strings(e.get("targets", [])):
@@ -7833,6 +7846,16 @@ func grave_mark_words(w: Dictionary, slot: int) -> PackedStringArray:
 
 
 ## "Zoro vs Shanks" for an event's "heroes".
+## The heroes of an event in a list ("A and B"), when they are not two sides.
+func _heroes_and(e: Dictionary) -> String:
+	var names := PackedStringArray()
+	for id: String in JsonUtil.as_strings(e.get("heroes", [])):
+		names.append(_hero_label(id))
+	if names.size() <= 1:
+		return "".join(names)
+	return ", ".join(names.slice(0, names.size() - 1)) + " and " + names[names.size() - 1]
+
+
 func _heroes_line(e: Dictionary) -> String:
 	var names := PackedStringArray()
 	for id: String in JsonUtil.as_strings(e.get("heroes", [])):

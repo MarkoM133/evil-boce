@@ -663,6 +663,10 @@ g. (2026-10-26) A grid knockback stopped by a wall or a hero just stops (no dama
    activated Zoro stood next to Luffy, a joiner, and was left out.) Then **one chain step**: every
    free hero in range (either way) with an enemy already in the battle joins, once; those pull
    nobody further. Scenario 41.
+   A tied (locked) battle keeps only the locked heroes with an enemy of the group in range, either way
+   (`_settle_locks`, Marko 2026-12-19): the others leave the lock and are free heroes, joining by the rules above;
+   a group with nobody left ends with no battle and no tie counted (event `battle_lock_left {heroes, ended}`). A
+   second tie of what is left is still the second. Scenarios 98 and 99.
 - JO1-011 "3 copies at once": the third copy of the card played by the same player in the
   same phase also gives +5 DMG (`IF COPIES 3`).
 - Stage reveal bonuses last while the hero stays on that stage and it is unclaimed.
