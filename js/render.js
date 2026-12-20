@@ -948,6 +948,41 @@ function renderCombo(canvas, card, tpl, art) {
   return warnings;
 }
 
+// The hero's weight above the bottom line, left (Marko 2026-12-20, mockup N): "WT" and four dots in the frame's metal,
+// the filled ones are the weight. An Evolution shows it only when it sets one (else the hero keeps its own), its last dot
+// green. Null when the card has no weight written.
+export function weightMark(card) {
+  const wt = Math.round(Number(card?.wt));
+  if (card?.wt == null || card.wt === '' || !Number.isFinite(wt) || wt < 1) return null;
+  return { wt, filled: Math.min(wt, 4), dots: 4, changes: card.type === 'Evolution' };
+}
+
+function drawWeight(ctx, { filled, dots, changes }, evo, L) {
+  const metal = evo ? '#cfd4dc' : '#d9b45a';
+  const [x0, y, label, r, gap] = L.weight ?? [996, 1180, 50, 20, 52];
+  const lw = label * 1.5;
+  ctx.save();
+  ctx.letterSpacing = '2px';
+  fitLine(ctx, 'WT', { box: [x0, y - label * 0.62, lw, label * 1.24], size: label, min: 16, align: 'left' }, { font: TITLE_FONT, color: metal, bold: true });
+  ctx.restore();
+  ctx.save();
+  for (let i = 0; i < dots; i++) {
+    ctx.beginPath();
+    ctx.arc(x0 + lw + 14 + r + i * gap, y, r, 0, Math.PI * 2);
+    if (i < filled) {
+      ctx.fillStyle = changes && i === filled - 1 ? '#3ddc6e' : metal;
+      ctx.fill();
+    } else {
+      ctx.lineWidth = Math.max(3, r * 0.18);
+      ctx.strokeStyle = metal;
+      ctx.globalAlpha = 0.7;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.restore();
+}
+
 function renderHero(canvas, card, tpl, art, emblem) {
   const L = tpl.layout;
   const [W, H] = L.size;
@@ -1047,6 +1082,9 @@ function renderHero(canvas, card, tpl, art, emblem) {
   const t = drawEffect(ctx, body, color, L.effect, tpl.icons, ability, PASSIVE_TYPES.includes(card.type));
   if (t.atMin) warnings.push('The text only fits at the smallest size; shorten it.');
   if (!drawTags(ctx, card.traits ?? [], L.tags)) warnings.push('The tags are too long for the tag box.');
+  const weight = weightMark(card);
+  if (weight) drawWeight(ctx, weight, evo, L);
+  else if (!evo) warnings.push('No weight (WT) yet: the card shows none.');
   fitLine(ctx, card.id ?? '', L.code, { font: TITLE_FONT, color: plate, bold: true });
   return warnings;
 }

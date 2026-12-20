@@ -1,7 +1,7 @@
 // Rastavljanje teksta efekta za renderer karata (oznake faze, RANGE, uvjet, natuknice).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEffect, parseEffects, richRuns, statBonusLines, inkOn } from '../js/render.js';
+import { parseEffect, parseEffects, richRuns, statBonusLines, inkOn, weightMark } from '../js/render.js';
 import { bonusGroups } from '../js/type-face.js';
 
 test('range, phase and the rest of the text', () => {
@@ -110,4 +110,12 @@ test('COMBO letters: whichever reads better on the worse of the two colours, whi
   assert.equal(inkOn('#ffff00', '#00ffff'), '#0d0b0e');
   assert.equal(inkOn('#ff0000', '#2f6bff'), '#ffffff');
   assert.equal(inkOn('#ffff00', '#2f6bff'), '#0d0b0e', 'white would vanish on yellow');
+});
+
+test('the weight on a Hero or Evolution card: four dots, an Evolution only when it sets one (2026-12-20)', () => {
+  assert.deepEqual(weightMark({ type: 'Hero', wt: 3 }), { wt: 3, filled: 3, dots: 4, changes: false });
+  assert.equal(weightMark({ type: 'Hero' }), null, 'no weight written: nothing, not a guessed 2');
+  assert.equal(weightMark({ type: 'Evolution' }), null, 'the evolution keeps the hero\x27s');
+  assert.deepEqual(weightMark({ type: 'Evolution', wt: 4 }), { wt: 4, filled: 4, dots: 4, changes: true });
+  assert.equal(weightMark({ type: 'Hero', wt: 6 }).filled, 4, 'more than four fills all four');
 });
