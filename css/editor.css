@@ -1090,3 +1090,20 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 .ce-face-open { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 20px 26px; border: 1px solid var(--straw); background: var(--surface); padding: 16px 18px; width: fit-content; max-width: 100%; }
 .ce-face-side { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .ce-face-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* Under the card (2026-12-22): the art on the left, the game on the right, as wide as the card; ⋯ holds the rare ones. */
+.ce-art-buttons.split { width: 100%; max-width: 560px; justify-content: space-between; align-items: center; gap: 10px; }
+.ce-art-set { display: flex; gap: 4px; align-items: center; }
+.ce-art-set button { white-space: nowrap; padding-left: 13px; padding-right: 13px; }
+.ce-more-dots { padding-left: 14px; padding-right: 14px; }
+.ce-art-buttons.split .ce-ig-btn { margin-left: 0; padding: 0 0 0 10px; gap: 6px; white-space: nowrap; }
+.ce-art-set .ce-more-menu { right: auto; left: 0; }
+.ce-top .ce-more-menu { z-index: 30; }
+@media (min-width: 721px) { .ce-top .ce-more-menu { top: calc(100% + 6px); bottom: auto; } }
+@media (max-width: 720px) {
+  .ce-top-actions .ce-more-dots { padding: 9px 8px; min-width: 34px; }
+  .ce-art-buttons.split .ce-ig-btn { border-left: 0; padding-left: 0; }
+}
+.ce-ig-portrait { width: 100%; margin-top: 8px; justify-items: center; }
+.ce-ig-portrait > span { justify-self: start; }
+.ce-ig-face { width: 100%; max-width: 212px; height: auto; }

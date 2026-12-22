@@ -15,7 +15,7 @@ import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
 import { createFramesView } from './editor-frames.js';
 import { PORTRAITS_PATH, emptyPortraits, hasPortrait, portraitState, withPortrait, movePortraits, tidyFrame, START } from './portraits.js';
-import { createPortraitsView, createPreviews, drawFrameOn, hookFrame, zoomInput, zoomValue, FRAME_ASPECT } from './editor-portraits.js';
+import { createPortraitsView, createPreviews, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue, FRAME_ASPECT } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
 import { decorate, comboProblems, touchedIngredients, INGREDIENT_TYPES } from './combo.js';
@@ -317,6 +317,8 @@ export function createEditor(env) {
   function startFace() {
     ed.face = { frame: tidyFrame(ed.portraits?.cards?.[ed.work.id] ?? START) };
     env.render();
+    // The button is under the card: bring the card back into view.
+    setTimeout(() => ed.stage?.scrollIntoView({ block: 'nearest' }), 0);
   }
 
   function endFace() {
@@ -407,7 +409,7 @@ export function createEditor(env) {
         h('strong', {}, `${w.id} ${w.name || 'New card'}`),
         h('span', { class: `ce-badge ${TYPE_BADGE[w.type]}${w.type === 'Action' || w.type === 'Equipment' || w.type === 'Assist' ? ` c-bg-${w.color}` : ''}` }, w.type.toUpperCase()),
         wipBadge(w.id), lockMini),
-      h('div', { class: 'ce-top-actions' }, lockChip, readyToggle(w), reviewNav(w),
+      h('div', { class: 'ce-top-actions' }, lockChip, readyToggle(w), reviewNav(w), cardMenu(w),
         w.type === 'Core' ? null : h('button', { class: 'ghost ce-act', type: 'button', title: 'Undo', 'aria-label': 'Undo', disabled: !ed.undo.length, onclick: undo }, h('span', { class: 'ce-act-ico', 'aria-hidden': 'true' }, '↶'), h('span', { class: 'ce-act-lbl' }, 'Undo')),
         h('button', { class: 'ghost ce-act', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => go(ed.from) }, h('span', { class: 'ce-act-ico', 'aria-hidden': 'true' }, '✕'), h('span', { class: 'ce-act-lbl' }, 'Close')),
         h('button', { class: 'primary', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(saveDraft) }, 'Save')));
@@ -1449,51 +1451,15 @@ export function createEditor(env) {
       h('button', { class: 'ghost', type: 'button', disabled: !canWrite(), title: 'Choose a picture, or drag one from a folder onto the card', onclick: () => fileIn.click() }, w.art ? 'Replace art' : 'Add art'),
       w.type === 'Stage' ? null : h('button', { class: 'ghost', type: 'button', onclick: () => { if (!leaveOk()) return; ed.work = null; ed.id = null; env.toast('Remove background works on a plain background colour: save the PNG there, then Replace art.'); env.openTab('tools'); } }, 'Remove background'),
     ];
-    // Rijetki gumbi u izborniku ⋯ (Marko 2026-11-06): Remove background, Duplicate, Download PNG. Radnje nad kartom
-    // (Marko 2026-11-15): Move to another code i Throw away / Discard su tu, ne u Notes & history; i Core ga dobije.
-    // In the game opens from a button in this row (Marko 2026-11-23, mockup ingame-button B): a small hex with the
-    // standee on its ball and a status line, set apart from the art buttons.
+    // Under the card (Marko 2026-12-22, mockup "gumbi 1"): the art on the left, with its rare actions under ⋯, and the
+    // game on the right: a small hex with the standee on its ball and a status line opens In the game (the ball, the
+    // sprite and the portrait). What is about the whole card is under ⋯ in the bar on top (cardMenu).
+    ed.onDrawn = null;
     const inGame = ed.artMode || ed.face ? null : HEROISH.includes(w.type) ? inGameSection(w) : w.type === 'Assist' ? assistInGame(w) : null;
     if (!ed.artMode && !ed.face) {
       const rare = buttons.splice(2).filter(Boolean);
-      // Beside Edit art, the same moves (Marko 2026-12-22, mockup 2).
-      if (HEROISH.includes(w.type)) buttons.splice(1, 0, h('button', { class: 'ghost', type: 'button', disabled: !w.art, title: 'Which part of the card the game shows in its hero panels', onclick: startFace }, 'Edit portrait'));
-      rare.push(h('button', { class: 'ghost', type: 'button', title: 'A new card with the next code in this set', onclick: duplicate }, 'Duplicate'),
-        h('button', { class: 'ghost', type: 'button', onclick: downloadPng }, 'Download PNG'),
-        // Ponovno crtanje objavljene karte (Marko 2026-11-07): Objava crta samo nacrte, a slika u bazi
-        // ostane stara kad se promijeni samo renderer (Onigashima: "most Power" kao ikona).
-        h('button', { class: 'ghost', type: 'button', title: 'Draw the published picture again with the current card look (no draft needed)',
-          disabled: !canPublish() || w.new || !!ed.drafts?.cards?.[w.id], onclick: () => env.guard(redrawPicture) }, 'Redraw picture'));
-      // Remove art (Marko 2026-11-30): the card goes back to "no art". Only the card's link to the picture goes; the file
-      // stays (another card may use it). An edit like any other: Undo, then Save. A published card then waits under
-      // Publish › No art until it has a new picture; the game keeps the published one until then.
-      if (w.art) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canWrite() || lockBusy(), title: 'The card goes back to no art; the picture file stays',
-        onclick: () => {
-          if (!confirm(w.new ? `Remove the art from ${w.name || w.id}? The card goes back to no art (the picture file stays). Save to keep it.`
-            : `Remove the art from ${w.name || w.id}? It waits under Publish › No art until it has a new picture; the game keeps the published picture until then. Save to keep it.`)) return;
-          snap(true);
-          delete w.art;
-          delete w.artCrop;
-          ed.art = ed.artFor = null;
-          changed();
-          env.render();
-          env.toast('Art removed. Save to keep it.');
-        } }, 'Remove art'));
-      if (w.new && !w.token && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
-        title: canPublish() ? 'Give this card another code in its set; the unpublished cards in between move one place' : 'Moving a card needs the shared folder open on a computer',
-        onclick: () => env.guard(moveCard) }, 'Move to another code…'));
-      if (w.new && !w.token && w.type === 'Action' && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
-        title: canPublish() ? 'Turn this card into a token of the card that makes it (its code becomes that card\'s, e.g. DQ1-093-1)' : 'Making a token needs the shared folder open on a computer',
-        onclick: () => env.guard(makeToken) }, 'Make token of…'));
-      if (ed.drafts?.cards?.[w.id]) rare.push(h('div', { class: 'ce-more-sep', 'aria-hidden': 'true' }),
-        h('button', { class: 'ghost ce-more-danger', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(discardDraft) },
-          w.new ? 'Throw away this new card' : 'Discard the unpublished changes'));
-      const menu = h('div', { class: 'ce-more-menu', hidden: true }, rare);
-      const close = () => { menu.hidden = true; };
-      for (const b of rare) b.addEventListener('click', close);
-      buttons.push(h('div', { class: 'ce-more' }, h('button', { class: 'ghost', type: 'button', title: 'More: Remove background, Duplicate, Download PNG, Redraw picture', 'aria-haspopup': 'menu',
-        onclick: e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) setTimeout(() => document.addEventListener('click', close, { once: true })); } }, 'More ▾'), menu));
-      if (inGame) buttons.push(inGame.button);
+      if (w.art && w.type !== 'Core') rare.push(removeArtButton(w));
+      if (rare.length) buttons.push(moreMenu('More for the art: Remove background, Remove art', rare));
     }
     return artDrop(h('section', { class: 'ce-centre' },
       views.length > 1 && !ed.artMode && !ed.face ? h('div', { class: 'ce-views' }, views.map(([k, label]) => h('button', { type: 'button', class: ed.view === k ? 'active' : '', onclick: e => {
@@ -1509,9 +1475,60 @@ export function createEditor(env) {
       ed.artMode ? h('p', { class: 'muted small ce-hint' }, HEROISH.includes(w.type) ? 'Drag the art to move it, scroll to zoom. The frame covers the right edge of the art. Esc cancels.' : 'Drag the art to move it, scroll to zoom. The dashed line is the art window. Esc cancels.') : null,
       ed.face ? faceControls(w) : null,
       w.type === 'Core' ? h('p', { class: 'muted small ce-hint' }, 'Image only, no frame') : null,
-      buttons.length ? h('div', { class: 'ce-art-buttons' }, buttons, fileIn) : null,
+      buttons.length || inGame ? h('div', { class: `ce-art-buttons${inGame ? ' split' : ''}` }, h('div', { class: 'ce-art-set' }, buttons, fileIn), inGame?.button ?? null) : null,
       inGame?.section ?? null,
       ed.agency ? null : h('p', { class: 'warn small' }, 'Agency FB is not on this computer: a stand-in font is shown. PNGs are made on a computer that has it.')));
+  }
+
+  // A ⋯ button with its menu; a click anywhere closes it.
+  function moreMenu(title, items, disabled = false) {
+    const menu = h('div', { class: 'ce-more-menu', hidden: true }, items);
+    const close = () => { menu.hidden = true; };
+    for (const b of items) b.addEventListener('click', close);
+    return h('div', { class: 'ce-more' }, h('button', { class: 'ghost ce-more-dots', type: 'button', title, 'aria-label': title, 'aria-haspopup': 'menu', disabled,
+      onclick: e => { e.stopPropagation(); const was = menu.hidden; document.querySelectorAll('.ce-more-menu').forEach(m => { m.hidden = true; }); menu.hidden = !was; if (was) setTimeout(() => document.addEventListener('click', close, { once: true })); } }, '⋯'), menu);
+  }
+
+  // Remove art (Marko 2026-11-30): the card goes back to "no art". Only the card's link to the picture goes; the file
+  // stays (another card may use it). An edit like any other: Undo, then Save. A published card then waits under
+  // Publish › No art until it has a new picture; the game keeps the published one until then.
+  function removeArtButton(w) {
+    return h('button', { class: 'ghost', type: 'button', disabled: !canWrite() || lockBusy(), title: 'The card goes back to no art; the picture file stays',
+      onclick: () => {
+        if (!confirm(w.new ? `Remove the art from ${w.name || w.id}? The card goes back to no art (the picture file stays). Save to keep it.`
+          : `Remove the art from ${w.name || w.id}? It waits under Publish › No art until it has a new picture; the game keeps the published picture until then. Save to keep it.`)) return;
+        snap(true);
+        delete w.art;
+        delete w.artCrop;
+        ed.art = ed.artFor = null;
+        changed();
+        env.render();
+        env.toast('Art removed. Save to keep it.');
+      } }, 'Remove art');
+  }
+
+  // What is done to the whole card, in the bar on top beside Undo, Close and Save (Marko 2026-12-22); the one that throws
+  // work away is last and red. Off while the art or the portrait is being moved.
+  function cardMenu(w) {
+    const rare = [];
+    rare.push(h('button', { class: 'ghost', type: 'button', title: 'A new card with the next code in this set', onclick: duplicate }, 'Duplicate'),
+      h('button', { class: 'ghost', type: 'button', onclick: downloadPng }, 'Download PNG'),
+      // Ponovno crtanje objavljene karte (Marko 2026-11-07): Objava crta samo nacrte, a slika u bazi
+      // ostane stara kad se promijeni samo renderer (Onigashima: "most Power" kao ikona).
+      h('button', { class: 'ghost', type: 'button', title: 'Draw the published picture again with the current card look (no draft needed)',
+        disabled: !canPublish() || w.new || !!ed.drafts?.cards?.[w.id], onclick: () => env.guard(redrawPicture) }, 'Redraw picture'));
+    if (w.new && !w.token && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
+      title: canPublish() ? 'Give this card another code in its set; the unpublished cards in between move one place' : 'Moving a card needs the shared folder open on a computer',
+      onclick: () => env.guard(moveCard) }, 'Move to another code…'));
+    if (w.new && !w.token && w.type === 'Action' && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
+      title: canPublish() ? 'Turn this card into a token of the card that makes it (its code becomes that card\'s, e.g. DQ1-093-1)' : 'Making a token needs the shared folder open on a computer',
+      onclick: () => env.guard(makeToken) }, 'Make token of…'));
+    // A Core has no art buttons under it.
+    if (w.type === 'Core' && w.art) rare.push(removeArtButton(w));
+    if (ed.drafts?.cards?.[w.id]) rare.push(h('div', { class: 'ce-more-sep', 'aria-hidden': 'true' }),
+      h('button', { class: 'ghost ce-more-danger', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(discardDraft) },
+        w.new ? 'Throw away this new card' : 'Discard the unpublished changes'));
+    return moreMenu('More for the card: Duplicate, Download PNG, Redraw picture', rare, ed.artMode || !!ed.face);
   }
 
   function faceControls(w) {
@@ -1586,6 +1603,7 @@ export function createEditor(env) {
     if (w !== ed.work) return;
     ed.warn = renderCard(ed.canvas, decorate(card, allCards()), tpl, ed.art, ed.emblem);
     paintStage(card);
+    ed.onDrawn?.(card);
     if (ed.checkBox) {
       const all = checks(w, card);
       const li = ([ok, text]) => h('li', { class: ok ? 'ok' : 'bad' }, h('span', { class: 'mark' }, ok ? '✓' : '!'), h('span', {}, text));
@@ -1913,20 +1931,26 @@ export function createEditor(env) {
         h('div', { class: 'ce-ingame-row' }, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), title: 'The standee in the game: a PNG with a see-through background',
           onclick: () => spriteIn.click() }, hasSprite ? 'Replace sprite' : 'Add sprite'), h('span', { class: 'small muted mouse-only' }, 'or drop a PNG anywhere here'), spriteIn)),
       evo ? null : h('p', { class: 'small muted' }, 'WT 1–3 fit one hex, WT 4 and up cover seven; heavier balls go less far and push harder. 2 is the usual.'));
+    // The portrait as the match panel shows it; the frame itself is moved on the card (Marko 2026-12-22).
+    const face = h('canvas', { class: 'ce-ig-face', width: 424, height: 116 });
+    const faceState = () => (hasPortrait(cardOf(w)) ? portraitState(cardOf(w), ed.portraits) : null);
+    const portrait = h('div', { class: 'ce-field ce-ig-portrait' }, h('span', {}, 'Portrait'), face,
+      h('button', { class: 'ghost', type: 'button', disabled: !w.art, title: 'Which part of the card the game shows in its hero panels', onclick: startFace }, 'Edit portrait'));
     const summary = () => {
       const { body, accent } = ballColors(evo ? (heroOfEvo(w) ?? w) : w);
       const name = hex => Object.entries(BALL_COLORS).find(([, v]) => v === hex)?.[0]?.toLowerCase() ?? hex;
       return [evo ? (w.wt != null ? `WT ${w.wt}` : 'hero\'s ball') : `WT ${w.wt ?? 2}`, (w.sprite ?? ed.base?.sprite) ? 'sprite in' : 'no sprite'].join(' · ');
     };
+    const statusParts = () => { const p = faceState(); return [summary(), ...(p ? [' · ', p === 'ok' ? 'portrait ✓' : h('b', { class: 'ce-face-check' }, 'check portrait')] : [])]; };
     const section = h('section', { class: 'ce-panel ce-ingame' }, h('h3', {}, 'In the game'),
-      h('div', { class: 'ce-ingame-body' }, h('div', { class: 'ce-ingame-left' }, mini, ballView, h('small', { class: 'muted mouse-only' }, 'Scroll on the board to zoom'), h('small', { class: 'muted touch-only' }, 'Pinch the board to zoom')), controls));
+      h('div', { class: 'ce-ingame-body' }, h('div', { class: 'ce-ingame-left' }, mini, ballView, h('small', { class: 'muted mouse-only' }, 'Scroll on the board to zoom'), h('small', { class: 'muted touch-only' }, 'Pinch the board to zoom'), portrait), controls));
     spriteDrop(section);
     let open = false;
     try { open = localStorage.getItem(FOLD_KEY + 'ingame-open') === '1'; } catch {}
     section.hidden = !open;
     const chip = h('canvas', { class: 'ce-ig-hex', width: 46, height: 40, 'aria-hidden': 'true' });
-    const status = h('small', {}, summary());
-    const button = h('button', { type: 'button', class: 'ce-ig-btn', 'aria-expanded': String(open), title: 'The ball and the sprite as they stand on the table',
+    const status = h('small', {}, statusParts());
+    const button = h('button', { type: 'button', class: 'ce-ig-btn', 'aria-expanded': String(open), title: 'The ball, the sprite and the portrait, as the game shows them',
       onclick: () => {
         open = !open;
         section.hidden = !open;
@@ -1934,7 +1958,9 @@ export function createEditor(env) {
         try { localStorage.setItem(FOLD_KEY + 'ingame-open', open ? '1' : '0'); } catch {}
         if (open) section.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       } }, chip, h('span', { class: 'ce-ig-label' }, 'In the game', status));
-    const repaintChip = () => { status.textContent = summary(); paintChip(chip, cardOf(w)).catch(() => {}); };
+    // With every drawing of the card: its art, name and HP are in the panel too.
+    ed.onDrawn = card => { status.replaceChildren(...statusParts()); if (ed.canvas && w === ed.work) drawPanel(face, ed.canvas, ed.portraits?.cards?.[w.id], card); };
+    const repaintChip = () => { status.replaceChildren(...statusParts()); paintChip(chip, cardOf(w)).catch(() => {}); };
     rows.push(repaintChip);
     sync();
     return { section, button };
@@ -2981,7 +3007,7 @@ export function createEditor(env) {
     }
     if (hasPortrait(card)) {
       const face = portraitState(card, ed.portraits);
-      out.push(face === 'ok' ? [true, 'Portrait set'] : [false, face === 'old' ? 'The art changed: look at its portrait (Edit portrait)' : 'No portrait yet: the game cuts its picture blindly (Edit portrait)']);
+      out.push(face === 'ok' ? [true, 'Portrait set'] : [false, face === 'old' ? 'The art changed: look at its portrait (In the game › Edit portrait)' : 'No portrait yet: the game cuts its picture blindly (In the game › Edit portrait)']);
     }
     if (HEROISH.includes(w.type)) {
       if (w.type === 'Evolution') {
