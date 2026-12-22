@@ -1077,6 +1077,12 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 .ce-face-previews { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
 .ce-face-cell { display: grid; gap: 6px; }
 .ce-face-label { font: 600 12px var(--text); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ce-face-pick { display: block; background: none; clip-path: none; padding: 4px; margin: -4px; border: 1px solid transparent; justify-self: start; }
+.ce-face-pick canvas { display: block; }
+.ce-face-pick:hover { border-color: var(--line); background: none; }
+.ce-face-pick.active { border-color: var(--straw); }
+.ce-face-own { font-size: 13px; color: var(--straw); }
+.ce-face-big { width: 270px; height: 245px; max-width: 100%; display: grid; place-items: center; }
 .ce-portraits { padding: 24px 28px 60px; }
 .ce-face-head { display: flex; align-items: center; gap: 14px; }
 .ce-face-head h2 { margin: 0; }

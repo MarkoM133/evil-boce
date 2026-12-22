@@ -1615,6 +1615,7 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 
 	var s := HeroSlice.new()
 	_slice_of[h.id] = s
+	s.portrait_place = &"match"
 	s.set_mirrored(right)
 	s.art = db.thumb(card.id) if db != null and card != null else null
 	s.art_region = HeroSlice.region_for(s.art)
@@ -4009,6 +4010,7 @@ func _damage_hero(h: HeroState, among: int, picked: bool, on_hero: int) -> VBoxC
 	col.add_theme_constant_override("separation", 3)
 	col.custom_minimum_size.x = tile.x
 	var s := HeroSlice.new()
+	s.portrait_place = &"match"
 	s.custom_minimum_size = tile
 	s.art_w = PlayerCard.ALL_PICTURE
 	s.set_mirrored(false)
@@ -4303,6 +4305,7 @@ func _energy_face(hero: HeroState) -> HeroSlice:
 	var tex: Texture2D = db.thumb(engine.stat_card(hero).id) if db != null else null
 	f.art = tex
 	f.art_region = HeroSlice.region_for(tex)
+	f.portrait_place = &"match"
 	f.art_w = 66.0 - HeroSlice.CUT
 	f.bg = Color(0, 0, 0, 0)
 	f.outline = Color.BLACK
@@ -7009,6 +7012,7 @@ func _end_face(hero: HeroState, size_: Vector2) -> HeroSlice:
 	var tex: Texture2D = db.thumb(engine.stat_card(hero).id)
 	f.art = tex
 	f.art_region = HeroSlice.region_for(tex)
+	f.portrait_place = &"end"
 	f.art_w = PlayerCard.ALL_PICTURE
 	f.bg = Color(0, 0, 0, 0)
 	f.outline = Color.BLACK
@@ -7567,6 +7571,7 @@ func _end_sides() -> Control:
 			s.art = db.thumb(card.id) if db != null and card != null else null
 			s.art_region = HeroSlice.region_for(s.art)
 			s.art_fallback = Palette.hero(card.color if card != null else "")
+			s.portrait_place = &"match"
 			s.art_w = 80.0
 			s.custom_minimum_size = Vector2(98, 46)
 			s.color_edge = Palette.hero(card.color if card != null else "")

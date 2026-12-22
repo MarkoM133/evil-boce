@@ -1,7 +1,8 @@
 // Portraits (Marko 2026-12-22): which part of a Hero's or Evolution's card picture the game shows in its hero panels,
 // tiles and the end screen. data/portraits.json in the shared folder: { version, cards: { id: { x, y, h, art } } };
 // x and y are the middle of the frame and h its height, all in 0..1 of the card picture; art says which art (and crop)
-// it was set on, so a new picture asks for a look. Saved on its own, without Publish; the game reads it at its start.
+// it was set on, so a new picture asks for a look. A place may have a frame of its own beside it (match, end, pick, each
+// { x, y, h }); one without shows the common frame. Saved on its own, without Publish; the game reads it at its start.
 // cutOf is the same rule as game/ui/hero_slice.gd (portrait_region): change both. No I/O, the same for app and tests.
 
 export const PORTRAITS_PATH = 'data/portraits.json';
@@ -16,6 +17,18 @@ export const START = { x: 0.23, y: 0.3, h: 0.4 };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const round = v => Math.round(v * 1000) / 1000;
+
+// The places with a frame of their own if they want one: the match panel, the end screen (and other tall tiles), the hero
+// pick (and other wide tiles). `aspect` is the shape they are framed in.
+export const PLACES = {
+  match: { label: 'In a match', where: 'the hero panels in a match', aspect: 64 / 58 },
+  end: { label: 'End screen', where: 'the end screen and the tall pictures before a match', aspect: 78 / 101 },
+  pick: { label: 'Hero pick', where: 'the hero pick, decks and other wide pictures', aspect: 112 / 66 },
+};
+export const frameOf = (entry, place) => entry?.[place] ?? entry ?? null;
+
+// The tallest frame of this shape that still changes the picture: past it the art is as wide as it gets.
+export const maxHeight = (W, H, aspect) => Math.min(ART_AREA[3], (ART_AREA[2] * W) / aspect / H) / clamp(1 / aspect, 1, 1.25);
 
 // The part of a W × H card picture a slot of this aspect (width / height) shows: [x, y, w, h] in pixels. A slot taller
 // than wide shows more height (the face stays as big as in the others), up to a quarter more.
@@ -58,8 +71,10 @@ export function portraitState(card, doc) {
   return !e.art || e.art === artKey(card) ? 'ok' : 'old';
 }
 
-export function withPortrait(doc, card, frame) {
-  return { ...emptyPortraits(), ...doc, cards: { ...doc?.cards, [card.id]: { ...tidyFrame(frame), art: artKey(card) } } };
+// `own`: { place: frame } for the places that do not show the common one.
+export function withPortrait(doc, card, frame, own = {}) {
+  const places = Object.fromEntries(Object.keys(PLACES).filter(p => own[p]).map(p => [p, tidyFrame(own[p])]));
+  return { ...emptyPortraits(), ...doc, cards: { ...doc?.cards, [card.id]: { ...tidyFrame(frame), art: artKey(card), ...places } } };
 }
 
 // A card got a new code: its frame goes along, and so does the name of its art file. `plan`: old → new code,

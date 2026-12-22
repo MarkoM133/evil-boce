@@ -1,6 +1,6 @@
 // Card editor › Portraits (Marko 2026-12-22): every Hero and Evolution as the game shows it, those to check first; a
 // click opens one in place. The same drawing serves Edit portrait on a card (editor.js).
-import { cutOf, tidyFrame, hasPortrait, portraitState, START, MIN_H, MAX_H } from './portraits.js';
+import { cutOf, tidyFrame, hasPortrait, portraitState, frameOf, maxHeight, PLACES, START, MIN_H, MAX_H } from './portraits.js';
 
 // The game's hero colours (game/ui/palette.gd).
 const COLOURS = { Red: '#e3120b', Cyan: '#22c7dd', Blue: '#2f6bff', Green: '#23b14d', Purple: '#c43bd6', Yellow: '#e8c21a' };
@@ -92,111 +92,147 @@ export function drawPanel(c, pic, frame, card) {
   }
 }
 
-// The three places in the game, drawn again with each change: { el, draw(pic, frame) }.
-export function createPreviews(h, card) {
-  const panel = canvasOf(...PANEL);
-  const end = canvasOf(78, 101);
-  const pick = canvasOf(112, 66);
-  const cell = (label, c) => h('div', { class: 'ce-face-cell' }, h('span', { class: 'ce-face-label' }, label), c);
-  return {
-    el: h('div', { class: 'ce-face-previews' }, cell('In a match', panel), cell('End screen', end), cell('Hero pick', pick)),
-    draw(pic, frame) {
-      drawPanel(panel, pic, frame, card);
-      drawTile(end, pic, frame);
-      drawTile(pick, pic, frame);
+// Setting a portrait (Marko 2026-12-22): one frame for all three places, and a place that is clicked gets its own, made
+// with its first move; Reset gives it the common one back. { el, note, place, aspect(), frame(), max(), set(frame),
+// draw(pic), result() }; onChange: the frame or the place changed.
+export function createFaceEdit(h, card, saved, onChange) {
+  const own = Object.fromEntries(Object.keys(PLACES).filter(p => saved?.[p]).map(p => [p, tidyFrame(saved[p])]));
+  const canvases = { match: canvasOf(...PANEL), end: canvasOf(78, 101), pick: canvasOf(112, 66) };
+  let common = tidyFrame(saved ?? START);
+  let pic = null;
+  const note = h('span', {});
+  const face = {
+    place: null,
+    aspect: () => PLACES[face.place ?? 'match'].aspect,
+    slant: () => ({ match: 0.14, end: 0.16, pick: 0.24 })[face.place ?? 'match'],
+    max: () => (face.place && pic ? maxHeight(pic.width, pic.height, face.aspect()) : MAX_H),
+    // A place's frame starts as what the place shows now, so nothing jumps.
+    frame: () => (!face.place ? common : own[face.place] ?? (pic ? shown(common, pic, face.aspect()) : common)),
+    set(f) {
+      if (face.place) own[face.place] = f;
+      else common = f;
+      changed();
     },
+    draw(p) {
+      pic = p;
+      drawPanel(canvases.match, pic, own.match ?? common, card);
+      drawTile(canvases.end, pic, own.end ?? common);
+      drawTile(canvases.pick, pic, own.pick ?? common);
+    },
+    result: () => ({ frame: common, own }),
   };
+  const select = p => { face.place = p; changed(); };
+  const changed = () => { mark(); onChange(); };
+  const cells = Object.entries(PLACES).map(([p, { label, where }]) => {
+    const pick = h('button', { type: 'button', class: 'ce-face-pick', title: `Move only this one: ${where}`, onclick: () => select(face.place === p ? null : p) }, canvases[p]);
+    const reset = h('button', { type: 'button', class: 'link', title: 'Back to the frame of all three', onclick: () => { delete own[p]; changed(); } }, 'Reset');
+    const mine = h('span', { class: 'ce-face-own' }, 'own · ', reset);
+    return { p, pick, mine, el: h('div', { class: 'ce-face-cell' }, h('span', { class: 'ce-face-label' }, label), pick, mine) };
+  });
+  const back = h('button', { type: 'button', class: 'link', onclick: () => select(null) }, 'Back to all three');
+  const mark = () => {
+    for (const c of cells) {
+      c.pick.classList.toggle('active', c.p === face.place);
+      c.pick.setAttribute('aria-pressed', String(c.p === face.place));
+      c.mine.style.visibility = own[c.p] ? '' : 'hidden';
+    }
+    note.replaceChildren(...(face.place ? [`Moves only: ${PLACES[face.place].label}. `, back] : ['Moves all three; click one below to move it alone.']));
+  };
+  mark();
+  face.el = h('div', { class: 'ce-face-previews' }, cells.map(c => c.el));
+  face.note = note;
+  return face;
 }
 
 // The card with the frame on it, the rest darkened.
-export function drawFrameOn(c, pic, frame) {
+export function drawFrameOn(c, pic, frame, aspect, lean) {
   const g = c.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0);
   const [W, H] = [c.width, c.height];
   g.drawImage(pic, 0, 0, W, H);
-  const [x, y, w, h] = cutOf(W, H, FRAME_ASPECT, frame);
+  const [x, y, w, h] = cutOf(W, H, aspect, frame);
   g.beginPath();
   g.rect(0, 0, W, H);
-  slant(g, x, y, w, h, h * 0.14);
+  slant(g, x, y, w, h, h * lean);
   g.fillStyle = 'rgba(0, 0, 0, .6)';
   g.fill('evenodd');
   g.beginPath();
-  slant(g, x, y, w, h, h * 0.14);
+  slant(g, x, y, w, h, h * lean);
   g.lineWidth = W / 220;
   g.strokeStyle = '#f4b62c';
   g.stroke();
 }
-export const FRAME_ASPECT = 64 / 58;
 
 // Drag moves the frame, the wheel zooms. `follow`: the frame follows the pointer (on the card), else the picture does
-// (in a tile). get() → frame, set(frame), pic() → the picture, aspect: the shown part's.
-export function hookFrame(c, { get, set, pic, aspect, follow }) {
+// (in a tile). face: createFaceEdit's, pic() → the picture.
+export function hookFrame(c, face, { pic, follow }) {
   let from = null;
-  c.addEventListener('pointerdown', e => { from = { x: e.clientX, y: e.clientY, f: get() }; c.setPointerCapture(e.pointerId); });
+  c.addEventListener('pointerdown', e => { from = { x: e.clientX, y: e.clientY, f: face.frame() }; c.setPointerCapture(e.pointerId); });
   c.addEventListener('pointermove', e => {
     if (!from || !pic()) return;
     const box = c.getBoundingClientRect();
-    const [, , w, h] = follow ? [0, 0, 1, 1] : cutOf(pic().width, pic().height, aspect, from.f).map((v, i) => v / (i % 2 ? pic().height : pic().width));
+    const [, , w, h] = follow ? [0, 0, 1, 1] : cutOf(pic().width, pic().height, face.aspect(), from.f).map((v, i) => v / (i % 2 ? pic().height : pic().width));
     const k = follow ? 1 : -1;
-    set(inside({ ...from.f, x: from.f.x + (k * (e.clientX - from.x) * w) / box.width, y: from.f.y + (k * (e.clientY - from.y) * h) / box.height }, pic(), aspect));
+    face.set(shown({ ...from.f, x: from.f.x + (k * (e.clientX - from.x) * w) / box.width, y: from.f.y + (k * (e.clientY - from.y) * h) / box.height }, pic(), face.aspect(), from.f.h));
   });
   const up = () => { from = null; };
   c.addEventListener('pointerup', up);
   c.addEventListener('pointercancel', up);
-  c.addEventListener('wheel', e => { e.preventDefault(); set(tidyFrame({ ...get(), h: get().h * (e.deltaY < 0 ? 1 / 1.05 : 1.05) })); }, { passive: false });
+  c.addEventListener('wheel', e => { e.preventDefault(); const f = face.frame(); face.set(tidyFrame({ ...f, h: Math.min(face.max(), f.h * (e.deltaY < 0 ? 1 / 1.05 : 1.05)) })); }, { passive: false });
 }
 
 // The middle stays where the shown part really is, so dragging back from an edge answers at once.
-function inside(f, pic, aspect) {
-  const [x, y, w, h] = cutOf(pic.width, pic.height, aspect, f);
-  return { ...f, x: (x + w / 2) / pic.width, y: (y + h / 2) / pic.height };
+// `h`: keep this height; without it the frame is no taller than what it shows.
+function shown(f, pic, aspect, h = Math.min(f.h, maxHeight(pic.width, pic.height, aspect))) {
+  const [x, y, cw, ch] = cutOf(pic.width, pic.height, aspect, f);
+  return { x: (x + cw / 2) / pic.width, y: (y + ch / 2) / pic.height, h };
 }
 
-export const zoomInput = (h, get, set) => h('input', { type: 'range', 'aria-label': 'Zoom', min: 0, max: 1, step: 0.005, value: (MAX_H - get().h) / (MAX_H - MIN_H),
-  oninput: e => set(tidyFrame({ ...get(), h: MAX_H - Number(e.target.value) * (MAX_H - MIN_H) })) });
-export const zoomValue = f => (MAX_H - f.h) / (MAX_H - MIN_H);
+export const zoomInput = (h, face) => h('input', { type: 'range', 'aria-label': 'Zoom', min: 0, max: 1, step: 0.005, value: zoomValue(face),
+  oninput: e => face.set(tidyFrame({ ...face.frame(), h: face.max() - Number(e.target.value) * (face.max() - MIN_H) })) });
+export const zoomValue = face => (face.max() - face.frame().h) / (face.max() - MIN_H);
 
-// ctx: { h, cards(), doc(), pictureOf(card) → canvas or image, canWrite, save(card, frame), refresh(), go(id), guard, render }
+// ctx: { h, cards(), doc(), pictureOf(card) → canvas or image, canWrite, save(card, face), refresh(), go(id), guard, render }
 export function createPortraitsView(ctx) {
   const { h } = ctx;
-  const v = { open: null, frame: null, order: null };
+  const v = { open: null, face: null, order: null };
 
   const waiting = () => ctx.cards().filter(c => hasPortrait(c) && portraitState(c, ctx.doc()) !== 'ok').length;
 
   function openTile(card) {
-    const saved = ctx.doc()?.cards?.[card.id];
-    v.frame ??= tidyFrame(saved ?? START);
     let pic = null;
-    const big = canvasOf(270, 245);
-    big.classList.add('ce-face-drag');
-    const previews = createPreviews(h, card);
+    const big = h('canvas', { class: 'ce-face-drag' });
     const draw = () => {
       if (!pic) return;
-      drawTile(big, pic, v.frame, '#f4b62c', 3);
-      previews.draw(pic, v.frame);
+      const a = v.face.aspect();
+      const [w, tall] = [Math.min(270, Math.round(245 * a)), Math.min(245, Math.round(270 / a))];
+      if (big.width !== w * 2 || big.height !== tall * 2) Object.assign(big, { width: w * 2, height: tall * 2, style: `width:${w}px;height:${tall}px` });
+      v.face.draw(pic);
+      drawTile(big, pic, v.face.frame(), '#f4b62c', 3);
+      zoom.value = zoomValue(v.face);
     };
-    const set = f => { v.frame = f; zoom.value = zoomValue(f); draw(); };
-    const zoom = zoomInput(h, () => v.frame, set);
-    hookFrame(big, { get: () => v.frame, set, pic: () => pic, aspect: 270 / 245, follow: false });
+    v.face = createFaceEdit(h, card, ctx.doc()?.cards?.[card.id], draw);
+    const zoom = zoomInput(h, v.face);
+    hookFrame(big, v.face, { pic: () => pic, follow: false });
     ctx.pictureOf(card).then(p => { pic = p; draw(); }).catch(e => console.error(e));
-    const close = () => { v.open = null; v.frame = null; ctx.render(); };
+    const close = () => { v.open = null; v.face = null; ctx.render(); };
     return h('div', { class: 'ce-face-open' },
-      h('div', { class: 'ce-face-side' }, big, h('div', { class: 'ce-zoom' }, h('span', {}, 'ZOOM'), zoom)),
+      h('div', { class: 'ce-face-side' }, h('div', { class: 'ce-face-big' }, big), h('div', { class: 'ce-zoom' }, h('span', {}, 'ZOOM'), zoom)),
       h('div', { class: 'ce-face-side' },
-        h('strong', {}, card.name), h('span', { class: 'small muted' }, `${card.id} · drag the picture, scroll to zoom`),
-        previews.el,
+        h('strong', {}, card.name), h('span', { class: 'small muted' }, `${card.id} · drag the picture, scroll to zoom`), h('span', { class: 'small muted' }, v.face.note),
+        v.face.el,
         h('div', { class: 'ce-face-actions' },
-          h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => { await ctx.save(card, v.frame); close(); }) }, 'Save'),
+          h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => { await ctx.save(card, v.face); close(); }) }, 'Save'),
           h('button', { class: 'ghost', type: 'button', onclick: close }, 'Cancel'),
-          h('button', { class: 'link', type: 'button', onclick: () => { v.open = v.frame = null; ctx.go(card.id); } }, 'Open card'))));
+          h('button', { class: 'link', type: 'button', onclick: () => { v.open = v.face = null; ctx.go(card.id); } }, 'Open card'))));
   }
 
   function row(card) {
     if (v.open === card.id) return openTile(card);
     const state = portraitState(card, ctx.doc());
     const c = canvasOf(...PANEL.map(x => x * 1.25));
-    ctx.pictureOf(card).then(p => drawPanel(c, p, ctx.doc()?.cards?.[card.id], card)).catch(e => console.error(e));
-    return h('button', { class: 'ce-face-row', type: 'button', title: `${card.name}: move its picture`, onclick: () => { v.open = card.id; v.frame = null; ctx.render(); } },
+    ctx.pictureOf(card).then(p => drawPanel(c, p, frameOf(ctx.doc()?.cards?.[card.id], 'match'), card)).catch(e => console.error(e));
+    return h('button', { class: 'ce-face-row', type: 'button', title: `${card.name}: move its picture`, onclick: () => { v.open = card.id; v.face = null; ctx.render(); } },
       c, h('span', { class: 'small' }, card.id, ' ',
         state === 'ok' ? h('span', { class: 'ce-face-ok' }, '✓') : h('b', { class: 'ce-face-check' }, state === 'old' ? 'CHECK: new art' : 'CHECK')));
   }
@@ -218,5 +254,5 @@ export function createPortraitsView(ctx) {
       h('div', { class: 'ce-face-grid' }, list.map(row)));
   }
 
-  return { render, waiting, reset: () => { v.order = null; v.open = null; v.frame = null; } };
+  return { render, waiting, reset: () => { v.order = null; v.open = null; v.face = null; } };
 }

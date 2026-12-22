@@ -18,6 +18,8 @@ var art_region: Rect2 = Rect2(0, 0, 1, 1)
 ## The art keeps its proportions (Marko 2026-11-08: the resting panels squeezed the faces wide):
 ## art_region is cut to the drawn shape, a band near its top (faces) or its middle, not stretched.
 var fit_art: bool = true
+## Which of the portrait's frames it shows (PLACES); empty: by its shape (portrait_region).
+var portrait_place: StringName = &""
 var art_tint: Color = Color.WHITE
 var mirrored: bool = false
 var bg: Color = Palette.PANEL_SOLID
@@ -66,13 +68,20 @@ func _set_margins() -> void:
 const ART_AREA := Rect2(0.016, 0.022, 0.427, 0.956)
 
 
+## The places Card Studio can give a frame of their own: a hero's panels in a match, the end screen, the hero pick.
+const PLACES: Array[StringName] = [&"match", &"end", &"pick"]
+
+
 ## The part of a hero card that a slot of `aspect` (width / height) shows, by the frame set in Card Studio (Portraits,
-## Marko 2026-12-22; CardDb puts it on the picture as "portrait": middle x and y, height, in 0..1). An empty Rect2
-## without one. The same rule as cutOf in js/portraits.js: change both.
-static func portrait_region(tex: Texture2D, aspect: float) -> Rect2:
+## Marko 2026-12-22; CardDb puts them on the picture as "portrait": middle x and y, height, in 0..1). A place may have a
+## frame of its own; else it shows the common one. A tile with no place named is "end" when it is taller than wide,
+## else "pick". An empty Rect2 without a frame. The same rule as cutOf in js/portraits.js: change both.
+static func portrait_region(tex: Texture2D, aspect: float, in_place: StringName = &"") -> Rect2:
 	if tex == null or not tex.has_meta(&"portrait"):
 		return Rect2()
-	var f: Vector3 = tex.get_meta(&"portrait")
+	var faces: Dictionary[StringName, Vector3] = tex.get_meta(&"portrait")
+	var at_place: StringName = in_place if in_place != &"" else (&"end" if aspect < 1.0 else &"pick")
+	var f: Vector3 = faces[at_place] if faces.has(at_place) else faces[&""]
 	var px: Vector2 = tex.get_size()
 	var area := Rect2(ART_AREA.position * px, ART_AREA.size * px)
 	# A slot taller than wide shows more height, so the face stays as big as in the others.
@@ -144,7 +153,7 @@ func edge_inner_x(y: float) -> float:
 ## width and takes a band near its top (where the faces are), a taller one keeps its height and
 ## takes the middle.
 func _fitted(box: Rect2, aspect: float) -> Rect2:
-	var framed: Rect2 = portrait_region(art, aspect)
+	var framed: Rect2 = portrait_region(art, aspect, portrait_place)
 	if framed.has_area():
 		return framed
 	var px := Vector2(art.get_width(), art.get_height())

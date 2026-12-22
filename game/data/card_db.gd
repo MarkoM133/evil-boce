@@ -23,8 +23,8 @@ var art_crops: Dictionary[String, Dictionary] = {}
 var subtypes: Dictionary[String, String] = {}
 var terms: Array[Dictionary] = []
 ## Which part of a hero's card its panels show (data/portraits.json, Card Studio > Portraits): middle x, y and height,
-## in 0..1 of the card.
-var portraits: Dictionary[String, Vector3] = {}
+## in 0..1 of the card; under "" the common frame, under a place (HeroSlice.PLACES) its own one.
+var portraits: Dictionary[String, Dictionary] = {}
 ## Rules-side view of the same cards (placeholder fx applied).
 var catalog: CardCatalog = CardCatalog.new()
 var error: String = ""
@@ -109,9 +109,13 @@ func parse(text: String) -> void:
 		var faces: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(portraits_path))).get("cards", {}))
 		for id: String in faces:
 			var f: Dictionary = JsonUtil.as_dict(faces[id])
-			var tall: float = JsonUtil.as_float(f.get("h", 0.0))
-			if tall > 0.0:
-				portraits[id] = Vector3(JsonUtil.as_float(f.get("x", 0.0)), JsonUtil.as_float(f.get("y", 0.0)), tall)
+			if _face(f).z > 0.0:
+				var places: Dictionary[StringName, Vector3] = {&"": _face(f)}
+				for place: StringName in HeroSlice.PLACES:
+					var own: Vector3 = _face(JsonUtil.as_dict(f.get(String(place), {})))
+					if own.z > 0.0:
+						places[place] = own
+				portraits[id] = places
 	var terms_path: String = data_dir().path_join("terms.json")
 	if FileAccess.file_exists(terms_path):
 		for t: Variant in JsonUtil.as_array(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(terms_path))).get("terms", [])):
@@ -208,7 +212,11 @@ func thumb(card_id: String) -> Texture2D:
 	return _framed(card_id, texture(thumbs[card_id])) if thumbs.has(card_id) else null
 
 
-## The picture carries the frame of its hero's portrait (HeroSlice.portrait_region).
+static func _face(f: Dictionary) -> Vector3:
+	return Vector3(JsonUtil.as_float(f.get("x", 0.0)), JsonUtil.as_float(f.get("y", 0.0)), JsonUtil.as_float(f.get("h", 0.0)))
+
+
+## The picture carries the frames of its hero's portrait (HeroSlice.portrait_region).
 func _framed(card_id: String, tex: Texture2D) -> Texture2D:
 	if tex != null and portraits.has(card_id):
 		tex.set_meta(&"portrait", portraits[card_id])

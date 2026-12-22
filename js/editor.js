@@ -14,8 +14,8 @@ import { lockPath, lockState, newLock, pickLock, lockIdOf, isConflictCopy, isLiv
 import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
 import { createFramesView } from './editor-frames.js';
-import { PORTRAITS_PATH, emptyPortraits, hasPortrait, portraitState, withPortrait, movePortraits, tidyFrame, START } from './portraits.js';
-import { createPortraitsView, createPreviews, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue, FRAME_ASPECT } from './editor-portraits.js';
+import { PORTRAITS_PATH, emptyPortraits, hasPortrait, portraitState, withPortrait, movePortraits, frameOf } from './portraits.js';
+import { createPortraitsView, createFaceEdit, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
 import { decorate, comboProblems, touchedIngredients, INGREDIENT_TYPES } from './combo.js';
@@ -313,9 +313,10 @@ export function createEditor(env) {
   }
 
   // Edit portrait (Marko 2026-12-22): the frame the game cuts out for its panels, on the card itself. It is saved on its
-  // own (data/portraits.json), not with the card: no Publish, no new picture.
+  // own (data/portraits.json), not with the card: no Publish, no new picture. One frame serves the match, the end screen
+  // and the hero pick; a click on one of them below the card gives it its own.
   function startFace() {
-    ed.face = { frame: tidyFrame(ed.portraits?.cards?.[ed.work.id] ?? START) };
+    ed.face = { edit: createFaceEdit(h, cardOf(ed.work), ed.portraits?.cards?.[ed.work.id], paintFace) };
     env.render();
     // The button is under the card: bring the card back into view.
     setTimeout(() => ed.stage?.scrollIntoView({ block: 'nearest' }), 0);
@@ -326,26 +327,22 @@ export function createEditor(env) {
     env.render();
   }
 
-  function setFace(frame) {
-    ed.face.frame = frame;
-    if (ed.face.zoom) ed.face.zoom.value = zoomValue(frame);
-    paintFace();
-  }
-
   function paintFace() {
     const f = ed.face;
     if (!f || !ed.stage || !ed.canvas) return;
     if (!f.canvas) {
       f.canvas = h('canvas', { class: 'ce-canvas ce-face-drag', width: ed.canvas.width, height: ed.canvas.height });
-      hookFrame(f.canvas, { get: () => ed.face.frame, set: setFace, pic: () => ed.canvas, aspect: FRAME_ASPECT, follow: true });
+      hookFrame(f.canvas, f.edit, { pic: () => ed.canvas, follow: true });
     }
-    drawFrameOn(f.canvas, ed.canvas, f.frame);
-    f.previews?.draw(ed.canvas, f.frame);
+    f.edit.draw(ed.canvas);
+    drawFrameOn(f.canvas, ed.canvas, f.edit.frame(), f.edit.aspect(), f.edit.slant());
+    if (f.zoom) f.zoom.value = zoomValue(f.edit);
     if (f.canvas.parentNode !== ed.stage) ed.stage.replaceChildren(f.canvas);
   }
 
-  async function savePortrait(card, frame) {
-    ed.portraits = withPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card, frame);
+  async function savePortrait(card, face) {
+    const { frame, own } = face.result();
+    ed.portraits = withPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card, frame, own);
     await writeJson(PORTRAITS_PATH, ed.portraits);
     await logHistory(card.id, 'portrait').catch(() => {});
     env.toast(`Portrait of ${card.name || card.id} saved. The game shows it at its next start.`);
@@ -1533,14 +1530,13 @@ export function createEditor(env) {
 
   function faceControls(w) {
     const f = ed.face;
-    f.previews = createPreviews(h, w);
-    f.zoom = zoomInput(h, () => ed.face.frame, setFace);
+    f.zoom = zoomInput(h, f.edit);
     return [
       h('div', { class: 'ce-zoom' }, h('span', {}, 'ZOOM'), f.zoom,
         h('button', { class: 'ghost', type: 'button', title: 'Leave the portrait as it was (Esc)', onclick: endFace }, 'Cancel'),
-        h('button', { class: 'primary', type: 'button', disabled: !canWrite(), onclick: () => env.guard(async () => { await savePortrait(cardOf(w), ed.face.frame); endFace(); }) }, 'Save portrait')),
-      h('p', { class: 'muted small ce-hint' }, 'Drag the gold frame on the card, scroll to zoom. Esc cancels. Saved on its own, without Publish.'),
-      f.previews.el,
+        h('button', { class: 'primary', type: 'button', disabled: !canWrite(), onclick: () => env.guard(async () => { await savePortrait(cardOf(w), ed.face.edit); endFace(); }) }, 'Save portrait')),
+      h('p', { class: 'muted small ce-hint' }, f.edit.note, h('br'), 'Drag the gold frame on the card, scroll to zoom. Esc cancels. Saved on its own, without Publish.'),
+      f.edit.el,
     ];
   }
 
@@ -1956,7 +1952,7 @@ export function createEditor(env) {
         if (open) section.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       } }, chip, h('span', { class: 'ce-ig-label' }, 'In the game', status));
     // With every drawing of the card: its art, name and HP are in the panel too.
-    ed.onDrawn = card => { status.replaceChildren(...statusParts()); if (ed.canvas && w === ed.work) drawPanel(face, ed.canvas, ed.portraits?.cards?.[w.id], card); };
+    ed.onDrawn = card => { status.replaceChildren(...statusParts()); if (ed.canvas && w === ed.work) drawPanel(face, ed.canvas, frameOf(ed.portraits?.cards?.[w.id], 'match'), card); };
     const repaintChip = () => { status.replaceChildren(...statusParts()); paintChip(chip, cardOf(w)).catch(() => {}); };
     rows.push(repaintChip);
     sync();

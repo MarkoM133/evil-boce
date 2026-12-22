@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { cutOf, tidyFrame, portraitState, withPortrait, movePortraits, hasPortrait, emptyPortraits, ART_AREA, MAX_H, MIN_H } from '../js/portraits.js';
+import { cutOf, tidyFrame, portraitState, withPortrait, movePortraits, hasPortrait, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H } from '../js/portraits.js';
 
 const hero = { id: 'OP1-001', type: 'Hero', art: 'art/OP1-001.aa.png' };
 
@@ -45,4 +45,25 @@ test('a card that moves to another code takes its frame and its art name along',
   assert.equal(out.cards['OP1-002'].h, 0.4);
   assert.equal(portraitState({ ...hero, id: 'OP1-002', art: 'art/OP1-002.aa.png' }, out), 'ok');
   assert.equal(out.cards['OP1-001'].h, 0.3);
+});
+
+test('a place may have a frame of its own; the others show the common one', () => {
+  const doc = withPortrait(null, hero, { x: 0.2, y: 0.3, h: 0.4 }, { end: { x: 0.25, y: 0.4, h: 0.55 }, pick: undefined, other: { x: 0, y: 0, h: 1 } });
+  const e = doc.cards['OP1-001'];
+  assert.deepEqual(Object.keys(e).sort(), ['art', 'end', 'h', 'x', 'y']);
+  assert.deepEqual(frameOf(e, 'end'), { x: 0.25, y: 0.4, h: 0.55 });
+  assert.equal(frameOf(e, 'match').h, 0.4);
+  assert.equal(frameOf(undefined, 'match'), null);
+  assert.equal(portraitState(hero, doc), 'ok');
+  const moved = movePortraits(doc, new Map([['OP1-001', 'OP1-009']]));
+  assert.deepEqual(moved.cards['OP1-009'].end, e.end, 'it goes along with a new code');
+  assert.equal(withPortrait(doc, hero, e).cards['OP1-001'].end, undefined, 'Reset takes it off');
+});
+
+test('zooming out stops where the picture stops changing', () => {
+  for (const { aspect } of Object.values(PLACES)) {
+    const at = h => cutOf(2100, 1500, aspect, { x: 0.2, y: 0.5, h })[3];
+    const max = maxHeight(2100, 1500, aspect);
+    assert.ok(Math.abs(at(max) - at(1)) < 1e-6 && at(max * 0.95) < at(max));
+  }
 });
