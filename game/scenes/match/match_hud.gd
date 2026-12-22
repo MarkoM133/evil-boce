@@ -8222,7 +8222,7 @@ func toggle_stage_strips() -> void:
 ## "6/14"; "4 | 7" when the other side has some in it too); the cores as chips, placed ones
 ## full, face-down ones dashed, not-placed ones dim, a core on a hero with that hero's initial.
 ## The other side's cores show as far as the viewer knows them. The header folds the box (key G
-## does too); folded, one line counts what is in it.
+## does too); folded, its stages small with the energy on each (Marko 2026-12-22).
 func _side_board(slot: int, right: bool) -> Control:
 	var p: PlayerState = state.player(slot)
 	var team_col: Color = Palette.team(state.team_of(slot))
@@ -8282,9 +8282,17 @@ func _side_board(slot: int, right: bool) -> Control:
 		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			head.accept_event()
 			toggle_stage_strip(local_slots.has(slot)))
-	var title: String = ("STAGES" if own else "%s STAGES" % player_name(slot).to_upper()) if open \
-			else ("STAGES %d/%d · CORES %s" % [claimed, state.settings.stages_to_win, ("%d/%d" % [placed, cores.size()]) if own else ("%d KNOWN" % known)])
-	head.add_child(UiTheme.label(title, 12, Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3)))
+	var title_l: Label = UiTheme.label("STAGES" if own else "%s STAGES" % player_name(slot).to_upper(), 12 if open else 14,
+			Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3))
+	title_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(title_l)
+	if not open:
+		# Folded it still says how the stages stand: each one small with both sides' energy.
+		head.add_theme_constant_override("separation", 12)
+		box.content.add_theme_constant_override("margin_top", 3)
+		box.content.add_theme_constant_override("margin_bottom", 3)
+		for st: StageState in mine:
+			head.add_child(_stage_mini(st))
 	if open:
 		head.add_child(UiTheme.label("CLAIMED %d/%d" % [claimed, state.settings.stages_to_win], 12, Palette.MUTED))
 		if state.settings.energy_claims():
@@ -8338,6 +8346,65 @@ func _side_board(slot: int, right: bool) -> Control:
 	for c: CoreState in cores:
 		grid.add_child(_board_core(c))
 	return box
+
+
+## One stage in the folded box: its picture small, then the two sides' energy in it, blue and red as on the
+## tiles; the claimer's star instead once it is claimed.
+func _stage_mini(st: StageState) -> Control:
+	var known: bool = st.revealed or local_slots.has(st.owner)
+	var card: CardDef = engine.catalog.get_card(st.card_id) if known and not st.card_id.is_empty() else null
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	row.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex: Texture2D = db.thumb(card.id) if card != null and db != null else null
+	var tint: Color = Color(1, 1, 1, 0.45) if tex != null and not st.revealed else Color.WHITE
+	var edge: Color = Palette.team(state.team_of(st.claimed_by)) if st.is_claimed() else Palette.LINE
+	var pic := Control.new()
+	pic.custom_minimum_size = Vector2(38, 21)
+	pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.draw.connect(func() -> void:
+		var w: float = pic.size.x
+		var h: float = pic.size.y
+		var lean: float = 6.0
+		var pts := PackedVector2Array([Vector2(lean, 0), Vector2(w, 0), Vector2(w - lean, h), Vector2(0, h)])
+		if tex != null:
+			# The art window of a stage card, a band of it as wide as the mini.
+			var r := Rect2(0.115, 0.125, 0.77, 0.37)
+			var band: float = r.size.x * tex.get_width() / (w / h) / tex.get_height()
+			r = Rect2(r.position.x, r.position.y + (r.size.y - band) * 0.5, r.size.x, band)
+			var uvs := PackedVector2Array()
+			for q: Vector2 in pts:
+				uvs.append(Vector2(r.position.x + r.size.x * q.x / w, r.position.y + r.size.y * q.y / h))
+			pic.draw_polygon(pts, PackedColorArray([tint, tint, tint, tint]), uvs, tex)
+		else:
+			pic.draw_colored_polygon(pts, Palette.SURFACE_2)
+		var loop: PackedVector2Array = pts.duplicate()
+		loop.append(pts[0])
+		pic.draw_polyline(loop, edge, 2.0 if st.is_claimed() else 1.5, true))
+	row.add_child(pic)
+	if card == null:
+		var q: Label = UiTheme.label("?", 13, Palette.DIM)
+		q.set_anchors_preset(Control.PRESET_FULL_RECT)
+		q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		q.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.add_child(q)
+	if st.is_claimed():
+		var star: UiShape = UiShape.make(UiShape.Kind.STAR, Palette.team(state.team_of(st.claimed_by)).lightened(0.2), Vector2(16, 16))
+		star.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(star)
+	elif state.settings.energy_claims() and st.placed and card != null:
+		var sides: Array[int] = [-1, -1]
+		for q: PlayerState in state.players:
+			sides[clampi(state.team_of(q.slot), 0, 1)] = q.slot
+		for t: int in 2:
+			if t == 1:
+				row.add_child(UiTheme.label("·", 15, Palette.DIM))
+			row.add_child(UiTheme.label(str(st.progress_of(sides[t]) if sides[t] >= 0 else 0), 15, Palette.team(t).lightened(0.45)))
+	return row
 
 
 ## Whether the viewer knows what core `c` is: its own, face up on the field, on a hero, or
