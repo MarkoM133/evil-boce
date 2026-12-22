@@ -6219,7 +6219,8 @@ func demo_boards() -> void:
 	_demo = true
 	state.settings.stage_claim = MatchSettings.CLAIM_ENERGY
 	state.settings.stage_goal = 14
-	var spots: Array[Vector2i] = [Vector2i(7, 12), Vector2i(15, 12), Vector2i(11, 8), Vector2i(7, 10), Vector2i(15, 10), Vector2i(11, 14)]
+	# Apart as the setup asks (no stage on another: Marko 2026-12-22, they overlapped in every picture).
+	var spots: Array[Vector2i] = [Vector2i(6, 13), Vector2i(16, 13), Vector2i(11, 8), Vector2i(6, 9), Vector2i(16, 9), Vector2i(11, 13)]
 	var progress: Array = [{0: 6}, {0: 9, 1: 3}, {0: 4, 1: 7}, {1: 11}, {0: 2, 1: 5}, {1: 4}]
 	for i: int in mini(6, state.stages.size()):
 		var st: StageState = state.stages[i]
