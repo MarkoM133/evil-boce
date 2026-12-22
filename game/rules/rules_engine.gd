@@ -362,6 +362,14 @@ func apply(s: GameState, m: Move) -> String:
 		return "waiting for the knockback"
 	# Decisions the engine is waiting for come before anything else.
 	if not s.pending.is_empty():
+		# But a look at one's own deck as the turn starts holds nobody else's hero pick (Marko 2026-12-21, online: the
+		# host's pick was refused again and again while the other player looked at their top card). The phase
+		# still waits for the look.
+		if s.phase == GameState.PHASE_START and m.type == Move.SELECT and only_looks_of_others(s, m.player):
+			var start_err: String = _apply_start(s, m)
+			if start_err.is_empty():
+				_continue(s)
+			return start_err
 		return _apply_decision(s, m)
 	var err: String = ""
 	match s.phase:
@@ -588,6 +596,16 @@ func _apply_card_round_move(s: GameState, m: Move) -> String:
 		s.to_act = _next_slot(s, s.to_act)
 		return ""
 	return "pass, play a card or use an ability"
+
+
+## Is everything the engine waits for a look at cards of their own deck by players other than `slot` (the choices
+## marked private: Scry, a search)? Such a look changes nothing `slot` could see or act on.
+func only_looks_of_others(s: GameState, slot: int) -> bool:
+	for d: Dictionary in s.pending:
+		if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or not JsonUtil.as_bool(d.get("private", false)) \
+				or JsonUtil.as_int(d.get("player", -1), -1) == slot:
+			return false
+	return not s.pending.is_empty()
 
 
 func _apply_decision(s: GameState, m: Move) -> String:
@@ -1107,6 +1125,22 @@ func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = fa
 		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex)})
 		arrive(s, h, moved)
 	# end_area STRIP without entering the map: a weak throw, the hero stays in its zone.
+
+
+## A hero that a card or an ability moved picks up the Core lying where it stopped (Marko 2026-12-21: Bruno's own
+## move ended on a Core and left it there; a roll picks Cores up by touch, in the sim). Only where it stops: the
+## hexes it passed are not touched. With every slot full the Core goes to the inventory and is put back at once.
+func land_on_cores(s: GameState, h: HeroState) -> void:
+	if h == null or not h.is_on_map():
+		return
+	for a: Vector2i in s.footprint(h):
+		var c: CoreState = s.core_at(a)
+		if c != null:
+			pick_core(s, h, c)
+			if c.place == CoreState.IN_INVENTORY:
+				_queue_core_returns(s)
+		if h.is_ko() or not h.is_on_map():
+			return
 
 
 func pick_core(s: GameState, h: HeroState, c: CoreState) -> void:
@@ -4285,7 +4319,8 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			if gear_cost > 0:
 				hero_damage(s, takes, gear_cost, false, "", cid, s.team_of(takes.owner))
 		"Evolution":
-			if not target.is_on_map():
+			# The card that answers a KO goes on a hero the ring-out's DMG took too, in its start zone (Marko 2026-12-21).
+			if not target.is_on_map() and not (reaction and target.zone == HeroState.ZONE_STRIP):
 				return "a hero in the start zone cannot evolve"
 			var hero_card: CardDef = catalog.get_card(target.card_id)
 			if hero_card == null or hero_card.name != card.hero:

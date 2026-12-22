@@ -469,7 +469,8 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   Marko 2026-12-11: a wall of several hexes loses only the hexes under the stage; a hero the stage has no free hex for
   goes to the nearest free hex beside it; a destination that would put a rider's ball off the map is not offered.
 - **A look at the deck** (DIG, SCRY) is a decision marked `private`: the network host blanks its options, cards and
-  prompt for every other seat. The card a DIG takes is a `card_shown` event with `found`. A DIG also says where in `cards` the ones that may be taken stand (`fits`, in the
+  prompt for every other seat. In the Start phase such a look holds nobody else's hero pick
+  (`only_looks_of_others`, 2026-12-21): the other players' `select` is taken meanwhile, and the phase waits for the look. The card a DIG takes is a `card_shown` event with `found`. A DIG also says where in `cards` the ones that may be taken stand (`fits`, in the
   order of the options after "Take none") and which `tag` it asks for; the HUD lays the cards out by it.
 - **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers
   them); `_resolve_battle` keeps the HP of every hero as the winner is named (`hp_then`).

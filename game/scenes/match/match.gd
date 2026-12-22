@@ -6045,6 +6045,25 @@ func demo_companion_exit_pick() -> void:
 	hud.refresh()
 
 
+## The Start phase with the hidden hero the only one left: the Start card says why it has to come out.
+func demo_companion_last() -> void:
+	var c: CompanionState = state.companion_of(0)
+	if c == null or c.inside.is_empty():
+		return
+	for h: HeroState in state.heroes_of(0):
+		if h.id != c.inside:
+			h.zone = HeroState.ZONE_KO
+			h.hp = 0
+	state.phase = GameState.PHASE_START
+	state.turn += 1
+	state.active = {}
+	state.pending.clear()
+	hud.picks.clear()
+	_range_key = "-"
+	_sync()
+	hud.refresh()
+
+
 ## The same over a long edge: a hand from below takes it into the dark, and he gulps.
 func demo_companion_eat_side() -> void:
 	var c: CompanionState = state.companion_of(0)

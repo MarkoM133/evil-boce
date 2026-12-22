@@ -516,6 +516,7 @@ func _put_hero(s: GameState, who: HeroState, to: Vector2i, team: int) -> void:
 	who.hex = to
 	s.event("moved", {"hero": who.id, "hex": Hex.to_json(to), "by": "fx"})
 	engine.arrive(s, who)
+	engine.land_on_cores(s, who)
 	engine.end_move(s, who, was, team)
 
 
@@ -1576,6 +1577,10 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 	# effect's first step, so a later step of a card already let through is not refused.
 	if target == "ALL_ENEMY_IN_RANGE" and e.actions.find(a) == 0 and _targets(s, ctx, e, target, null, verb).is_empty():
 		return {"error": "no enemy hero in range"}
+	# The same for "All other friendly Heroes in Range" (Marko 2026-12-21: a card that moves them was played with
+	# nobody there, and did nothing for its Energy).
+	if target == "ALL_FRIENDLY_IN_RANGE" and e.when != "PASSIVE" and e.actions.find(a) == 0 and _targets(s, ctx, e, target, null, verb).is_empty():
+		return {"error": "no other friendly hero in range"}
 	# PICK on a hero group (2026-11-05): one of the group, picked by the owner of its heroes (the card's player
 	# when the group spans players). "the player with more Energy chooses one of their Heroes in this Battle".
 	if args.has("PICK") and verb != "DUEL_TOP" and FxEffect.HERO_TARGETS.has(target) and not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY", "LAST"].has(target):
@@ -2598,6 +2603,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			me.hex = hex
 			s.event("moved", {"hero": me.id, "hex": Hex.to_json(hex), "by": "fx"})
 			engine.arrive(s, me)
+			engine.land_on_cores(s, me)
 			engine.end_move(s, me, me_was, s.team_of(player))
 		"MOVE_ID":
 			var who: HeroState = s.hero(args[0])
@@ -2609,6 +2615,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				who.hex = to
 				s.event("moved", {"hero": who.id, "hex": Hex.to_json(to), "by": "fx"})
 				engine.arrive(s, who)
+				engine.land_on_cores(s, who)
 				engine.end_move(s, who, who_was, s.team_of(player))
 		"RECYCLE":
 			var p: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
@@ -2720,9 +2727,13 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					engine.knockback(s, h, s.random_int(6), args[0].to_int(), -1)
 					continue
 				var dir: int = Hex.direction_towards(me.hex, h.hex)
+				var far: int = args[0].to_int()
 				if towards:
 					dir = (dir + 3) % 6
-				engine.knockback(s, h, dir, args[0].to_int(), s.team_of(player))
+					# Pulled towards the hero, it stops next to it: it never shoves the hero it is pulled to (Marko
+					# 2026-12-21: Taunt on a hero standing next to Giorno knocked Giorno away). Next to it already, it stays.
+					far = mini(far, Hex.distance(me.hex, h.hex) - 1 - (1 if me.big else 0) - (1 if h.big else 0))
+				engine.knockback(s, h, dir, far, s.team_of(player))
 		"STATUS":
 			if e.when == "PASSIVE":
 				return ""

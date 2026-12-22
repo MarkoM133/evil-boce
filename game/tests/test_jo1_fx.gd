@@ -87,6 +87,7 @@ const CARDS: Array = [
 	{"id": "TF-061", "name": "Haze", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 8, "dmg": 4, "pwr": 3000, "rng": 2, "kb": 1},
 		"fx": "POSTROLL IF ACTIVATED: DAMAGE ALL_OTHER_IN_RANGE 2"},
 	{"id": "TF-062", "name": "Restraint", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: STATUS SELF SPARE_FRIENDS TURN"},
+	{"id": "TF-063", "name": "Come Here", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: KNOCKBACK ENEMY 2 TOWARDS"},
 ]
 
 
@@ -1054,3 +1055,39 @@ func test_a_hero_that_spares_its_friends_hurts_only_the_other_side_with_its_own_
 	_near(t, BRAVO, haze, 0, 2)
 	engine._set_phase(t, GameState.PHASE_POSTROLL)
 	assert_eq(t.hero(BRAVO).hp, 10)
+
+
+## Marko 2026-12-21: Taunt on a hero standing next to Giorno shoved Giorno. A hero pulled towards another stops next
+## to it.
+func test_a_pulled_hero_stops_next_to_the_one_that_pulls() -> void:
+	for far: int in [1, 2, 3]:
+		var s: GameState = _state()
+		var a: HeroState = s.hero(ALPHA)
+		var e: HeroState = _near(s, ECHO, ALPHA, 0, far)
+		var a_hex: Vector2i = a.hex
+		assert_eq(_play(s, 0, "TF-063", ALPHA), "")
+		if not s.pending.is_empty():
+			assert_eq(_choose(s, 0, ECHO), "")
+		assert_eq(a.hex, a_hex, "the hero that pulls is not moved (from %d away)" % far)
+		assert_eq(Hex.distance(a.hex, e.hex), 1, "it ends next to it (from %d away)" % far)
+		assert_true(e.is_on_map())
+
+
+## Marko 2026-12-21: Bruno at 1 HP rang out, the ring-out DMG took him, and Borrowed Time in the hand was not offered.
+## The card that answers a KO goes on a hero in its start zone too.
+func test_the_card_that_answers_a_ko_answers_the_ring_out_damage_too() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.hp = 1
+	s.player(0).hand = PackedStringArray(["TF-040", "TX-010"])
+	engine.ring_out(s, a, "edge")
+	assert_eq(a.zone, HeroState.ZONE_STRIP)
+	assert_eq(str(_ask(s).get("type", "")), RulesEngine.DECISION_DAMAGE, "the ring-out: 1 DMG or a card")
+	assert_eq(engine.apply(s, Move.make(Move.DAMAGE_TO, 0, {"target": ALPHA, "cards": []})), "")
+	assert_false(a.is_ko(), "the KO waits for the answer")
+	assert_eq(_choose(s, 0, 1), "")
+	assert_false(a.is_ko())
+	assert_eq(a.temp_evo, "TF-040")
+	assert_eq(a.hp, 0)
+	assert_eq(a.zone, HeroState.ZONE_STRIP, "it stays in its start zone, as after any ring-out")
+	assert_true(s.pending.is_empty())

@@ -808,6 +808,9 @@ func toast(text: String, color: Color = Palette.GOLD, hold: float = 1.5) -> void
 	var fg: Color = Color.BLACK if color.get_luminance() > 0.5 else Palette.FG
 	# Below the battle bar when one shows.
 	var base: float = 148.0 if _battle_bar.visible else 70.0
+	# The engine names a seat ("waiting for player 1"): here it is that player's name (Marko 2026-12-21).
+	if text.begins_with("waiting for player ") and text.trim_prefix("waiting for player ").is_valid_int():
+		text = "Waiting for %s" % player_name(text.trim_prefix("waiting for player ").to_int())
 	var caps: String = text.to_upper()
 	# As big as fits between the hero panels (Marko 2026-11-08: a long one ran over them).
 	var room: float = _room_between_rosters(base, TOAST_H)
@@ -2340,6 +2343,22 @@ func confirm_pick() -> void:
 		return
 
 
+## Start: why the hero hidden in a companion has to come out (Marko 2026-12-21: the only hero left was hidden and
+## the game sent it out with no word of why). One hero is activated every turn when one can be; with nobody else
+## to activate, that is the hidden one. "" when another hero could be activated instead.
+func _must_come_out(slot: int) -> String:
+	var can: Array[HeroState] = engine.selectable_heroes(state, slot)
+	if can.is_empty():
+		return ""
+	for h: HeroState in can:
+		if not h.is_hidden():
+			return ""
+	var comp: CompanionState = state.shelter_of(can[0].id)
+	var shelter: String = _card_name(comp.card_id) if comp != null else "its shelter"
+	return "%s is the only hero you can activate, so it has to come out of %s. Click its picture over %s, or its panel on the left." % [
+		hero_name(can[0]).get_slice(",", 0), shelter, shelter]
+
+
 func _needs_input(slot: int) -> bool:
 	match state.phase:
 		GameState.PHASE_MULLIGAN:
@@ -2382,7 +2401,11 @@ func _refresh_prompt() -> void:
 		if not intro_dice:
 			_setup_prompt()
 		return
-	if not state.pending.is_empty():
+	# The other player's look at their own deck holds nobody's hero pick (RulesEngine.only_looks_of_others): the
+	# pick goes on under it.
+	var pick_meanwhile: bool = state.phase == GameState.PHASE_START and local_slots.size() == 1 \
+			and _needs_input(local_slots[0]) and engine.only_looks_of_others(state, local_slots[0])
+	if not state.pending.is_empty() and not pick_meanwhile:
 		var d: Dictionary = state.pending[0]
 		# Roll offers of one stop wait together: a local player answers its own, wherever it sits.
 		if str(d.get("type", "")) == RulesEngine.DECISION_ROLL_OFFER:
@@ -2470,15 +2493,18 @@ func _refresh_prompt() -> void:
 				_prompt.text = ""
 				_detail.text = ""
 				if picked == null:
+					var forced_out: String = _must_come_out(slot)
 					_start_card(("%s · " % who.to_upper() if many else "") + "START · PICK A HERO", "Pick a hero",
-						"Click one of your heroes, on the table or on the left. Hover a ball to say Roll or Stay.")
+						forced_out if not forced_out.is_empty() else "Click one of your heroes, on the table or on the left. Hover a ball to say Roll or Stay.")
 				else:
 					var must_roll: bool = picked.zone == HeroState.ZONE_STRIP
 					var rolls: bool = must_roll or pick_rolls.get(slot, true) == true
 					# Hidden in a companion: it comes out first, where a click on a lit hex says.
 					var out_where: String = ""
+					if picked.is_hidden():
+						out_where = " A hidden hero comes out as it is activated."
 					if picked.is_hidden() and engine.shelter_exits(state, picked).size() > 1:
-						out_where = " Click a lit hex where it comes out." if not pick_exits.has(slot) else " It comes out on the marked hex; click another lit one to change."
+						out_where += " Click a lit hex where it comes out." if not pick_exits.has(slot) else " It comes out on the marked hex; click another lit one to change."
 					_start_card(("%s · " % who.to_upper() if many else "") + "START · PICK A HERO",
 						"%s %s" % [hero_name(picked), "rolls into the arena" if rolls else "stays where it is"],
 						"Click another hero to change." + (" In the start zone a hero must roll." if must_roll else "") + out_where)

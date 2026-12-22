@@ -557,6 +557,23 @@ func test_scry_lets_its_player_put_the_top_card_on_the_bottom() -> void:
 	assert_eq(Array(p.deck), ["TA-041", "TA-043", "TA-040"], "kept on top")
 
 
+## Marko 2026-12-21, online: while the other player looked at their top card (Merle), the host's hero pick was refused
+## ("waiting for player 1") as often as it was confirmed. A look at one's own deck holds nobody else's pick.
+func test_a_look_at_the_deck_in_the_start_phase_does_not_hold_the_other_players_pick() -> void:
+	var s: GameState = _state(GameState.PHASE_START, "TQ-017")
+	s.active.clear()
+	s.choices.clear()
+	s.player(0).deck = PackedStringArray(["TA-040", "TA-041", "TA-043"])
+	engine.fx.fire_phase(s, GameState.PHASE_START)
+	assert_true(JsonUtil.as_bool(_ask(s).get("private", false)))
+	assert_eq(engine.apply(s, Move.make(Move.SELECT, 1, {"hero": ECHO, "roll": false})), "", "the other player picks meanwhile")
+	assert_eq(s.phase, GameState.PHASE_START, "the phase waits for the look")
+	assert_ne(engine.apply(s, Move.make(Move.SELECT, 0, {"hero": "p0:TQ-017", "roll": false})), "", "the one who looks answers first")
+	assert_eq(_choose(s, 0, 0), "")
+	assert_eq(engine.apply(s, Move.make(Move.SELECT, 0, {"hero": "p0:TQ-017", "roll": false})), "")
+	assert_eq(s.phase, GameState.PHASE_PREROLL)
+
+
 # --- Numbers ----------------------------------------------------------------------------------------
 
 func test_per_hp_counts_each_two_hp_and_the_hero_is_at_1_hp_as_the_turn_ends() -> void:

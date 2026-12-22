@@ -104,7 +104,8 @@ Players: `ME`, `OPP`.
 Who a group holds: `ALL_FRIENDLY` and `ALL_ENEMY` are every hero of that side that is not KO, SELF
 included in `ALL_FRIENDLY`. `ALL_OTHER_IN_RANGE` and `ALL_FRIENDLY_IN_RANGE` never include SELF ("other
 friendly Heroes in range" is `ALL_FRIENDLY_IN_RANGE`). Under `PASSIVE` every group is read live: a hero that
-moves into or out of range gains or loses the effect at once.
+moves into or out of range gains or loses the effect at once. A card whose first action names
+`ALL_FRIENDLY_IN_RANGE` or `ALL_ENEMY_IN_RANGE` is not played with nobody in that group (2026-12-21).
 
 ### VERBS
 
@@ -113,8 +114,8 @@ moves into or out of range gains or loses the effect at once.
 | `BUFF <t> <STAT> <n> [TURN] [PER <COUNTER> [arg]]` | STAT = PWR DMG KB RNG HP | +n to the stat until the end of the phase (`TURN`: the turn). Under `PASSIVE` it counts live. `PER` multiplies by a counter. |
 | `DAMAGE <t> <n|DMG>` | | n damage (`DMG` = the source hero's DMG), through damage modifiers |
 | `HEAL <t> <n>` | | up to max HP |
-| `MOVE SELF <n>` | | the player picks a free hex up to n steps away (walls and heroes block) |
-| `KNOCKBACK <t> <n> [AWAY|TOWARDS]` | | grid knockback from the source hero (`TOWARDS` pulls) |
+| `MOVE SELF <n>` | | the player picks a free hex up to n steps away (walls and heroes block). A group target moves each of its heroes in turn, and each may stay. A hero moved onto a Core's hex picks the Core up (2026-12-21; the hexes it passes do not count) |
+| `KNOCKBACK <t> <n> [AWAY|TOWARDS]` | | grid knockback from the source hero (`TOWARDS` pulls: the pulled hero stops next to the source hero and never shoves it, 2026-12-21) |
 | `STATUS <t> <NAME> [turns|TURN]` | IMMUNE_KB, STUN, … | status with a timer (`TURN` = this turn)  On a `PASSIVE` line the status holds while the card is in play (`RulesEngine.has_status`): `PASSIVE: STATUS SELF IMMUNE_KB` ("X is immune to Knockback"), `PASSIVE: STATUS SELF IGNORE_TERRAIN` ("X ignores Terrain, except Ramp": Ice, Mud and Wind do nothing to its roll and Fire does not burn it; a Ramp still does) |
 | `DAMAGE_MOD <t> <n> [TURN]` | | "takes ±n DMG from all sources"; passive or this turn. Applied to every hit on its own (battle hits, walls, traps, cards, a damage cost); a reduction never brings a hit under 1 (Marko 2026-11-08); on a battle hit only to the part that lands on the hero, not to cards paid from the hand. `DAMAGE … TRUE` skips it |
 | `REMOVE_EVO <t>` | | takes the top evolution off |
@@ -295,7 +296,8 @@ be KO'd, in any phase, paid at once; the colour and the first tag still have to 
 hero fall, or play one of the cards), and no hit reaches the hero meanwhile. On an Action the line's actions are
 what the card does (`WOULD_KO: DISCARD_PICK OPP 1; DRAW ME 1`); the hero still falls. On an Evolution the line is
 bare (`WOULD_KO:`). Either way the card is played at no other time (decided 2026-11-30: Borrowed Time is not put
-on a healthy hero).
+on a healthy hero). It answers the DMG of a ring-out too: such an Evolution then goes on the hero in its start zone
+(2026-12-21).
 
 **Conditions:** `LOSE` waits for the battle like `WIN` ("If you lose this Battle, …"). `STAYS`: the hero is its
 player's activated hero and Stays this turn; with REQUIRE it is "Play this card only if your Hero Stays this turn."
