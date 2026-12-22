@@ -76,6 +76,8 @@ const HAND_HEIGHT: float = 210.0
 const HAND_WIDTH: float = 760.0
 ## A player's counts (hand, deck, graveyard) at the end of its column: how tall their small cards are, the numbers'
 ## size, and the ink of the tokens' "+1".
+## The air kept between the right column and the corner under it.
+const SQUEEZE_GAP: float = 6.0
 const COUNTS_CARD_H: float = 24.0
 const COUNTS_FONT: int = 23
 const TOKEN_INK := Color(0.74, 0.58, 1.0)
@@ -359,6 +361,13 @@ var _clock: Label
 var _prompt: Label
 var _detail: Label
 var _actions: VBoxContainer
+## The bottom right corner: the prompt card over the buttons.
+var _corner: VBoxContainer
+## How far the right column gives way to that corner when it grows up into it (Marko 2026-12-22): 0 as it is set,
+## 1 its Stages box folded, 2 its Assists out of sight too. The settings stay as they are.
+var _squeeze: int = 0
+## Where the right column ended at a level when the next one was needed: it comes back once that fits again.
+var _squeeze_bottom: Array[float] = [0.0, 0.0]
 var _key_hint: Label
 ## The player whose KEEP THIS HAND is on the screen now, or -1 (Space keeps that hand).
 var _mulligan_slot: int = -1
@@ -553,6 +562,7 @@ func refresh() -> void:
 	_prompt_card.visible = not (_prompt.text.is_empty() and _detail.text.is_empty()) and not board_blocked()
 	_refresh_dialog()
 	_refresh_over()
+	_fit_right_column_soon()
 
 
 ## Your energy on the big dial (_dial_slot). Hidden before the first turn.
@@ -1230,6 +1240,7 @@ func _build() -> void:
 	right.add_theme_constant_override("separation", 6)
 	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(right)
+	_corner = right
 	right.add_child(_prompt_card)
 	_actions = VBoxContainer.new()
 	_actions.alignment = BoxContainer.ALIGNMENT_END
@@ -1514,7 +1525,7 @@ func _fill_roster(col: VBoxContainer, slot: int) -> void:
 	if state.turn > 0 and not state.is_over():
 		if not battle_cam:
 			col.add_child(_side_board(slot, right))
-		if not p.assists.is_empty():
+		if not p.assists.is_empty() and not (right and _squeeze >= 2):
 			col.add_child(_assist_box(p, slot, right))
 	# Not during setup (Marko 2026-11-06): no cards yet.
 	if intro_dice or state.phase == GameState.PHASE_SETUP_STAGES or state.phase == GameState.PHASE_SETUP_CORES:
@@ -1807,8 +1818,8 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 
 
 ## PWR DMG RNG KB as they stand now, each in the colour of what moved it (item 25, B3b, Marko 2026-11-09): up or down,
-## and for how long; white when nothing did. The ball's WT joins them only while an Equipment adds to it (Marko
-## 2026-12-22, pick W3): the rest of the time it is what the card says.
+## and for how long; white when nothing did. The ball's WT joins them only while it is not what the card says (Marko
+## 2026-12-22, pick W3): an Equipment adds to it, or the hero is in a swapped body.
 func _stats_bbcode(h: HeroState, right: bool) -> String:
 	var parts := PackedStringArray()
 	for key: String in ["pwr", "dmg", "rng", "kb"]:
@@ -1821,9 +1832,9 @@ func _stats_bbcode(h: HeroState, right: bool) -> String:
 		if tint.a > 0.0:
 			text = "[color=#%s]%s[/color]" % [tint.to_html(false), text]
 		parts.append(text)
-	var added: int = engine.weight_added(h)
-	if added != 0:
-		parts.append("[color=#%s]WT %d[/color]" % [stat_tint(0, 0, added).to_html(false), engine.weight(h)])
+	var shift: int = engine.weight_shift(h)
+	if shift != 0:
+		parts.append("[color=#%s]WT %d[/color]" % [stat_tint(0, 0, shift).to_html(false), engine.weight(h)])
 	return ("[right]%s[/right]" if right else "%s") % "   ".join(parts)
 
 
@@ -6856,6 +6867,46 @@ func _refresh_over() -> void:
 		t.tween_property(_over_box, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## The right column makes room for the prompt card and the buttons when they grow up into it: first its Stages box
+## folds, then its Assists go, and both come back when there is room again (Marko 2026-12-22). After the layout.
+func _fit_right_column() -> void:
+	if _corner == null or state == null or _rosters.size() < 2 or _rosters[1] == null or state.players.size() < 2:
+		return
+	var level: int = squeeze_level(_squeeze, right_column_bottom(), _corner_top(), _squeeze_bottom)
+	if level == _squeeze:
+		return
+	_squeeze = level
+	_fill_roster(_rosters[1], 1)
+	_refresh_grave()
+	_fit_right_column_soon()
+
+
+## On the next frame: the column and the corner have their sizes by then.
+func _fit_right_column_soon() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_fit_right_column):
+		get_tree().process_frame.connect(_fit_right_column, CONNECT_ONE_SHOT)
+
+
+## The level the right column should be at: one further while it reaches the corner (`bottom` past `top`, less a
+## gap), one back once the place it had before fits. `was` keeps where it ended when it gave way.
+static func squeeze_level(level: int, bottom: float, top: float, was: Array[float]) -> int:
+	var room: float = top - SQUEEZE_GAP
+	if bottom > room:
+		if level < 2:
+			was[level] = bottom
+			return level + 1
+		return level
+	if level > 0 and was[level - 1] <= room:
+		return level - 1
+	return level
+
+
+## The top of what the bottom right corner shows, in this HUD's coordinates.
+func _corner_top() -> float:
+	var inv: Transform2D = get_global_transform().affine_inverse()
+	return (inv * _corner.get_global_rect().end).y - _corner.get_combined_minimum_size().y
+
+
 ## The bottom of what the right column shows (heroes, the stage box folded or open, the counts), in this HUD's
 ## coordinates: the bug report's corner card starts under it (Marko 2026-12-13).
 func right_column_bottom() -> float:
@@ -8246,7 +8297,7 @@ func _side_board(slot: int, right: bool) -> Control:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.content.add_child(col)
 	box.fit_content(ROSTER_WIDTH, false)
-	var open: bool = GameSettings.stage_strip(local_slots.has(slot))
+	var open: bool = GameSettings.stage_strip(local_slots.has(slot)) and not (right and _squeeze >= 1)
 	var claimed: int = engine.claimed_count(state, slot)
 	var mine: Array[StageState] = []
 	for st: StageState in state.stages:

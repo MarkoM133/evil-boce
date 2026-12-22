@@ -173,6 +173,8 @@ func test_two_heroes_swap_their_numbers_and_the_damage_stays_with_the_body() -> 
 	assert_eq(engine.stats(s, b), {"hp": 10, "dmg": 3, "pwr": 2000, "rng": 3, "kb": 2})
 	assert_eq(engine.weight(a), 3)
 	assert_eq(engine.weight(b), 2)
+	assert_eq(engine.weight_shift(a), 1, "one more than Alpha's card says: the HUD shows it")
+	assert_eq(engine.weight_shift(b), -1)
 	assert_eq(a.hp, 12, "Bravo's body was whole")
 	assert_eq(b.hp, 7, "Alpha's body had taken 3")
 	assert_eq(a.card_id, "TA-001", "the hero is still itself: its card, abilities and tags")

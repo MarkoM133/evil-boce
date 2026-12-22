@@ -3471,27 +3471,28 @@ func weight(h: HeroState) -> int:
 	# In a swapped body it weighs what that body weighs.
 	if not h.swap_with.is_empty() and h.body_wt > 0:
 		return h.body_wt
+	return card_weight(h) + _worn_weight(h)
+
+
+## The weight the hero's own cards say: that of the top card over it that names one, else its own card's.
+func card_weight(h: HeroState) -> int:
 	var over := PackedStringArray()
 	if not h.temp_evo.is_empty():
 		over.append(h.temp_evo)
 	for i: int in range(h.evolutions.size() - 1, -1, -1):
 		over.append(h.evolutions[i])
-	var base: int = -1
 	for id: String in over:
 		var c: CardDef = catalog.get_card(id)
 		if c != null and c.wt_set:
-			base = c.wt
-			break
-	if base < 0:
-		var own: CardDef = catalog.get_card(h.card_id)
-		base = own.wt if own != null else 2
-	return base + _worn_weight(h)
+			return c.wt
+	var own: CardDef = catalog.get_card(h.card_id)
+	return own.wt if own != null else 2
 
 
-## How much of the weight now comes on top of the card's own (the HUD shows the weight only then, coloured): a swapped
-## body weighs what it weighs.
-func weight_added(h: HeroState) -> int:
-	return 0 if not h.swap_with.is_empty() and h.body_wt > 0 else _worn_weight(h)
+## How far the weight now is from what the hero's own cards say (the HUD shows the weight only then, coloured): what
+## its Equipment adds, or in a swapped body the difference to that body's weight (Marko 2026-12-22).
+func weight_shift(h: HeroState) -> int:
+	return weight(h) - card_weight(h)
 
 
 ## The weight the hero's Equipment adds ("The equipped Hero gets +1 Weight": PASSIVE: BUFF EQUIPPED WGT 1, DQ2). Only
