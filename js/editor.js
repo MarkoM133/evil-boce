@@ -14,8 +14,8 @@ import { lockPath, lockState, newLock, pickLock, lockIdOf, isConflictCopy, isLiv
 import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
 import { createFramesView } from './editor-frames.js';
-import { PORTRAITS_PATH, emptyPortraits, hasPortrait, portraitState, withPortrait, movePortraits, frameOf } from './portraits.js';
-import { createPortraitsView, createFaceEdit, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
+import { PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isAssist, portraitState, withPortrait, withoutPortrait, movePortraits, frameOf } from './portraits.js';
+import { createPortraitsView, createFaceEdit, createAssistEdit, drawAssist, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
 import { decorate, comboProblems, touchedIngredients, INGREDIENT_TYPES } from './combo.js';
@@ -314,9 +314,11 @@ export function createEditor(env) {
 
   // Edit portrait (Marko 2026-12-22): the frame the game cuts out for its panels, on the card itself. It is saved on its
   // own (data/portraits.json), not with the card: no Publish, no new picture. One frame serves the match, the end screen
-  // and the hero pick; a click on one of them below the card gives it its own.
+  // and the hero pick; a click on one of them below the card gives it its own. An Assist has one frame, for the Assists
+  // box of a match, and needs none.
   function startFace() {
-    ed.face = { edit: createFaceEdit(h, cardOf(ed.work), ed.portraits?.cards?.[ed.work.id], paintFace) };
+    const card = cardOf(ed.work);
+    ed.face = { edit: (isAssist(card) ? createAssistEdit : createFaceEdit)(h, card, ed.portraits?.cards?.[ed.work.id], paintFace) };
     env.render();
     // The button is under the card: bring the card back into view.
     setTimeout(() => ed.stage?.scrollIntoView({ block: 'nearest' }), 0);
@@ -335,7 +337,7 @@ export function createEditor(env) {
       hookFrame(f.canvas, f.edit, { pic: () => ed.canvas, follow: true });
     }
     f.edit.draw(ed.canvas);
-    drawFrameOn(f.canvas, ed.canvas, f.edit.frame(), f.edit.aspect(), f.edit.slant());
+    drawFrameOn(f.canvas, ed.canvas, f.edit.frame(), f.edit.aspect(), f.edit.slant(), f.edit.area);
     if (f.zoom) f.zoom.value = zoomValue(f.edit);
     if (f.canvas.parentNode !== ed.stage) ed.stage.replaceChildren(f.canvas);
   }
@@ -345,7 +347,15 @@ export function createEditor(env) {
     ed.portraits = withPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card, frame, own);
     await writeJson(PORTRAITS_PATH, ed.portraits);
     await logHistory(card.id, 'portrait').catch(() => {});
-    env.toast(`Portrait of ${card.name || card.id} saved. The game shows it at its next start.`);
+    env.toast(`${isAssist(card) ? 'Picture' : 'Portrait'} of ${card.name || card.id} saved. The game shows it at its next start.`);
+  }
+
+  // An Assist goes back to what the game shows without a frame.
+  async function removePortrait(card) {
+    ed.portraits = withoutPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card.id);
+    await writeJson(PORTRAITS_PATH, ed.portraits);
+    await logHistory(card.id, 'portrait').catch(() => {});
+    env.toast(`${card.name || card.id} has no frame now. The game shows it as before at its next start.`);
   }
 
   // The page is drawn anew after most clicks (Check text, Save, Use this…): each column goes back to where it was
@@ -1533,8 +1543,10 @@ export function createEditor(env) {
     f.zoom = zoomInput(h, f.edit);
     return [
       h('div', { class: 'ce-zoom' }, h('span', {}, 'ZOOM'), f.zoom,
-        h('button', { class: 'ghost', type: 'button', title: 'Leave the portrait as it was (Esc)', onclick: endFace }, 'Cancel'),
-        h('button', { class: 'primary', type: 'button', disabled: !canWrite(), onclick: () => env.guard(async () => { await savePortrait(cardOf(w), ed.face.edit); endFace(); }) }, 'Save portrait')),
+        h('button', { class: 'ghost', type: 'button', title: 'Leave it as it was (Esc)', onclick: endFace }, 'Cancel'),
+        isAssist(w) && ed.portraits?.cards?.[w.id] ? h('button', { class: 'ghost', type: 'button', disabled: !canWrite(), title: 'The game shows this Assist as it does without a frame',
+          onclick: () => env.guard(async () => { await removePortrait(cardOf(w)); endFace(); }) }, 'Remove frame') : null,
+        h('button', { class: 'primary', type: 'button', disabled: !canWrite(), onclick: () => env.guard(async () => { await savePortrait(cardOf(w), ed.face.edit); endFace(); }) }, isAssist(w) ? 'Save picture' : 'Save portrait')),
       h('p', { class: 'muted small ce-hint' }, f.edit.note, h('br'), 'Drag the gold frame on the card, scroll to zoom. Esc cancels. Saved on its own, without Publish.'),
       f.edit.el,
     ];
@@ -1978,6 +1990,16 @@ export function createEditor(env) {
     const fileIn = h('input', { type: 'file', hidden: true, accept: companion ? '.glb,model/gltf-binary' : 'image/png,image/webp',
       onchange: e => env.guard(() => companion ? uploadModel(e.target.files[0]) : uploadSprite(e.target.files[0])) });
     const label = () => companion ? (has() ? 'Replace 3D model' : 'Add 3D model') : (has() ? 'Replace sprite' : 'Add sprite');
+    // In the Assists box of a match: the part of the card's picture it shows; the frame is moved on the card.
+    const boxPic = h('canvas', { class: 'ce-ig-assist', width: 312, height: 138 });
+    const boxState = () => (mayFrame(cardOf(w)) ? portraitState(cardOf(w), ed.portraits) : null);
+    const boxNote = h('small', { class: 'muted' });
+    const boxSays = () => { const s = boxState(); boxNote.replaceChildren(...(s === 'ok' ? ['frame set'] : s === 'old' ? [h('b', { class: 'ce-face-check' }, 'the art changed: check the frame')] : ['no frame: the game\'s own cut'])); };
+    const box = h('div', { class: 'ce-field ce-ig-portrait' }, h('span', {}, 'In the Assists box'),
+      h('div', { class: 'ce-ig-portrait-row' }, boxPic,
+        h('button', { class: 'ghost', type: 'button', disabled: !w.art, title: 'Which part of the card the Assists box shows in a match', onclick: startFace }, 'Edit picture')), boxNote);
+    boxSays();
+    ed.onDrawn = () => { boxSays(); if (ed.canvas && w === ed.work && w.art) drawAssist(boxPic, ed.canvas, ed.portraits?.cards?.[w.id] ?? null); };
     const pickBtn = h('button', { type: 'button', class: 'ghost', disabled: !canWrite(),
       title: companion ? 'A .glb model: it stands on the disc, fitted to it; parts named Head... or Leg... pull in while a hero hides inside'
         : 'The figure on the table: a PNG with a see-through background, as a hero\'s standee', onclick: () => fileIn.click() }, label());
@@ -1985,7 +2007,7 @@ export function createEditor(env) {
       h('p', { class: 'small muted' }, companion
         ? 'A companion stands on its disc on the map. With a 3D model the model stands there; without one the disc shows the card\'s art.'
         : 'An Assist in play stands as a figure at the end of its player\'s start zone, as big as a hero. Without a sprite its card stands there.'),
-      preview, h('div', { class: 'ce-ingame-row' }, pickBtn, companion ? null : h('span', { class: 'small muted mouse-only' }, 'or drop a PNG here'), fileIn));
+      preview, h('div', { class: 'ce-ingame-row' }, pickBtn, companion ? null : h('span', { class: 'small muted mouse-only' }, 'or drop a PNG here'), fileIn), box);
     if (!companion) spriteDrop(section);
     let open = false;
     try { open = localStorage.getItem(FOLD_KEY + 'ingame-open') === '1'; } catch {}
@@ -2998,6 +3020,7 @@ export function createEditor(env) {
       if (missing.length) out.push([false, `No "${missing.join(' / ')} Bonus:" line in the text`]);
       if (extra.length) out.push([false, `The text has a bonus for ${extra.join(', ')}, which is not a bonus colour`]);
     }
+    if (mayFrame(card) && portraitState(card, ed.portraits) === 'old') out.push([false, 'The art changed: look at its picture in the Assists box (In the game › Edit picture)']);
     if (hasPortrait(card)) {
       const face = portraitState(card, ed.portraits);
       out.push(face === 'ok' ? [true, 'Portrait set'] : [false, face === 'old' ? 'The art changed: look at its portrait (In the game › Edit portrait)' : 'No portrait yet: the game cuts its picture blindly (In the game › Edit portrait)']);
@@ -4138,7 +4161,7 @@ export function createEditor(env) {
   const guide = createGuideView({ h, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast, onSaved: g => { ed.guide = g; } });
   // Spremljen okvir: editor ga učita iznova, sličice se crtaju iznova.
   const frames = createFramesView({ h, state: env.state, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast, drafts: () => ed.drafts, onSaved: name => { delete ed.tpls[name]; ed.thumbs.clear(); } });
-  const portraits = createPortraitsView({ h, cards: allCards, doc: () => ed.portraits, pictureOf, canWrite, save: savePortrait, go: id => go(id), guard: env.guard, render: env.render,
+  const portraits = createPortraitsView({ h, cards: allCards, doc: () => ed.portraits, pictureOf, canWrite, save: savePortrait, remove: removePortrait, go: id => go(id), guard: env.guard, render: env.render,
     // Another computer may have saved one since.
     refresh: () => { readJson(PORTRAITS_PATH, emptyPortraits()).then(x => { if (JSON.stringify(x) !== JSON.stringify(ed.portraits)) { ed.portraits = x; env.render(); } }).catch(() => {}); } });
   const sets = createSetsView({

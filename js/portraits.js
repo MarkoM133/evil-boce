@@ -4,6 +4,8 @@
 // it was set on, so a new picture asks for a look. A place may have a frame of its own beside it (match, end, pick, each
 // { x, y, h }); one without shows the common frame. Saved on its own, without Publish; the game reads it at its start.
 // cutOf is the same rule as game/ui/hero_slice.gd (portrait_region): change both. No I/O, the same for app and tests.
+// An Assist may have a frame too (Marko 2026-12-22): the part of its picture the Assists box shows in a match, one frame
+// and no places. Without one the game shows what it always did (ASSIST_BAND, stretched to the slot).
 
 export const PORTRAITS_PATH = 'data/portraits.json';
 export const PORTRAIT_TYPES = ['Hero', 'Evolution'];
@@ -14,6 +16,17 @@ export const ART_AREA = [0.016, 0.022, 0.427, 0.956];
 export const MIN_H = 0.15;
 export const MAX_H = ART_AREA[3];
 export const START = { x: 0.23, y: 0.3, h: 0.4 };
+
+// The picture on an Assist card under its name, in 0..1 of the card; the band the game shows without a frame; the shape
+// of a picture in the Assists box (width / height).
+export const ASSIST_AREA = [0.08, 0.092, 0.839, 0.434];
+export const ASSIST_BAND = [0.13, 0.125, 0.76, 0.36];
+export const ASSIST_ASPECT = 104 / 46;
+export const ASSIST_MIN_H = 0.06;
+export const ASSIST_START = { x: 0.5, y: 0.3, h: 0.18 };
+export const isAssist = card => card?.type === 'Assist';
+export const areaOf = card => (isAssist(card) ? ASSIST_AREA : ART_AREA);
+export const minHeightOf = card => (isAssist(card) ? ASSIST_MIN_H : MIN_H);
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const round = v => Math.round(v * 1000) / 1000;
@@ -28,11 +41,12 @@ export const PLACES = {
 export const frameOf = (entry, place) => entry?.[place] ?? entry ?? null;
 
 // The tallest frame of this shape that still changes the picture: past it the art is as wide as it gets.
-export const maxHeight = (W, H, aspect) => Math.min(ART_AREA[3], (ART_AREA[2] * W) / aspect / H) / clamp(1 / aspect, 1, 1.25);
+export const maxHeight = (W, H, aspect, area = ART_AREA) => Math.min(area[3], (area[2] * W) / aspect / H) / clamp(1 / aspect, 1, 1.25);
 
 // The part of a W × H card picture a slot of this aspect (width / height) shows: [x, y, w, h] in pixels. A slot taller
 // than wide shows more height (the face stays as big as in the others), up to a quarter more.
-export function cutOf(W, H, aspect, frame) {
+// `area`: the picture the frame stays in (ART_AREA, or ASSIST_AREA for an Assist).
+export function cutOf(W, H, aspect, frame, area = ART_AREA) {
   const f = frame ?? null;
   if (!f) {
     // What the game shows without a frame: a band near the top of the art.
@@ -41,7 +55,7 @@ export function cutOf(W, H, aspect, frame) {
     const nw = bh * aspect;
     return [bx + (bw - nw) / 2, by, nw, bh];
   }
-  const [ax, ay, aw, ah] = [ART_AREA[0] * W, ART_AREA[1] * H, ART_AREA[2] * W, ART_AREA[3] * H];
+  const [ax, ay, aw, ah] = [area[0] * W, area[1] * H, area[2] * W, area[3] * H];
   let h = f.h * H * clamp(1 / aspect, 1, 1.25);
   let w = h * aspect;
   const k = Math.min(1, aw / w, ah / h);
@@ -50,10 +64,13 @@ export function cutOf(W, H, aspect, frame) {
   return [clamp(f.x * W - w / 2, ax, ax + aw - w), clamp(f.y * H - h / 2, ay, ay + ah - h), w, h];
 }
 
+// What the Assists box shows of a W × H Assist card: its frame, or the band the game shows without one (stretched).
+export const assistCut = (W, H, frame) => (frame ? cutOf(W, H, ASSIST_ASPECT, frame, ASSIST_AREA) : [ASSIST_BAND[0] * W, ASSIST_BAND[1] * H, ASSIST_BAND[2] * W, ASSIST_BAND[3] * H]);
+
 // A frame as it is kept: inside the picture, three decimals.
-export function tidyFrame(f) {
-  const h = clamp(Number(f?.h) || START.h, MIN_H, MAX_H);
-  return { x: round(clamp(Number(f?.x) || 0, ART_AREA[0], ART_AREA[0] + ART_AREA[2])), y: round(clamp(Number(f?.y) || 0, ART_AREA[1], ART_AREA[1] + ART_AREA[3])), h: round(h) };
+export function tidyFrame(f, area = ART_AREA, minH = MIN_H) {
+  const h = clamp(Number(f?.h) || START.h, minH, area[3]);
+  return { x: round(clamp(Number(f?.x) || 0, area[0], area[0] + area[2])), y: round(clamp(Number(f?.y) || 0, area[1], area[1] + area[3])), h: round(h) };
 }
 
 // Which picture a frame was set on: the art and how the card crops it.
@@ -63,6 +80,8 @@ export function artKey(card) {
 }
 
 export const hasPortrait = card => PORTRAIT_TYPES.includes(card?.type) && !card.deleted && !!card.art;
+// An Assist with a picture may have a frame; it needs none.
+export const mayFrame = card => isAssist(card) && !card.deleted && !!card.art;
 
 // 'ok', 'none' (no frame yet) or 'old' (the art changed since).
 export function portraitState(card, doc) {
@@ -73,8 +92,15 @@ export function portraitState(card, doc) {
 
 // `own`: { place: frame } for the places that do not show the common one.
 export function withPortrait(doc, card, frame, own = {}) {
-  const places = Object.fromEntries(Object.keys(PLACES).filter(p => own[p]).map(p => [p, tidyFrame(own[p])]));
-  return { ...emptyPortraits(), ...doc, cards: { ...doc?.cards, [card.id]: { ...tidyFrame(frame), art: artKey(card), ...places } } };
+  const places = isAssist(card) ? {} : Object.fromEntries(Object.keys(PLACES).filter(p => own[p]).map(p => [p, tidyFrame(own[p])]));
+  return { ...emptyPortraits(), ...doc, cards: { ...doc?.cards, [card.id]: { ...tidyFrame(frame, areaOf(card), minHeightOf(card)), art: artKey(card), ...places } } };
+}
+
+// The frame taken off a card: the game shows it as it does without one.
+export function withoutPortrait(doc, id) {
+  const cards = { ...doc?.cards };
+  delete cards[id];
+  return { ...emptyPortraits(), ...doc, cards };
 }
 
 // A card got a new code: its frame goes along, and so does the name of its art file. `plan`: old → new code,

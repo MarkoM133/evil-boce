@@ -1,6 +1,7 @@
 // Card editor › Portraits (Marko 2026-12-22): every Hero and Evolution as the game shows it, those to check first; a
-// click opens one in place. The same drawing serves Edit portrait on a card (editor.js).
-import { cutOf, tidyFrame, hasPortrait, portraitState, frameOf, maxHeight, PLACES, START, MIN_H, MAX_H } from './portraits.js';
+// click opens one in place. The same drawing serves Edit portrait on a card (editor.js). Under them the Assists, as the
+// Assists box shows them: a frame there is a choice, not a must.
+import { cutOf, assistCut, tidyFrame, hasPortrait, mayFrame, portraitState, frameOf, maxHeight, PLACES, START, MIN_H, MAX_H, ART_AREA, ASSIST_AREA, ASSIST_ASPECT, ASSIST_MIN_H, ASSIST_START } from './portraits.js';
 
 // The game's hero colours (game/ui/palette.gd).
 const COLOURS = { Red: '#e3120b', Cyan: '#22c7dd', Blue: '#2f6bff', Green: '#23b14d', Purple: '#c43bd6', Yellow: '#e8c21a' };
@@ -38,6 +39,29 @@ export function drawTile(c, pic, frame, line = '#000', lw = 2) {
   g.restore();
   g.beginPath();
   slant(g, 1, 1, w - 2, h - 2, Math.min(16, h * 0.24));
+  g.lineWidth = lw;
+  g.strokeStyle = line;
+  g.stroke();
+}
+
+// An Assist's picture in the Assists box of a match (game: _assist_pic), 104 × 46 with the game's lean. Without a
+// frame the band is stretched, as the game does it.
+export const ASSIST_TILE = [104, 46];
+export function drawAssist(c, pic, frame, line = '#000', lw = 2) {
+  const g = c.getContext('2d');
+  const [w, h] = [c.width / 2, c.height / 2];
+  const lean = (16 / 46) * h;
+  g.setTransform(2, 0, 0, 2, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.save();
+  g.beginPath();
+  slant(g, 1, 1, w - 2, h - 2, lean);
+  g.clip();
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(pic, ...assistCut(pic.width, pic.height, frame), 0, 0, w, h);
+  g.restore();
+  g.beginPath();
+  slant(g, 1, 1, w - 2, h - 2, lean);
   g.lineWidth = lw;
   g.strokeStyle = line;
   g.stroke();
@@ -103,11 +127,13 @@ export function createFaceEdit(h, card, saved, onChange) {
   const note = h('span', {});
   const face = {
     place: null,
+    area: ART_AREA,
+    minH: MIN_H,
     aspect: () => PLACES[face.place ?? 'match'].aspect,
     slant: () => ({ match: 0.14, end: 0.16, pick: 0.24 })[face.place ?? 'match'],
     max: () => (face.place && pic ? maxHeight(pic.width, pic.height, face.aspect()) : MAX_H),
     // A place's frame starts as what the place shows now, so nothing jumps.
-    frame: () => (!face.place ? common : own[face.place] ?? (pic ? shown(common, pic, face.aspect()) : common)),
+    frame: () => (!face.place ? common : own[face.place] ?? (pic ? shown(face, common, pic) : common)),
     set(f) {
       if (face.place) own[face.place] = f;
       else common = f;
@@ -144,13 +170,37 @@ export function createFaceEdit(h, card, saved, onChange) {
   return face;
 }
 
+// Setting an Assist's frame: one frame, for the Assists box. The same shape of object as createFaceEdit's, so the card
+// and the Portraits page move it the same way; `big(canvas, pic)` draws it large.
+export function createAssistEdit(h, card, saved, onChange) {
+  const canvas = canvasOf(...ASSIST_TILE.map(x => x * 1.5));
+  let frame = tidyFrame(saved ?? ASSIST_START, ASSIST_AREA, ASSIST_MIN_H);
+  let pic = null;
+  const face = {
+    place: 'assist',
+    area: ASSIST_AREA,
+    minH: ASSIST_MIN_H,
+    aspect: () => ASSIST_ASPECT,
+    slant: () => 16 / 46,
+    max: () => (pic ? maxHeight(pic.width, pic.height, ASSIST_ASPECT, ASSIST_AREA) : ASSIST_AREA[3]),
+    frame: () => frame,
+    set(f) { frame = f; onChange(); },
+    draw(p) { pic = p; drawAssist(canvas, pic, frame); },
+    big: (c, p) => drawAssist(c, p, frame, '#f4b62c', 3),
+    result: () => ({ frame, own: {} }),
+  };
+  face.el = h('div', { class: 'ce-face-previews' }, h('div', { class: 'ce-face-cell' }, h('span', { class: 'ce-face-label' }, 'Assists box'), canvas));
+  face.note = h('span', {}, 'What the Assists box shows of this card in a match.');
+  return face;
+}
+
 // The card with the frame on it, the rest darkened.
-export function drawFrameOn(c, pic, frame, aspect, lean) {
+export function drawFrameOn(c, pic, frame, aspect, lean, area = ART_AREA) {
   const g = c.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0);
   const [W, H] = [c.width, c.height];
   g.drawImage(pic, 0, 0, W, H);
-  const [x, y, w, h] = cutOf(W, H, aspect, frame);
+  const [x, y, w, h] = cutOf(W, H, aspect, frame, area);
   g.beginPath();
   g.rect(0, 0, W, H);
   slant(g, x, y, w, h, h * lean);
@@ -171,47 +221,52 @@ export function hookFrame(c, face, { pic, follow }) {
   c.addEventListener('pointermove', e => {
     if (!from || !pic()) return;
     const box = c.getBoundingClientRect();
-    const [, , w, h] = follow ? [0, 0, 1, 1] : cutOf(pic().width, pic().height, face.aspect(), from.f).map((v, i) => v / (i % 2 ? pic().height : pic().width));
+    const [, , w, h] = follow ? [0, 0, 1, 1] : cutOf(pic().width, pic().height, face.aspect(), from.f, face.area).map((v, i) => v / (i % 2 ? pic().height : pic().width));
     const k = follow ? 1 : -1;
-    face.set(shown({ ...from.f, x: from.f.x + (k * (e.clientX - from.x) * w) / box.width, y: from.f.y + (k * (e.clientY - from.y) * h) / box.height }, pic(), face.aspect(), from.f.h));
+    face.set(shown(face, { ...from.f, x: from.f.x + (k * (e.clientX - from.x) * w) / box.width, y: from.f.y + (k * (e.clientY - from.y) * h) / box.height }, pic(), from.f.h));
   });
   const up = () => { from = null; };
   c.addEventListener('pointerup', up);
   c.addEventListener('pointercancel', up);
-  c.addEventListener('wheel', e => { e.preventDefault(); const f = face.frame(); face.set(tidyFrame({ ...f, h: Math.min(face.max(), f.h * (e.deltaY < 0 ? 1 / 1.05 : 1.05)) })); }, { passive: false });
+  c.addEventListener('wheel', e => { e.preventDefault(); const f = face.frame(); face.set(tidyFrame({ ...f, h: Math.min(face.max(), f.h * (e.deltaY < 0 ? 1 / 1.05 : 1.05)) }, face.area, face.minH)); }, { passive: false });
 }
 
 // The middle stays where the shown part really is, so dragging back from an edge answers at once.
 // `h`: keep this height; without it the frame is no taller than what it shows.
-function shown(f, pic, aspect, h = Math.min(f.h, maxHeight(pic.width, pic.height, aspect))) {
-  const [x, y, cw, ch] = cutOf(pic.width, pic.height, aspect, f);
+function shown(face, f, pic, h = Math.min(f.h, maxHeight(pic.width, pic.height, face.aspect(), face.area))) {
+  const [x, y, cw, ch] = cutOf(pic.width, pic.height, face.aspect(), f, face.area);
   return { x: (x + cw / 2) / pic.width, y: (y + ch / 2) / pic.height, h };
 }
 
 export const zoomInput = (h, face) => h('input', { type: 'range', 'aria-label': 'Zoom', min: 0, max: 1, step: 0.005, value: zoomValue(face),
-  oninput: e => face.set(tidyFrame({ ...face.frame(), h: face.max() - Number(e.target.value) * (face.max() - MIN_H) })) });
-export const zoomValue = face => (face.max() - face.frame().h) / (face.max() - MIN_H);
+  oninput: e => face.set(tidyFrame({ ...face.frame(), h: face.max() - Number(e.target.value) * (face.max() - face.minH) }, face.area, face.minH)) });
+export const zoomValue = face => (face.max() - face.frame().h) / (face.max() - face.minH);
 
-// ctx: { h, cards(), doc(), pictureOf(card) → canvas or image, canWrite, save(card, face), refresh(), go(id), guard, render }
+// ctx: { h, cards(), doc(), pictureOf(card) → canvas or image, canWrite, save(card, face), remove(card), refresh(), go(id), guard, render }
 export function createPortraitsView(ctx) {
   const { h } = ctx;
   const v = { open: null, face: null, order: null };
 
-  const waiting = () => ctx.cards().filter(c => hasPortrait(c) && portraitState(c, ctx.doc()) !== 'ok').length;
+  // A hero without a good portrait waits; an Assist only when its art changed under a frame it has.
+  const waits = c => (hasPortrait(c) ? portraitState(c, ctx.doc()) !== 'ok' : mayFrame(c) && portraitState(c, ctx.doc()) === 'old');
+  const waiting = () => ctx.cards().filter(waits).length;
 
   function openTile(card) {
     let pic = null;
     const big = h('canvas', { class: 'ce-face-drag' });
+    const assist = mayFrame(card);
+    const saved = ctx.doc()?.cards?.[card.id];
     const draw = () => {
       if (!pic) return;
       const a = v.face.aspect();
       const [w, tall] = [Math.min(270, Math.round(245 * a)), Math.min(245, Math.round(270 / a))];
       if (big.width !== w * 2 || big.height !== tall * 2) Object.assign(big, { width: w * 2, height: tall * 2, style: `width:${w}px;height:${tall}px` });
       v.face.draw(pic);
-      drawTile(big, pic, v.face.frame(), '#f4b62c', 3);
+      if (assist) v.face.big(big, pic);
+      else drawTile(big, pic, v.face.frame(), '#f4b62c', 3);
       zoom.value = zoomValue(v.face);
     };
-    v.face = createFaceEdit(h, card, ctx.doc()?.cards?.[card.id], draw);
+    v.face = (assist ? createAssistEdit : createFaceEdit)(h, card, saved, draw);
     const zoom = zoomInput(h, v.face);
     hookFrame(big, v.face, { pic: () => pic, follow: false });
     ctx.pictureOf(card).then(p => { pic = p; draw(); }).catch(e => console.error(e));
@@ -224,6 +279,7 @@ export function createPortraitsView(ctx) {
         h('div', { class: 'ce-face-actions' },
           h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => { await ctx.save(card, v.face); close(); }) }, 'Save'),
           h('button', { class: 'ghost', type: 'button', onclick: close }, 'Cancel'),
+          assist && saved ? h('button', { class: 'link', type: 'button', disabled: !ctx.canWrite(), title: 'The game shows this Assist as it does without a frame', onclick: () => ctx.guard(async () => { await ctx.remove(card); close(); }) }, 'Remove frame') : null,
           h('button', { class: 'link', type: 'button', onclick: () => { v.open = v.face = null; ctx.go(card.id); } }, 'Open card'))));
   }
 
@@ -237,21 +293,37 @@ export function createPortraitsView(ctx) {
         state === 'ok' ? h('span', { class: 'ce-face-ok' }, '✓') : h('b', { class: 'ce-face-check' }, state === 'old' ? 'CHECK: new art' : 'CHECK')));
   }
 
+  function assistRow(card) {
+    if (v.open === card.id) return openTile(card);
+    const state = portraitState(card, ctx.doc());
+    const c = canvasOf(...ASSIST_TILE.map(x => x * 1.5));
+    ctx.pictureOf(card).then(p => drawAssist(c, p, ctx.doc()?.cards?.[card.id] ?? null)).catch(e => console.error(e));
+    return h('button', { class: 'ce-face-row', type: 'button', title: `${card.name}: choose what the Assists box shows`, onclick: () => { v.open = card.id; v.face = null; ctx.render(); } },
+      c, h('span', { class: 'small' }, card.id, ' ',
+        state === 'ok' ? h('span', { class: 'ce-face-ok' }, '✓') : state === 'old' ? h('b', { class: 'ce-face-check' }, 'CHECK: new art') : h('span', { class: 'muted' }, 'no frame')));
+  }
+
   function render() {
     // The order stays while the page is open: a saved one does not jump away.
     const list = ctx.cards().filter(hasPortrait);
-    const bad = c => portraitState(c, ctx.doc()) !== 'ok';
-    if (!v.order || list.some(c => !v.order.has(c.id))) {
+    const assists = ctx.cards().filter(mayFrame);
+    const bad = c => waits(c);
+    if (!v.order || [...list, ...assists].some(c => !v.order.has(c.id))) {
       const by = (a, b) => a.id.localeCompare(b.id, undefined, { numeric: true });
-      v.order = new Map([...list.filter(bad).sort(by), ...list.filter(c => !bad(c)).sort(by)].map((c, i) => [c.id, i]));
+      const sorted = l => [...l.filter(bad).sort(by), ...l.filter(c => !bad(c)).sort(by)];
+      v.order = new Map([...sorted(list), ...sorted(assists)].map((c, i) => [c.id, i]));
       ctx.refresh();
     }
     list.sort((a, b) => v.order.get(a.id) - v.order.get(b.id));
+    assists.sort((a, b) => v.order.get(a.id) - v.order.get(b.id));
     const n = waiting();
     return h('section', { class: 'ce-portraits' },
       h('div', { class: 'ce-face-head' }, h('h2', {}, 'Portraits'), n ? h('span', { class: 'ce-face-count' }, `${n} to check`) : null),
       h('p', { class: 'muted small' }, 'Every Hero and Evolution as the game shows it. Click one to move its picture. The game takes a saved portrait at its next start, without Publish.'),
-      h('div', { class: 'ce-face-grid' }, list.map(row)));
+      h('div', { class: 'ce-face-grid' }, list.map(row)),
+      assists.length ? [h('h3', { class: 'ce-face-sub' }, 'Assists'),
+        h('p', { class: 'muted small' }, 'Every Assist as the Assists box shows it in a match. A frame is a choice: without one the game shows the picture as it always did.'),
+        h('div', { class: 'ce-face-grid' }, assists.map(assistRow))] : null);
   }
 
   return { render, waiting, reset: () => { v.order = null; v.open = null; v.face = null; } };

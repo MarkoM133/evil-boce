@@ -1127,6 +1127,8 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 .ce-ig-portrait { grid-template-columns: minmax(0, 1fr); }
 .ce-ig-portrait-row { display: flex; gap: 14px; align-items: center; }
 .ce-ig-face { width: 212px; min-width: 0; height: auto; flex: 0 1 auto; }
+.ce-ig-assist { width: 156px; min-width: 0; height: auto; flex: 0 1 auto; }
+.ce-face-sub { margin: 34px 0 0; }
 @container ingame (max-width: 540px) {
   .ce-ingame-body { grid-template-columns: 160px minmax(0, 1fr); gap: 14px; }
   .ce-ingame-board { width: 160px; height: 192px; }

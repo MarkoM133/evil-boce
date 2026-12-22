@@ -66,6 +66,10 @@ func _set_margins() -> void:
 
 ## The picture on a hero card, in 0..1 of the card: a portrait frame never leaves it.
 const ART_AREA := Rect2(0.016, 0.022, 0.427, 0.956)
+## The picture on an Assist card under its name: its frame never leaves it (ASSIST_AREA in js/portraits.js).
+const ASSIST_AREA := Rect2(0.08, 0.092, 0.839, 0.434)
+## The place an Assist's frame is for: its picture in the Assists box of a match.
+const ASSIST_PLACE: StringName = &"assist"
 
 
 ## The places Card Studio can give a frame of their own: a hero's panels in a match, the end screen, the hero pick.
@@ -76,14 +80,19 @@ const PLACES: Array[StringName] = [&"match", &"end", &"pick"]
 ## Marko 2026-12-22; CardDb puts them on the picture as "portrait": middle x and y, height, in 0..1). A place may have a
 ## frame of its own; else it shows the common one. A tile with no place named is "end" when it is taller than wide,
 ## else "pick". An empty Rect2 without a frame. The same rule as cutOf in js/portraits.js: change both.
+## A tall card (an Assist) has one frame, and it is for the Assists box alone: everywhere else it is cut as before.
 static func portrait_region(tex: Texture2D, aspect: float, in_place: StringName = &"") -> Rect2:
 	if tex == null or not tex.has_meta(&"portrait"):
+		return Rect2()
+	var tall: bool = tex.get_height() > tex.get_width()
+	if tall != (in_place == ASSIST_PLACE):
 		return Rect2()
 	var faces: Dictionary[StringName, Vector3] = tex.get_meta(&"portrait")
 	var at_place: StringName = in_place if in_place != &"" else (&"end" if aspect < 1.0 else &"pick")
 	var f: Vector3 = faces[at_place] if faces.has(at_place) else faces[&""]
 	var px: Vector2 = tex.get_size()
-	var area := Rect2(ART_AREA.position * px, ART_AREA.size * px)
+	var inside: Rect2 = ASSIST_AREA if tall else ART_AREA
+	var area := Rect2(inside.position * px, inside.size * px)
 	# A slot taller than wide shows more height, so the face stays as big as in the others.
 	var h: float = f.z * px.y * clampf(1.0 / aspect, 1.0, 1.25)
 	var box := Vector2(h * aspect, h)

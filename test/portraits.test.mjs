@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { cutOf, tidyFrame, portraitState, withPortrait, movePortraits, hasPortrait, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H } from '../js/portraits.js';
+import { cutOf, assistCut, tidyFrame, portraitState, withPortrait, withoutPortrait, movePortraits, hasPortrait, mayFrame, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H,
+  ASSIST_AREA, ASSIST_ASPECT, ASSIST_BAND, ASSIST_MIN_H } from '../js/portraits.js';
 
 const hero = { id: 'OP1-001', type: 'Hero', art: 'art/OP1-001.aa.png' };
 
@@ -66,4 +67,34 @@ test('zooming out stops where the picture stops changing', () => {
     const max = maxHeight(2100, 1500, aspect);
     assert.ok(Math.abs(at(max) - at(1)) < 1e-6 && at(max * 0.95) < at(max));
   }
+});
+
+const assist = { id: 'OP1-040', type: 'Assist', art: 'art/OP1-040.aa.png' };
+
+test('an Assist\'s frame stays in its picture and has the box\'s shape; the same numbers as the game', () => {
+  assert.deepEqual(cutOf(750, 1050, ASSIST_ASPECT, { x: 0.5, y: 0.3, h: 0.18 }, ASSIST_AREA).map(v => Math.round(v * 100) / 100), [161.35, 220.5, 427.3, 189]);
+  for (const f of [{ x: 0.1, y: 0.1, h: 0.4 }, { x: 0.99, y: 0.6, h: 0.1 }, { x: 0.5, y: 0.3, h: ASSIST_MIN_H }]) {
+    const [x, y, w, h] = cutOf(750, 1050, ASSIST_ASPECT, f, ASSIST_AREA);
+    assert.ok(Math.abs(w / h - ASSIST_ASPECT) < 1e-9);
+    assert.ok(x >= ASSIST_AREA[0] * 750 - 1e-6 && y >= ASSIST_AREA[1] * 1050 - 1e-6);
+    assert.ok(x + w <= (ASSIST_AREA[0] + ASSIST_AREA[2]) * 750 + 1e-6 && y + h <= (ASSIST_AREA[1] + ASSIST_AREA[3]) * 1050 + 1e-6);
+  }
+  const gd = fs.readFileSync(new URL('../game/ui/hero_slice.gd', import.meta.url), 'utf8');
+  assert.ok(gd.includes(`const ASSIST_AREA := Rect2(${ASSIST_AREA.join(', ')})`), 'the picture on an Assist card is the same box in both');
+  const hud = fs.readFileSync(new URL('../game/scenes/match/match_hud.gd', import.meta.url), 'utf8');
+  assert.ok(hud.includes(`t.art_region = Rect2(${ASSIST_BAND.join(', ')})`), 'and so is the band the game shows without a frame');
+});
+
+test('an Assist may have a frame and needs none', () => {
+  assert.equal(mayFrame(assist), true);
+  assert.equal(mayFrame({ ...assist, art: undefined }), false);
+  assert.equal(mayFrame(hero), false);
+  assert.equal(hasPortrait(assist), false, 'it is not asked for one');
+  assert.deepEqual(assistCut(750, 1050, null), [97.5, 131.25, 570, 378], 'without a frame: the band, stretched');
+  const doc = withPortrait(null, assist, { x: 0.5, y: 0.9, h: 0.9 }, { end: { x: 0.2, y: 0.5, h: 0.2 } });
+  assert.deepEqual(doc.cards['OP1-040'], { x: 0.5, y: 0.526, h: 0.434, art: 'art/OP1-040.aa.png|0.5,0.5,1' }, 'kept inside its picture, and no places');
+  assert.equal(portraitState(assist, doc), 'ok');
+  assert.equal(portraitState({ ...assist, art: 'art/OP1-040.bb.png' }, doc), 'old');
+  assert.equal(maxHeight(750, 1050, ASSIST_ASPECT, ASSIST_AREA) <= ASSIST_AREA[3], true);
+  assert.deepEqual(withoutPortrait(withPortrait(doc, hero, { x: 0.2, y: 0.3, h: 0.4 }), 'OP1-040').cards, { 'OP1-001': { x: 0.2, y: 0.3, h: 0.4, art: 'art/OP1-001.aa.png|0.5,0.5,1' } });
 });

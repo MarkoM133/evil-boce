@@ -103,3 +103,26 @@ func test_a_portrait_says_what_a_panel_shows() -> void:
 	assert_eq(HeroSlice.portrait_region(own, 0.8), end_part, "a tall tile with no place named")
 	assert_eq(HeroSlice.portrait_region(own, 0.8, &"match"), tall, "a tall panel in a match keeps the common frame")
 	assert_eq(HeroSlice.portrait_region(own, 1.1), wide)
+
+
+## An Assist's frame (2026-12-22) is for the Assists box of a match alone. The same numbers as test/portraits.test.mjs.
+func test_an_assist_has_a_frame_for_the_assists_box_only() -> void:
+	var root: String = ProjectSettings.globalize_path("user://test_assist_frames")
+	DirAccess.make_dir_recursive_absolute(root.path_join("data/thumbs"))
+	var img := Image.create(750, 1050, false, Image.FORMAT_RGB8)
+	img.save_jpg(root.path_join("data/thumbs/OP1-040.aa.jpg"))
+	img.save_jpg(root.path_join("data/thumbs/OP1-041.aa.jpg"))
+	var f := FileAccess.open(root.path_join("data/portraits.json"), FileAccess.WRITE)
+	f.store_string('{"version": 1, "cards": {"OP1-040": {"x": 0.5, "y": 0.3, "h": 0.18, "art": "art/a.png|0.5,0.5,1"}}}')
+	f.close()
+	var db := CardDb.new()
+	db.root_dir = root
+	db.parse('{"version": 1, "cards": [{"id": "OP1-040", "name": "Chopper", "type": "Assist", "image": "images/OP1-040.aa.png"}, {"id": "OP1-041", "name": "Usopp", "type": "Assist", "image": "images/OP1-041.aa.png"}]}')
+	var tex: Texture2D = db.thumb("OP1-040")
+	var px: Vector2 = tex.get_size()
+	var part: Rect2 = HeroSlice.portrait_region(tex, 104.0 / 46.0, HeroSlice.ASSIST_PLACE)
+	assert_almost_eq(part.position * px, Vector2(161.35, 220.5), Vector2(0.01, 0.01))
+	assert_almost_eq(part.size * px, Vector2(427.3, 189), Vector2(0.01, 0.01))
+	assert_false(HeroSlice.portrait_region(tex, 1.1).has_area(), "any other tile cuts it as before")
+	assert_false(HeroSlice.portrait_region(tex, 0.8, &"end").has_area())
+	assert_false(HeroSlice.portrait_region(db.thumb("OP1-041"), 104.0 / 46.0, HeroSlice.ASSIST_PLACE).has_area(), "without a frame the box shows its band")
