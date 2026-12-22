@@ -3488,6 +3488,12 @@ func weight(h: HeroState) -> int:
 	return base + _worn_weight(h)
 
 
+## How much of the weight now comes on top of the card's own (the HUD colours it, as a stat that differs): a swapped
+## body weighs what it weighs.
+func weight_added(h: HeroState) -> int:
+	return 0 if not h.swap_with.is_empty() and h.body_wt > 0 else _worn_weight(h)
+
+
 ## The weight the hero's Equipment adds ("The equipped Hero gets +1 Weight": PASSIVE: BUFF EQUIPPED WGT 1, DQ2). Only
 ## an Equipment's own line without a condition counts, so the weight needs nothing but the hero.
 func _worn_weight(h: HeroState) -> int:

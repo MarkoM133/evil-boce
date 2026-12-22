@@ -1806,8 +1806,8 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 	return out
 
 
-## PWR DMG RNG KB as they stand now, each in the colour of what moved it (item 25, B3b, Marko
-## 2026-11-09): up or down, and for how long; white when nothing did.
+## PWR DMG RNG KB and the ball's WT (Marko 2026-12-22) as they stand now, each in the colour of what moved it (item 25,
+## B3b, Marko 2026-11-09): up or down, and for how long; white when nothing did.
 func _stats_bbcode(h: HeroState, right: bool) -> String:
 	var parts := PackedStringArray()
 	for key: String in ["pwr", "dmg", "rng", "kb"]:
@@ -1820,6 +1820,9 @@ func _stats_bbcode(h: HeroState, right: bool) -> String:
 		if tint.a > 0.0:
 			text = "[color=#%s]%s[/color]" % [tint.to_html(false), text]
 		parts.append(text)
+	var wt: String = "WT %d" % engine.weight(h)
+	var heavier: Color = stat_tint(0, 0, engine.weight_added(h))
+	parts.append("[color=#%s]%s[/color]" % [heavier.to_html(false), wt] if heavier.a > 0.0 else wt)
 	return ("[right]%s[/right]" if right else "%s") % "   ".join(parts)
 
 
