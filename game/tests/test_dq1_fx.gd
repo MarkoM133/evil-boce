@@ -914,6 +914,43 @@ func test_heroes_pay_hp_for_power() -> void:
 	assert_eq(engine.fx.usable_abilities(s, 0).size(), 0)
 
 
+## Two heroes with the tag in one battle: each is asked for itself, and only the ones that pay get the Power
+## (Marko asked 2026-12-22).
+func test_two_heroes_in_a_battle_pay_hp_each_for_itself() -> void:
+	for answers: Array in [[1, 1], [1, 0], [0, 1], [0, 0]]:
+		var s: GameState = _state()
+		_battle(s, PackedStringArray([BRAVO]))
+		s.turn_mods.append({"kind": "tag", "hero": BRAVO, "tag": "Haki"})
+		s.player(0).assists.append("TD-066")
+		var ids: Array[String] = [ALPHA, BRAVO]
+		var hp: Array[int] = []
+		var pwr: Array[int] = []
+		for id: String in ids:
+			hp.append(s.hero(id).hp)
+			pwr.append(engine.stat(s, s.hero(id), "pwr"))
+		assert_eq(engine.fx.use_ability(s, 0, "", "TD-066", 0), "")
+		for n: int in 2:
+			assert_eq(s.pending.size(), 1, "one question at a time")
+			assert_string_starts_with(str(s.pending[0].get("prompt", "")), engine.hero_name(s.hero(ids[n])))
+			assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 0, {"value": answers[n]})), "")
+		assert_eq(s.pending.size(), 0)
+		for n: int in 2:
+			var paid: int = answers[n]
+			assert_eq(s.hero(ids[n]).hp, hp[n] - paid, "%s hero %d" % [answers, n])
+			assert_eq(engine.stat(s, s.hero(ids[n]), "pwr"), pwr[n] + 2000 * paid, "%s hero %d" % [answers, n])
+	# One of the two at 1 HP: only the other is asked.
+	var one: GameState = _state()
+	_battle(one, PackedStringArray([BRAVO]))
+	one.turn_mods.append({"kind": "tag", "hero": BRAVO, "tag": "Haki"})
+	one.player(0).assists.append("TD-066")
+	one.hero(ALPHA).hp = 1
+	assert_eq(engine.fx.use_ability(one, 0, "", "TD-066", 0), "")
+	assert_string_starts_with(str(one.pending[0].get("prompt", "")), engine.hero_name(one.hero(BRAVO)))
+	assert_eq(engine.apply(one, Move.make(Move.CHOOSE, 0, {"value": 1})), "")
+	assert_eq(one.pending.size(), 0)
+	assert_eq(one.hero(ALPHA).hp, 1)
+
+
 func test_a_hero_of_stone_has_no_power_and_takes_no_damage() -> void:
 	var s: GameState = _state()
 	_on_map(s, BRAVO, s.hero(ALPHA).hex + Hex.DIRECTIONS[1])
