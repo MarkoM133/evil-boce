@@ -1153,7 +1153,7 @@ func test_an_equipment_adds_weight_and_a_hero_that_reaches_four_fills_seven_hexe
 	assert_eq(engine.weight_added(a), 0)
 	a.equipment.append("TQ-050")
 	assert_eq(engine.weight(a), own + 1)
-	assert_eq(engine.weight_added(a), 1, "the HUD shows it as a bonus")
+	assert_eq(engine.weight_added(a), 1, "the HUD shows the weight while it is added to")
 	var t: GameState = _state(GameState.PHASE_PREROLL, "TQ-051")
 	var h: HeroState = t.hero("p0:TQ-051")
 	assert_false(h.big)
