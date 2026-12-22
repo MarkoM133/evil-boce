@@ -6712,6 +6712,35 @@ func demo_undone() -> void:
 	_sync()
 
 
+## Screenshot helper: Legions of the Dark Army asks one, two or three heroes of a battle for 1 HP (EB_PAY_HEROES), the
+## picks already made (EB_PAY_PICKS, "10") and sent (EB_PAY_CONFIRM=1: prints what the heroes have after it).
+func demo_pay_hp() -> void:
+	demo_battle()
+	var many: int = clampi(OS.get_environment("EB_PAY_HEROES").to_int(), 1, 3)
+	var foe: HeroState = state.heroes_of(1)[0]
+	var mine: Array[HeroState] = state.heroes_of(0)
+	var ids: Array = []
+	for i: int in many:
+		var h: HeroState = mine[i]
+		h.card_id = ["DQ1-007", "DQ1-006", "DQ1-009"][i]
+		h.hp = [10, 8, 6][i]
+		h.zone = HeroState.ZONE_MAP
+		h.hex = foe.hex + ([Vector2i(-2, 1), Vector2i(-1, 2), Vector2i(-1, -1)] as Array[Vector2i])[i]
+		ids.append(h.id)
+	state.battles = [{"heroes": ids + [foe.id], "resolved": false, "winner_team": -1, "tie": false}]
+	state.player(0).assists = PackedStringArray(["DQ1-071"])
+	state.turn = maxi(state.turn, 1)
+	hud.local_slots = PackedInt32Array([0])
+	print("demo_pay_hp: ", engine.fx.use_ability(state, 0, "", "DQ1-071", 0))
+	_sync()
+	# The band of the battle goes first.
+	while not hud.pay_window_open():
+		await get_tree().process_frame
+	hud.demo_pay_picks(OS.get_environment("EB_PAY_PICKS"), OS.get_environment("EB_PAY_CONFIRM") == "1")
+	await get_tree().create_timer(0.6).timeout
+	print("demo_pay_hp: ", mine.slice(0, many).map(func(h: HeroState) -> String: return "%s HP %d PWR %d" % [h.card_id, h.hp, engine.stat(state, h, "pwr")]), " waiting ", state.pending.size())
+
+
 ## Screenshot helper: player 1's first hero is a ghost ball this turn (Levizoom), seen from close up, the second one
 ## beside it as it always is.
 func demo_ghost_ball() -> void:

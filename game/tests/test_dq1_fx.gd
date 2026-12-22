@@ -929,8 +929,11 @@ func test_two_heroes_in_a_battle_pay_hp_each_for_itself() -> void:
 			hp.append(s.hero(id).hp)
 			pwr.append(engine.stat(s, s.hero(id), "pwr"))
 		assert_eq(engine.fx.use_ability(s, 0, "", "TD-066", 0), "")
+		assert_eq(FxRuntime.pay_question(s.pending[0]), {"heroes": PackedStringArray([ALPHA, BRAVO]), "hp": 1, "stat": "pwr", "amount": 2000},
+			"the window shows them both")
 		for n: int in 2:
 			assert_eq(s.pending.size(), 1, "one question at a time")
+			assert_eq(str(FxRuntime.pay_question(s.pending[0])["heroes"][0]), ids[n], "the one asked now first")
 			assert_string_starts_with(str(s.pending[0].get("prompt", "")), engine.hero_name(s.hero(ids[n])))
 			assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 0, {"value": answers[n]})), "")
 		assert_eq(s.pending.size(), 0)

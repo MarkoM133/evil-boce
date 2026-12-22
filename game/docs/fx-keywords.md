@@ -257,7 +257,7 @@ Knockback" on an Assist tagged Hyunckel) is written `ALL_FRIENDLY … WITH {Hyun
 |---|---|
 | `BUFF <group> … PICK WITH {Tag}` | "A friendly Hero with {Brave Hero} in this Battle gets +5000 Power." (`ALL_FRIENDLY_IN_BATTLE`, the player picks among those with the tag); without PICK all of them: "Your {Dark Army} Heroes in this Battle get +3000 Power." |
 | `PAY <n>` | the player pays n Energy; an ability that starts with it is not offered without the Energy. "You may pay 2 Energy. If you do, …" |
-| `PAY_HP <t> <n>` then `… PAID …` | each of those heroes with more than n HP is asked, one by one, whether it pays n (`PAY_HP_ASK`, an option for its player; Marko 2026-11-22); `PAID` is the target for the ones that did. "Each of your {Dark Army} Heroes may pay 1 HP to get +2000 Power." (the heroes in the battle) |
+| `PAY_HP <t> <n>` then `… PAID …` | each of those heroes with more than n HP is asked, one by one, whether it pays n (`PAY_HP_ASK`, an option for its player; Marko 2026-11-22; the HUD shows them all in one window and sends the answers one after another, `FxRuntime.pay_question`); `PAID` is the target for the ones that did. "Each of your {Dark Army} Heroes may pay 1 HP to get +2000 Power." (the heroes in the battle) |
 | `KO <t> [HP <n>]` | the hero goes down (a hit for all its HP, so what saves from a KO still can). "KO an Opponent's Hero in Range with 1 HP." |
 | `STATUS <t> STONE TURN` | no Power and no damage this turn. "Another friendly Hero in Range has 0 Power and cannot take DMG this turn." |
 | `STATUS <t> DOOMED TURN` | the hero is KO'd as the End phase starts. "Your Hero is KO'd during the End Phase." |

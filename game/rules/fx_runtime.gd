@@ -1513,6 +1513,35 @@ func _grave_with(s: GameState, slot: int, tag: String) -> Array:
 	return out
 
 
+## What a waiting PAY_HP question asks in all, for the window that shows every hero at once: {"heroes": those not
+## answered yet, the one asked now first, "hp": what each pays, "stat", "amount": what the ones that pay get}
+## ("stat" is "" when it is not a plain bonus). {} when the decision is no such question.
+static func pay_question(decision: Dictionary) -> Dictionary:
+	if str(decision.get("type", "")) != DECISION_CHOOSE:
+		return {}
+	var r: Dictionary = JsonUtil.as_dict(decision.get("resume", {}))
+	if not str(r.get("fx", "")).contains("PAY_HP_ASK"):
+		return {}
+	var e: FxEffect = FxEffect.parse_line(str(r.get("fx", "")))
+	var at: int = JsonUtil.as_int(r.get("action", 0))
+	if e == null or at >= e.actions.size() or str(e.actions[at]["verb"]) != "PAY_HP_ASK":
+		return {}
+	var heroes := PackedStringArray()
+	var out: Dictionary = {"hp": 0, "stat": "", "amount": 0}
+	for i: int in range(at, e.actions.size()):
+		var args: PackedStringArray = e.actions[i]["args"]
+		match str(e.actions[i]["verb"]):
+			"PAY_HP_ASK":
+				heroes.append(args[0])
+				out["hp"] = args[1].to_int()
+			"BUFF":
+				if str(e.actions[i]["target"]) == "PAID" and str(out["stat"]).is_empty() and args.size() >= 2 and args[1].is_valid_int():
+					out["stat"] = args[0].to_lower()
+					out["amount"] = args[1].to_int()
+	out["heroes"] = heroes
+	return out
+
+
 ## Continues an effect after a `choose` answer.
 func resume(s: GameState, decision: Dictionary, value: Variant) -> String:
 	var r: Dictionary = JsonUtil.as_dict(decision.get("resume", {}))
@@ -1682,7 +1711,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		"PAY_HP_ASK":
 			var asked: HeroState = s.hero(args[0])
 			if asked != null:
-				return {"player": asked.owner, "kind": "option", "options": ["Keep the HP", "Pay %s HP" % args[1]],
+				return {"player": asked.owner, "kind": "option", "options": ["Don't pay", "Pay %s HP" % args[1]],
 					"prompt": "%s: pay %s HP?" % [engine.hero_name(asked), args[1]]}
 		"PICK_SELF":
 			var acting: Array[HeroState] = engine.card_context_heroes(s, player)

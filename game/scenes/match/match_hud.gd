@@ -152,6 +152,7 @@ const LOOK_FLY_TIME: float = 0.4
 const LOOK_STEP_TIME: float = 0.09
 const LOOK_LEAVE_TIME: float = 0.32
 const LOOK_DARK := Color(0.42, 0.42, 0.42)
+const PAY_STAT_NAMES: Dictionary = {"pwr": "POWER", "dmg": "DMG", "rng": "RANGE", "kb": "KNOCKBACK"}
 ## An answer that does not go through (the network) brings the window back after this long.
 const LOOK_ANSWER_MS: int = 1500
 ## A card found in a search, as the others see it.
@@ -431,6 +432,13 @@ var damage_heroes: PackedStringArray = PackedStringArray()
 ## The hero picked to take it ("" until picked, or the only one) and the hand cards picked to take
 ## 1 DMG each, as positions in the hand (the same card may be there twice). CONFIRM sends them.
 var damage_target: String = ""
+## Who pays HP for a card (_pay_dialog): the question it is about, hero id -> pays, CONFIRM pressed, and the hero whose
+## answer was sent last (and when).
+var _pay_key: String = ""
+var _pay_picks: Dictionary[String, bool] = {}
+var _pay_send: bool = false
+var _pay_gone: String = ""
+var _pay_gone_at: int = 0
 ## How many hits the battle in `_hit_key` started with: "HIT 1 OF 2" when more than one winner strikes.
 var _hit_key: String = ""
 var _hit_total: int = 0
@@ -3851,7 +3859,7 @@ func _refresh_dialog() -> void:
 			return
 		if not state.pending.is_empty() or state.to_act != ask_slot or not state.player(ask_slot).hand.has(ask_card):
 			_play_ask = {}
-	if state.pending.is_empty() or _banner_busy:
+	if _pay_goes_on() or state.pending.is_empty() or _banner_busy:
 		return
 	var d: Dictionary = state.pending[0]
 	var who: int = JsonUtil.as_int(d.get("player", -1), -1)
@@ -4553,6 +4561,10 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 	if JsonUtil.as_bool(d.get("private", false)) and not JsonUtil.as_array(d.get("cards", [])).is_empty():
 		_look_dialog(d, who)
 		return
+	var pay: Dictionary = FxRuntime.pay_question(d)
+	if not pay.is_empty():
+		_pay_dialog(d, who, pay)
+		return
 	_small_dialog(Palette.GOLD)
 	var ctx: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {}))
 	var source: String = str(ctx.get("card", ""))
@@ -4603,6 +4615,207 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.add_theme_font_size_override("font_size", 18)
 		b.custom_minimum_size = Vector2(0, 66)
+
+
+## Who pays HP for a card (Legions of the Dark Army; Marko and the mockups, 2026-12-22): every hero that is asked
+## stands in one window with its life and what it gets, each with PAY / DON'T PAY. One hero answers with that click;
+## more of them are sent by CONFIRM, and the engine, which asks one by one, gets the answers in its own order.
+func _pay_dialog(d: Dictionary, who: int, pay: Dictionary) -> void:
+	var ids: PackedStringArray = pay["heroes"]
+	var now: int = Time.get_ticks_msec()
+	if ids[0] == _pay_gone and now < _pay_gone_at + LOOK_ANSWER_MS:
+		return
+	var ctx: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {}))
+	var source: String = str(ctx.get("card", ""))
+	var key: String = "%d|%d|%s" % [state.turn, state.battle_index, source]
+	if key != _pay_key:
+		_pay_key = key
+		_pay_picks = {}
+		_pay_send = false
+	_pay_send = false
+	_small_dialog(Palette.GOLD)
+	var hp: int = pay["hp"]
+	var stat: String = pay["stat"]
+	var amount: int = pay["amount"]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	_dialog_box.add_child(row)
+	var tiles := HBoxContainer.new()
+	tiles.add_theme_constant_override("separation", 12)
+	row.add_child(tiles)
+	var many: bool = ids.size() > 1
+	var left: int = 0
+	var gain: int = 0
+	for id: String in ids:
+		var h: HeroState = state.hero(id)
+		if h == null:
+			continue
+		# Alone, its numbers show what paying does.
+		var pays: bool = not many or _pay_picks.get(id, false) == true
+		if not _pay_picks.has(id):
+			left += 1
+		if _pay_picks.get(id, false) == true:
+			gain += amount
+		var tile: VBoxContainer = _damage_hero(h, 1, pays, hp)
+		tiles.add_child(tile)
+		if many:
+			_pay_under(tile.get_child(1) as VBoxContainer, h, pays, pay)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.custom_minimum_size.x = 340 if ids.size() < 3 else 250
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(col)
+	col.add_child(UiTheme.label(_card_name(source).to_upper() + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else ""), 13, Palette.GOLD))
+	var what: String = "%d HP" % hp
+	if not stat.is_empty():
+		what += " FOR %+d %s" % [amount, str(PAY_STAT_NAMES.get(stat, stat.to_upper()))]
+	var title: Label = UiTheme.label(("WHO PAYS %s?" if many else "PAY %s?") % what, 28)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(title)
+	if many:
+		col.add_child(_damage_note("Choose for each hero.", 14, Palette.MUTED))
+		if stat == "pwr":
+			var side: int = _pay_side_power(state.hero(ids[0]))
+			col.add_child(_pay_change("YOUR SIDE", side, side + gain, 26))
+	elif not stat.is_empty():
+		var alone: HeroState = state.hero(ids[0])
+		var is_now: int = engine.stat(state, alone, stat)
+		col.add_child(_pay_change(str(PAY_STAT_NAMES.get(stat, stat.to_upper())), is_now, is_now + amount, 26))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6
+	col.add_child(gap)
+	if many:
+		var ok: Button = _pay_button("CONFIRM" if left == 0 else "%d LEFT TO CHOOSE" % left, 52, 26 if left == 0 else 22, true, func() -> void:
+			_pay_send = true
+			_pay_answer(who, ids[0]))
+		ok.disabled = left > 0
+		col.add_child(ok)
+	else:
+		for pick: bool in [true, false] as Array[bool]:
+			col.add_child(_pay_button("PAY %d HP" % hp if pick else "DON'T PAY", 52 if pick else 44, 26 if pick else 20, pick, func() -> void:
+				_pay_picks[ids[0]] = pick
+				_pay_answer(who, ids[0])))
+
+
+## The rest of a CONFIRM: the hero asked now has its answer already, so it goes at once, under any band (the DMG of
+## the one before it).
+func _pay_goes_on() -> bool:
+	if not _pay_send or state.pending.is_empty():
+		return false
+	var pay: Dictionary = FxRuntime.pay_question(state.pending[0])
+	var who: int = JsonUtil.as_int(state.pending[0].get("player", -1), -1)
+	if pay.is_empty() or not local_slots.has(who):
+		return false
+	var id: String = str(pay["heroes"][0])
+	if not _pay_picks.has(id):
+		return false
+	_pay_answer.call_deferred(who, id)
+	return true
+
+
+## Under a hero's life in the window for more of them: what it has and gets, and its two buttons.
+func _pay_under(under: VBoxContainer, h: HeroState, pays: bool, pay: Dictionary) -> void:
+	var stat: String = pay["stat"]
+	var amount: int = pay["amount"]
+	# The same heights with and without an arrow, so the buttons of all the heroes stand in one line.
+	(under.get_child(1) as Control).custom_minimum_size.y = 40
+	if not stat.is_empty():
+		var is_now: int = engine.stat(state, h, stat)
+		var line: HBoxContainer = _pay_change(stat.to_upper(), is_now, is_now + (amount if pays else 0), 17)
+		line.alignment = BoxContainer.ALIGNMENT_CENTER
+		line.custom_minimum_size.y = 30
+		under.add_child(line)
+	for pick: bool in [true, false] as Array[bool]:
+		var on: bool = _pay_picks.has(h.id) and _pay_picks[h.id] == pick
+		var b: Button = _pay_button("PAY %d HP" % pay["hp"] if pick else "DON'T PAY", 46, 17, on and pick, func() -> void:
+			_pay_picks[h.id] = pick
+			refresh())
+		if on and not pick:
+			var lit := StyleBoxFlat.new()
+			lit.bg_color = Palette.FG
+			lit.skew = Vector2(0.25, 0)
+			for part: String in ["normal", "hover", "pressed"]:
+				b.add_theme_stylebox_override(part, lit)
+			for part: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+				b.add_theme_color_override(part, Palette.PANEL_SOLID)
+		elif _pay_picks.has(h.id) and not on:
+			b.modulate.a = 0.6
+		under.add_child(b)
+
+
+func _pay_button(text: String, height: float, font_size: int, main: bool, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.theme_type_variation = &"Primary" if main else &""
+	b.custom_minimum_size = Vector2(0, height)
+	b.add_theme_font_size_override("font_size", font_size)
+	b.pressed.connect(cb)
+	return b
+
+
+## "POWER 3000 → 5000", or only the number when nothing changes.
+func _pay_change(what: String, from: int, to: int, font_size: int) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 6 if font_size < 20 else 10)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(UiTheme.label(what, 14 if font_size < 20 else 16, Palette.MUTED))
+	line.add_child(UiTheme.label("%d  →" % from if to != from else str(from), font_size, Palette.MUTED))
+	if to != from:
+		line.add_child(UiTheme.label(str(to), font_size, Palette.HP))
+	return line
+
+
+## The Power of the hero's side in the battle being fought.
+func _pay_side_power(h: HeroState) -> int:
+	var sum: int = 0
+	if h != null and state.battle_index >= 0 and state.battle_index < state.battles.size():
+		for id: String in JsonUtil.as_strings(state.battles[state.battle_index].get("heroes", [])):
+			var x: HeroState = state.hero(id)
+			if x != null and not x.is_ko() and state.team_of(x.owner) == state.team_of(h.owner):
+				sum += engine.stat(state, x, "pwr")
+	return sum
+
+
+## Sends the answer for the hero asked now; with a CONFIRM the next question answers itself as it comes.
+func _pay_answer(who: int, id: String) -> void:
+	if state == null or state.pending.is_empty():
+		return
+	var pay: Dictionary = FxRuntime.pay_question(state.pending[0])
+	if pay.is_empty() or str(pay["heroes"][0]) != id or (_pay_gone == id and Time.get_ticks_msec() < _pay_gone_at + LOOK_ANSWER_MS):
+		return
+	_pay_gone = id
+	_pay_gone_at = Time.get_ticks_msec()
+	_dialog.visible = false
+	_damage_dim.visible = false
+	var ids_left: PackedStringArray = pay["heroes"]
+	var answer: int = 1 if _pay_picks.get(id, false) == true else 0
+	if ids_left.size() == 1:
+		# The last one: a second card of the same name asks anew.
+		_pay_key = ""
+		_pay_send = false
+	choose_pressed.emit(who, answer)
+	# Still unanswered after a while (the network): the window comes back.
+	get_tree().create_timer(LOOK_ANSWER_MS * 0.001 + 0.05).timeout.connect(func() -> void:
+		if _pay_gone == id and state != null and not state.pending.is_empty():
+			var still: Dictionary = FxRuntime.pay_question(state.pending[0])
+			if not still.is_empty() and str(still["heroes"][0]) == id:
+				refresh())
+
+
+func pay_window_open() -> bool:
+	return _dialog.visible and not _pay_key.is_empty()
+
+
+## Screenshot helper (demo_pay_hp): the picks as clicked ("1" pays, "0" does not, in the window's order), and CONFIRM.
+func demo_pay_picks(picks_: String, confirm: bool) -> void:
+	var ids: PackedStringArray = FxRuntime.pay_question(state.pending[0]).get("heroes", PackedStringArray())
+	for i: int in mini(picks_.length(), ids.size()):
+		_pay_picks[ids[i]] = picks_[i] == "1"
+	refresh()
+	if confirm:
+		_pay_send = true
+		_pay_answer(JsonUtil.as_int(state.pending[0].get("player", 0)), ids[0])
 
 
 ## The look at the deck that waits for a player here, as a key; "" when there is none.
