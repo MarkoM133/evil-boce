@@ -62,6 +62,27 @@ func _set_margins() -> void:
 	content.add_theme_constant_override("margin_bottom", 6)
 
 
+## The picture on a hero card, in 0..1 of the card: a portrait frame never leaves it.
+const ART_AREA := Rect2(0.016, 0.022, 0.427, 0.956)
+
+
+## The part of a hero card that a slot of `aspect` (width / height) shows, by the frame set in Card Studio (Portraits,
+## Marko 2026-12-22; CardDb puts it on the picture as "portrait": middle x and y, height, in 0..1). An empty Rect2
+## without one. The same rule as cutOf in js/portraits.js: change both.
+static func portrait_region(tex: Texture2D, aspect: float) -> Rect2:
+	if tex == null or not tex.has_meta(&"portrait"):
+		return Rect2()
+	var f: Vector3 = tex.get_meta(&"portrait")
+	var px: Vector2 = tex.get_size()
+	var area := Rect2(ART_AREA.position * px, ART_AREA.size * px)
+	# A slot taller than wide shows more height, so the face stays as big as in the others.
+	var h: float = f.z * px.y * clampf(1.0 / aspect, 1.0, 1.25)
+	var box := Vector2(h * aspect, h)
+	box *= minf(1.0, minf(area.size.x / box.x, area.size.y / box.y))
+	var at: Vector2 = (Vector2(f.x, f.y) * px - box * 0.5).clamp(area.position, area.end - box)
+	return Rect2(at / px, box / px)
+
+
 ## Picks the art part of a card image: landscape cards (heroes, evolutions) carry the art on
 ## their left half, portrait ones in the top half.
 static func region_for(tex: Texture2D) -> Rect2:
@@ -123,6 +144,9 @@ func edge_inner_x(y: float) -> float:
 ## width and takes a band near its top (where the faces are), a taller one keeps its height and
 ## takes the middle.
 func _fitted(box: Rect2, aspect: float) -> Rect2:
+	var framed: Rect2 = portrait_region(art, aspect)
+	if framed.has_area():
+		return framed
 	var px := Vector2(art.get_width(), art.get_height())
 	var bw: float = box.size.x * px.x
 	var bh: float = box.size.y * px.y
@@ -143,6 +167,9 @@ func _notification(what: int) -> void:
 ## The art part of a card image cropped to `aspect` (width / height). Landscape hero cards
 ## carry the art in a box on their left; portrait cards in their top half.
 static func card_art_region(tex: Texture2D, aspect: float) -> Rect2:
+	var framed: Rect2 = portrait_region(tex, aspect)
+	if framed.has_area():
+		return framed
 	# Portrait cards: the art window sits under the name bar.
 	var box: Rect2 = Rect2(0.025, 0.07, 0.405, 0.72) if tex.get_width() > tex.get_height() else Rect2(0.075, 0.115, 0.85, 0.385)
 	var px := Vector2(tex.get_width(), tex.get_height())

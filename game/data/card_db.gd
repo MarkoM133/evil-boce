@@ -22,6 +22,9 @@ var art_crops: Dictionary[String, Dictionary] = {}
 ## box beside a card (Marko 2026-11-21).
 var subtypes: Dictionary[String, String] = {}
 var terms: Array[Dictionary] = []
+## Which part of a hero's card its panels show (data/portraits.json, Card Studio > Portraits): middle x, y and height,
+## in 0..1 of the card.
+var portraits: Dictionary[String, Vector3] = {}
 ## Rules-side view of the same cards (placeholder fx applied).
 var catalog: CardCatalog = CardCatalog.new()
 var error: String = ""
@@ -55,6 +58,7 @@ func parse(text: String) -> void:
 	art_crops.clear()
 	subtypes.clear()
 	terms.clear()
+	portraits.clear()
 	var json := JSON.new()
 	if json.parse(text) != OK or not json.data is Dictionary:
 		error = "cards.json is not valid JSON (line %d)" % json.get_error_line()
@@ -100,6 +104,14 @@ func parse(text: String) -> void:
 		if str(card.get("type", "")) == "Hero":
 			heroes.append(HeroDef.from_card(card, data_dir()))
 	heroes.sort_custom(func(a: HeroDef, b: HeroDef) -> bool: return a.id < b.id)
+	var portraits_path: String = data_dir().path_join("portraits.json")
+	if FileAccess.file_exists(portraits_path):
+		var faces: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(portraits_path))).get("cards", {}))
+		for id: String in faces:
+			var f: Dictionary = JsonUtil.as_dict(faces[id])
+			var tall: float = JsonUtil.as_float(f.get("h", 0.0))
+			if tall > 0.0:
+				portraits[id] = Vector3(JsonUtil.as_float(f.get("x", 0.0)), JsonUtil.as_float(f.get("y", 0.0)), tall)
 	var terms_path: String = data_dir().path_join("terms.json")
 	if FileAccess.file_exists(terms_path):
 		for t: Variant in JsonUtil.as_array(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(terms_path))).get("terms", [])):
@@ -188,12 +200,19 @@ func emblem(set_code: String) -> Texture2D:
 func large(card_id: String) -> Texture2D:
 	if not thumbs.has(card_id):
 		return null
-	return texture(thumbs[card_id].replace("/thumbs/", "/large/"))
+	return _framed(card_id, texture(thumbs[card_id].replace("/thumbs/", "/large/")))
 
 
 ## The card's small image, or null.
 func thumb(card_id: String) -> Texture2D:
-	return texture(thumbs[card_id]) if thumbs.has(card_id) else null
+	return _framed(card_id, texture(thumbs[card_id])) if thumbs.has(card_id) else null
+
+
+## The picture carries the frame of its hero's portrait (HeroSlice.portrait_region).
+func _framed(card_id: String, tex: Texture2D) -> Texture2D:
+	if tex != null and portraits.has(card_id):
+		tex.set_meta(&"portrait", portraits[card_id])
+	return tex
 
 
 ## The hex token in the middle of a core card, cut out with the white card around it made

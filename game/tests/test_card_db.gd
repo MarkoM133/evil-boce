@@ -68,3 +68,30 @@ func test_the_logo_animation_needs_all_its_layers() -> void:
 	assert_not_null(db.logo_clean())
 	for f: String in CardDb.LOGO_ANIM_FILES:
 		DirAccess.remove_absolute(dir.path_join(f))
+
+
+## Card Studio's portraits (2026-12-22): the picture of a hero carries its frame, and a slot of any shape shows that
+## part. The same numbers as test/portraits.test.mjs.
+func test_a_portrait_says_what_a_panel_shows() -> void:
+	var root: String = ProjectSettings.globalize_path("user://test_portraits")
+	DirAccess.make_dir_recursive_absolute(root.path_join("data/thumbs"))
+	var img := Image.create(1000, 700, false, Image.FORMAT_RGB8)
+	img.save_jpg(root.path_join("data/thumbs/OP1-001.aa.jpg"))
+	img.save_jpg(root.path_join("data/thumbs/OP1-005.aa.jpg"))
+	var f := FileAccess.open(root.path_join("data/portraits.json"), FileAccess.WRITE)
+	f.store_string('{"version": 1, "cards": {"OP1-001": {"x": 0.2, "y": 0.3, "h": 0.4, "art": "art/a.png|0.5,0.5,1"}}}')
+	f.close()
+	var db := CardDb.new()
+	db.root_dir = root
+	db.parse('{"version": 1, "cards": [{"id": "OP1-001", "name": "Luffy", "type": "Hero", "image": "images/OP1-001.aa.png"}, {"id": "OP1-005", "name": "Kaido", "type": "Hero", "image": "images/OP1-005.aa.png"}]}')
+	var tex: Texture2D = db.thumb("OP1-001")
+	var px: Vector2 = tex.get_size()
+	var wide: Rect2 = HeroSlice.portrait_region(tex, 1.1)
+	assert_almost_eq(wide.position * px, Vector2(46, 70), Vector2(0.01, 0.01))
+	assert_almost_eq(wide.size * px, Vector2(308, 280), Vector2(0.01, 0.01))
+	var tall: Rect2 = HeroSlice.portrait_region(tex, 0.8)
+	assert_almost_eq(tall.position * px, Vector2(60, 35), Vector2(0.01, 0.01))
+	assert_almost_eq(tall.size * px, Vector2(280, 350), Vector2(0.01, 0.01))
+	assert_eq(HeroSlice.card_art_region(tex, 1.1), wide, "the menu's strip too")
+	assert_false(HeroSlice.portrait_region(db.thumb("OP1-005"), 1.1).has_area(), "without a frame it is cut as before")
+	assert_true(HeroSlice.card_art_region(db.thumb("OP1-005"), 1.1).has_area())

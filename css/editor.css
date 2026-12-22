@@ -1070,3 +1070,23 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 /* The card's bar: a published card with no change (Marko 2026-11-29: Ready is for a change that waits). */
 .ce-ready-toggle.published { color: var(--muted); font: italic 700 16px var(--display); padding: 0 10px; cursor: default; }
 .ce-ready-toggle.published .ce-ready-mark { opacity: 1; color: var(--c-Green); }
+
+/* Portraits: Edit portrait on a card and the page with every hero (2026-12-22) */
+.ce-stage.wide.face-mode { max-width: 760px; }
+.ce-face-drag { cursor: move; touch-action: none; }
+.ce-face-previews { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
+.ce-face-cell { display: grid; gap: 6px; }
+.ce-face-label { font: 600 12px var(--text); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ce-portraits { padding: 24px 28px 60px; }
+.ce-face-head { display: flex; align-items: center; gap: 14px; }
+.ce-face-head h2 { margin: 0; }
+.ce-face-count { background: var(--straw); color: var(--black); font: 700 13px var(--text); padding: 3px 10px; border-radius: 999px; }
+.ce-face-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 20px 22px; margin-top: 20px; }
+.ce-face-row { display: grid; justify-items: start; gap: 6px; background: none; clip-path: none; padding: 0; text-align: left; color: var(--muted); }
+.ce-face-row:hover canvas { filter: brightness(1.2); }
+.ce-face-row canvas { max-width: 100%; }
+.ce-face-check { color: var(--straw); }
+.ce-face-ok { color: #23b14d; }
+.ce-face-open { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 20px 26px; border: 1px solid var(--straw); background: var(--surface); padding: 16px 18px; width: fit-content; max-width: 100%; }
+.ce-face-side { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.ce-face-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

@@ -17,6 +17,8 @@ const WRITE = [
   /^data\/fx-wishlist\.json$/,
   // Pojmovi pravila (Card editor › Words › Terms, 2026-11-21).
   /^data\/terms\.json$/,
+  // Portreti heroja (Card editor › Portraits, 2026-12-22).
+  /^data\/portraits\.json$/,
   new RegExp(`^data/art/(?:emblems/)?${NAME}${IMG}$`),
   // Standee sprite heroja i Evolution karte (Card editor, 2026-11-23).
   new RegExp(`^data/sprites/${NAME}\\.(?:png|webp)$`),

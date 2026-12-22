@@ -1,0 +1,48 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { cutOf, tidyFrame, portraitState, withPortrait, movePortraits, hasPortrait, emptyPortraits, ART_AREA, MAX_H, MIN_H } from '../js/portraits.js';
+
+const hero = { id: 'OP1-001', type: 'Hero', art: 'art/OP1-001.aa.png' };
+
+test('a frame keeps the slot\'s shape and never leaves the picture', () => {
+  for (const f of [{ x: 0.2, y: 0.3, h: 0.4 }, { x: 0, y: 0, h: 0.9 }, { x: 0.44, y: 0.97, h: 0.2 }, { x: 0.23, y: 0.5, h: MAX_H }]) for (const a of [0.6, 0.77, 1, 1.1, 2, 3]) {
+    const [x, y, w, h] = cutOf(2100, 1500, a, f);
+    assert.ok(Math.abs(w / h - a) < 1e-9);
+    assert.ok(x >= ART_AREA[0] * 2100 - 1e-6 && y >= ART_AREA[1] * 1500 - 1e-6);
+    assert.ok(x + w <= (ART_AREA[0] + ART_AREA[2]) * 2100 + 1e-6 && y + h <= (ART_AREA[1] + ART_AREA[3]) * 1500 + 1e-6);
+  }
+});
+
+test('the same numbers as the game (game/tests/test_card_db.gd)', () => {
+  assert.deepEqual(cutOf(1000, 700, 1.1, { x: 0.2, y: 0.3, h: 0.4 }).map(v => Math.round(v * 100) / 100), [46, 70, 308, 280]);
+  assert.deepEqual(cutOf(1000, 700, 0.8, { x: 0.2, y: 0.3, h: 0.4 }).map(v => Math.round(v * 100) / 100), [60, 35, 280, 350]);
+  const gd = fs.readFileSync(new URL('../game/ui/hero_slice.gd', import.meta.url), 'utf8');
+  assert.ok(gd.includes(`const ART_AREA := Rect2(${ART_AREA.join(', ')})`), 'the picture on the card is the same box in both');
+});
+
+test('a card asks for a look without a frame and after its art changes', () => {
+  assert.equal(portraitState(hero, emptyPortraits()), 'none');
+  const doc = withPortrait(null, hero, { x: 0.2, y: 0.3, h: 0.4 });
+  assert.equal(portraitState(hero, doc), 'ok');
+  assert.equal(portraitState({ ...hero, artCrop: { x: 0.5, y: 0.5, zoom: 1 } }, doc), 'ok', 'the default crop is no crop');
+  assert.equal(portraitState({ ...hero, artCrop: { x: 0.4, y: 0.5, zoom: 1 } }, doc), 'old');
+  assert.equal(portraitState({ ...hero, art: 'art/OP1-001.bb.png' }, doc), 'old');
+  assert.equal(hasPortrait(hero), true);
+  assert.equal(hasPortrait({ ...hero, art: undefined }), false);
+  assert.equal(hasPortrait({ ...hero, type: 'Action' }), false);
+});
+
+test('a frame is kept inside the picture and the zoom limits', () => {
+  assert.deepEqual(tidyFrame({ x: -1, y: 5, h: 9 }), { x: 0.016, y: 0.978, h: MAX_H });
+  assert.equal(tidyFrame({ x: 0.2, y: 0.2, h: 0.01 }).h, MIN_H);
+});
+
+test('a card that moves to another code takes its frame and its art name along', () => {
+  let doc = withPortrait(null, hero, { x: 0.2, y: 0.3, h: 0.4 });
+  doc = withPortrait(doc, { ...hero, id: 'OP1-002', art: 'art/OP1-002.cc.png' }, { x: 0.1, y: 0.1, h: 0.3 });
+  const out = movePortraits(doc, new Map([['OP1-001', 'OP1-002'], ['OP1-002', 'OP1-001']]), new Map([['art/OP1-001.aa.png', 'art/OP1-002.aa.png']]));
+  assert.equal(out.cards['OP1-002'].h, 0.4);
+  assert.equal(portraitState({ ...hero, id: 'OP1-002', art: 'art/OP1-002.aa.png' }, out), 'ok');
+  assert.equal(out.cards['OP1-001'].h, 0.3);
+});

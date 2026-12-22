@@ -885,7 +885,7 @@ function importButton() {
 // Decks, Balance (i Coverage), Tools. Podstavke se vide dok je njihova stavka otvorena.
 // Četiri podstranice: Words drži Tags (Traits & aliases), Phrases (Text guide) i fx (Claude i fx wishlist, s Publisha
 // 2026-11-15). Stare adrese (traits, guide, wishlist) i dalje rade.
-const EDITOR_PAGES = [['sets', 'Sets'], ['publish', 'Publish'], ['traits', 'Words'], ['frames', 'Frames']];
+const EDITOR_PAGES = [['sets', 'Sets'], ['publish', 'Publish'], ['traits', 'Words'], ['frames', 'Frames'], ['portraits', 'Portraits']];
 const EDITOR_GROUP = { wishlist: 'traits', guide: 'traits', words: 'traits', terms: 'traits' };
 // Gledanje gore, izrada dolje (Marko 2026-11-03): Cards, Decks, Balance, crta, Card editor, Tools.
 const NAV = [
@@ -912,12 +912,15 @@ function navSub(key) {
     const n = key === 'editor' && k === 'publish' ? cardEditor.waiting() : 0;
     // Publish: nacrti koji čekaju Objavu; Words: riječi koje čekaju igru (fx wishlist), obrubljeno (Marko 2026-11-15).
     const wish = key === 'editor' && k === 'traits' ? cardEditor.wishes() : 0;
+    // Portraits (2026-12-22): heroes the game still cuts blindly.
+    const faces = key === 'editor' && k === 'portraits' ? cardEditor.portraits() : 0;
     return h('button', { class: active ? 'active' : '', onclick: () => {
       if (key === 'editor') { state.tab = 'editor'; state.editId = k; } else state.tab = k;
       replaceNext = false;
       render();
     } }, label, n ? h('span', { class: 'tab-badge', title: 'Drafts waiting for Publish' }, n) : null,
-      wish ? h('span', { class: 'tab-badge alt', title: 'Words waiting for the game (fx wishlist)' }, wish) : null);
+      wish ? h('span', { class: 'tab-badge alt', title: 'Words waiting for the game (fx wishlist)' }, wish) : null,
+      faces ? h('span', { class: 'tab-badge alt', title: 'Portraits to check' }, faces) : null);
   }));
 }
 
