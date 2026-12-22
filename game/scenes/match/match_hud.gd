@@ -8597,7 +8597,7 @@ func _counts_strip(p: PlayerState, slot: int, right: bool) -> Control:
 	deck.tooltip_text = "Cards in the deck: %d" % p.deck.size()
 	_deck_pics[slot] = pile
 	row.add_child(deck)
-	# The graveyard: its top card.
+	# The graveyard: a face-up pile with its top card.
 	var top: String = p.graveyard[p.graveyard.size() - 1] if not p.graveyard.is_empty() else ""
 	var grave: HBoxContainer = _count_pair(_grave_card(top, Vector2(w, h)), p.graveyard.size())
 	grave.tooltip_text = "Graveyard: " + (", ".join(_card_names(p.graveyard)) if not p.graveyard.is_empty() else "empty")
@@ -8690,41 +8690,43 @@ func _flash_energy(pair: Control, slot: int, now: int) -> void:
 	pair.create_tween().tween_property(pair, "modulate", Color.WHITE, left)
 
 
-## The graveyard's top card, small, dimmed and a little turned; an empty place when there is none.
+## The graveyard as a face-up pile (Marko 2026-12-22, pick GV3): its top card upright and bright, the edges of two more
+## under it, as the deck beside it but open; faint outlines when it is empty.
 func _grave_card(top: String, sz: Vector2) -> Control:
+	var empty: bool = top.is_empty()
 	var seat := Control.new()
-	seat.custom_minimum_size = sz
-	var card := Panel.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("141110") if not top.is_empty() else Color(0.42, 0.37, 0.33, 0.22)
-	sb.border_color = Color("141110") if not top.is_empty() else Color(0.55, 0.5, 0.45, 0.5)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(3)
-	card.add_theme_stylebox_override("panel", sb)
-	card.size = sz
-	card.pivot_offset = sz * 0.5
-	card.rotation_degrees = -6.0
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	seat.add_child(card)
-	var tex: Texture2D = db.thumb(top) if db != null and not top.is_empty() else null
-	if tex == null:
-		return seat
-	var pic := TextureRect.new()
-	pic.texture = tex
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode = TextureRect.STRETCH_SCALE
-	pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	pic.material = round_corners()
-	pic.position = Vector2.ONE
-	pic.size = sz - Vector2(2, 2)
-	# A landscape card (an evolution) stands upright, as in the hand (playtest 2026-11-07).
-	if tex.get_width() > tex.get_height():
-		pic.size = Vector2(sz.y - 2.0, sz.x - 2.0)
-		pic.rotation = PI * 0.5
-		pic.position = Vector2(sz.x - 1.0, 1)
-	pic.modulate = Color(0.74, 0.74, 0.74)
-	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(pic)
+	seat.custom_minimum_size = Vector2(sz.x + 3.0, sz.y)
+	var tex: Texture2D = db.thumb(top) if db != null and not empty else null
+	var card_size := Vector2(sz.x, sz.y - 3.0)
+	for k: float in [3.0, 1.5, 0.0]:
+		var card := Panel.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.42, 0.37, 0.33, 0.18) if empty else Color("2a2522")
+		sb.border_color = Color(0.55, 0.5, 0.45, 0.5) if empty else Color(0.93, 0.9, 0.84, 0.9)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(3)
+		card.add_theme_stylebox_override("panel", sb)
+		card.size = card_size
+		card.position = Vector2(k, 3.0 - k)
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seat.add_child(card)
+		if k > 0.0 or tex == null:
+			continue
+		var pic := TextureRect.new()
+		pic.texture = tex
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_SCALE
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		pic.material = round_corners()
+		pic.position = Vector2.ONE
+		pic.size = card_size - Vector2(2, 2)
+		# A landscape card (an evolution) stands upright, as in the hand (playtest 2026-11-07).
+		if tex.get_width() > tex.get_height():
+			pic.size = Vector2(card_size.y - 2.0, card_size.x - 2.0)
+			pic.rotation = PI * 0.5
+			pic.position = Vector2(card_size.x - 1.0, 1)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(pic)
 	return seat
 
 
