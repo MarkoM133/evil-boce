@@ -2339,7 +2339,7 @@ func _core_slot(core_id: String, hero_color: Color, small: bool = false) -> Cont
 	var v: int = card.bonus[key]
 	var amount: String = ("%+dK" % (v / 1000)) if key == "pwr" and v % 1000 == 0 else "%+d" % v
 	var chip: UiShape = UiShape.chip(key.to_upper() + amount.replace("-", "−"), Color("1b1f20"),
-		Palette.HP if v > 0 else Palette.ACCENT, 10 if small else 11, 15.0 if small else 16.0, 3.0 if small else 6.0)
+		Palette.HP if v > 0 else Palette.ACCENT, 11, 17.0 if small else 16.0, 4.0 if small else 6.0)
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	chip.tooltip_text = "%s core: %s" % [card.kind, card.name]
 	return chip
@@ -8266,11 +8266,6 @@ func _side_board(slot: int, right: bool) -> Control:
 			else:
 				hidden += 1
 	var own: bool = local_slots.has(slot)
-	var core_line: String
-	if own:
-		core_line = "%d PLACED · %d TO PLACE" % [placed, cores.size() - placed]
-	else:
-		core_line = "%d KNOWN · %d HIDDEN · %d TO PLACE" % [known, hidden, cores.size() - placed]
 	# The header: a click folds or opens the box.
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
@@ -8282,7 +8277,7 @@ func _side_board(slot: int, right: bool) -> Control:
 		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			head.accept_event()
 			toggle_stage_strip(local_slots.has(slot)))
-	var title_l: Label = UiTheme.label("STAGES" if own else "%s STAGES" % player_name(slot).to_upper(), 12 if open else 14,
+	var title_l: Label = UiTheme.label("STAGES" if own else "%s STAGES" % player_name(slot).to_upper(), 14,
 			Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3))
 	title_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(title_l)
@@ -8294,10 +8289,14 @@ func _side_board(slot: int, right: bool) -> Control:
 		for st: StageState in mine:
 			head.add_child(_stage_mini(st))
 	if open:
-		head.add_child(UiTheme.label("CLAIMED %d/%d" % [claimed, state.settings.stages_to_win], 12, Palette.MUTED))
-		if state.settings.energy_claims():
-			# The goal once, small (Marko 2026-11-07), not on every tile.
-			var goal_l: Label = UiTheme.label(("%d ENERGY CLAIMS A STAGE  ·" if right else "·  %d ENERGY CLAIMS A STAGE") % state.settings.stage_goal, 9, Palette.DIM)
+		# The stars by the name count the claimed ones; the goal once on the screen (Marko 2026-11-07, not on every
+		# tile): in the left box, in the right one only while the left is folded.
+		var other_open: bool = false
+		for q: PlayerState in state.players:
+			if q.slot != slot and GameSettings.stage_strip(local_slots.has(q.slot)):
+				other_open = true
+		if state.settings.energy_claims() and (not right or not other_open):
+			var goal_l: Label = UiTheme.label(("%d ENERGY CLAIMS A STAGE  ·" if right else "·  %d ENERGY CLAIMS A STAGE") % state.settings.stage_goal, 12, Palette.MUTED)
 			goal_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			head.add_child(goal_l)
 	var spacer := Control.new()
@@ -8329,22 +8328,35 @@ func _side_board(slot: int, right: bool) -> Control:
 		tiles.add_child(_board_stage(st, slot))
 	if cores.is_empty():
 		return box
-	var chead := HBoxContainer.new()
-	chead.add_theme_constant_override("separation", 8)
-	chead.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
-	chead.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chead.add_child(UiTheme.label("CORES", 12, Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3)))
-	chead.add_child(UiTheme.label(core_line, 12, Palette.MUTED))
-	col.add_child(chead)
-	var grid := GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 3)
-	grid.add_theme_constant_override("v_separation", 4)
-	grid.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(grid)
+	# The word and the chips in one row (Marko 2026-12-22): what the viewer knows as chips, the other side's face-down
+	# ones as one count instead of six question marks.
+	var crow := HBoxContainer.new()
+	crow.name = "CoreRow"
+	crow.add_theme_constant_override("separation", 10)
+	crow.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
+	crow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(crow)
+	var word: Label = UiTheme.label("CORES", 14, Palette.GOLD if own else Color(Palette.team(state.team_of(slot)), 0.9).lightened(0.3))
+	word.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	crow.add_child(word)
+	var flow := GridContainer.new()
+	flow.columns = 6
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 3)
+	flow.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
+	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crow.add_child(flow)
 	for c: CoreState in cores:
-		grid.add_child(_board_core(c))
+		if _core_known(c):
+			flow.add_child(_board_core(c))
+	if not own and hidden > 0:
+		# Beside five known cores the whole word does not fit the row.
+		var veiled: UiShape = UiShape.chip(("%d HIDDEN" if known < 5 else "+%d ?") % hidden, Color("1b1f20"), Palette.MUTED, 11, 17.0, 6.0)
+		veiled.tooltip_text = "Cores on the field, face down"
+		veiled.mouse_filter = Control.MOUSE_FILTER_PASS
+		flow.add_child(veiled)
+	if placed < cores.size() and not own:
+		flow.add_child(UiTheme.label("%d TO PLACE" % (cores.size() - placed), 12, Palette.MUTED))
 	return box
 
 
@@ -8785,7 +8797,7 @@ func _board_stage(st: StageState, slot: int) -> Control:
 	var card: CardDef = engine.catalog.get_card(st.card_id) if known and not st.card_id.is_empty() else null
 	var contested: bool = state.settings.energy_claims() and engine.contested(state, st)
 	var tile := PanelContainer.new()
-	tile.custom_minimum_size = Vector2(96, 92)
+	tile.custom_minimum_size = Vector2(96, 91)
 	tile.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	var flash: Dictionary = _energy_flash.get(st.id, {})
 	var lit: bool = not flash.is_empty() and Time.get_ticks_msec() < JsonUtil.as_int(flash.get("until", 0))
@@ -8810,7 +8822,7 @@ func _board_stage(st: StageState, slot: int) -> Control:
 	pic.offset_left = 2.0
 	pic.offset_right = -2.0
 	pic.offset_top = 2.0
-	pic.offset_bottom = 58.0
+	pic.offset_bottom = 52.0
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Yours but still face down: you know it, the table does not yet.
 	if tex != null and not st.revealed:
@@ -8854,10 +8866,15 @@ func _board_stage(st: StageState, slot: int) -> Control:
 	for q: PlayerState in state.players:
 		if q.slot != slot and st.progress_of(q.slot) > 0:
 			other = q.slot
+	# A tile with nothing under its picture is as tall as the picture (three face-down stages left a gap).
+	if word.is_empty() and not energy:
+		tile.custom_minimum_size.y = 56
 	if not word.is_empty() or energy:
 		var band := PanelContainer.new()
-		band.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		band.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		# Right under the picture, so a claimed tile's name stands level with the others'.
+		band.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		band.grow_vertical = Control.GROW_DIRECTION_END
+		band.offset_top = 54.0
 		band.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0), 0, Color(0, 0, 0, 0), 3, 1))
 		band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(band)
@@ -8869,7 +8886,7 @@ func _board_stage(st: StageState, slot: int) -> Control:
 		line.add_theme_constant_override("separation", 4)
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rows.add_child(line)
-		var name_l: Label = UiTheme.label(word, 9, Palette.GOLD if st.is_claimed() else (Palette.DIM if contested else Palette.MUTED))
+		var name_l: Label = UiTheme.label(word, 12, Palette.GOLD if st.is_claimed() else (Palette.DIM if contested else Palette.MUTED))
 		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_l.clip_text = true
 		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -8879,7 +8896,7 @@ func _board_stage(st: StageState, slot: int) -> Control:
 		if not energy and st.placed and not st.is_claimed() and not st.stay_hero.is_empty() 				and st.stay_turn == state.turn - 1:
 			var stayer: HeroState = state.hero(st.stay_hero)
 			if stayer != null and state.heroes_on_stage(st).has(stayer):
-				line.add_child(UiTheme.label("STAY 1/2", 10, Palette.team(state.team_of(stayer.owner)).lightened(0.45)))
+				line.add_child(UiTheme.label("STAY 1/2", 12, Palette.team(state.team_of(stayer.owner)).lightened(0.45)))
 		if energy:
 			# Pips (Marko 2026-11-07, mockup 3): the blue team's energy fills from the left with its
 			# number at that end, the red team's from the right with its number there; the goal is
@@ -8902,15 +8919,15 @@ func _board_stage(st: StageState, slot: int) -> Control:
 			pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			for t: int in 2:
-				var n: Label = UiTheme.label(str(amounts[t]), 12, Palette.team(t).lightened(0.45))
-				n.custom_minimum_size = Vector2(9, 0)
+				var n: Label = UiTheme.label(str(amounts[t]), 16, Palette.team(t).lightened(0.45))
+				n.custom_minimum_size = Vector2(11, 0)
 				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if t == 1 else HORIZONTAL_ALIGNMENT_LEFT
 				if t == 1:
 					row.add_child(pips)
 				row.add_child(n)
 			for i: int in goal:
 				var pip := ColorRect.new()
-				pip.custom_minimum_size = Vector2(3, 8)
+				pip.custom_minimum_size = Vector2(3, 10)
 				pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				var c: Color = Color(0.22, 0.22, 0.22)
@@ -9003,11 +9020,6 @@ func _board_core(c: CoreState) -> Control:
 			where = "On %s" % hero_name(h) if h != null else "On a hero"
 			if h != null and h.is_on_map():
 				hexes.append(h.hex)
-			if h != null:
-				var initial: UiShape = UiShape.chip(hero_name(h).left(1).to_upper(), Palette.team(state.team_of(h.owner)), Palette.FG, 8, 12.0, 2.0)
-				initial.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				initial.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				box.add_child(initial)
 		CoreState.IN_INVENTORY:
 			where = "To put back on the field"
 		_:
