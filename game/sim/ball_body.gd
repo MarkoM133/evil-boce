@@ -412,6 +412,41 @@ func _on_snapped() -> void:
 	roll_finished.emit(self, _result)
 
 
+## This rolling ball touched one that is sliding onto its hex. That one is frozen and moved by hand, so the physics
+## took it for a body of endless mass on the move and batted this ball away (Marko 2026-12-21: a ball thrown at 44 %
+## left three times as fast as it came, and off the table). It is a ball at rest: the hit is worked out here as one
+## between two balls, from the speed this one came with, and the ball it hit rolls on from where it is.
+func _hit_settling(other: BallBody) -> void:
+	var came := Vector3(_prev_velocity.x, 0.0, _prev_velocity.z)
+	var n := Vector3(other.global_position.x - global_position.x, 0.0, other.global_position.z - global_position.z)
+	if n.length_squared() < 0.000001:
+		n = came
+	if n.length_squared() < 0.000001:
+		return
+	n = n.normalized()
+	var closing: float = maxf(came.dot(n), 0.0)
+	var share: float = (1.0 + tuning.ball_bounce) * closing / (mass + other.mass)
+	linear_velocity = Vector3(came.x, linear_velocity.y, came.z) - n * share * other.mass
+	other._kill_snap()
+	other._roll_on.call_deferred(n * share * mass, ball_id)
+
+
+## Hit while it slid onto its hex (see _hit_settling): it rolls on with `v` and settles again when it stops.
+func _roll_on(v: Vector3, by: String) -> void:
+	if motion != Motion.SNAPPING:
+		return
+	freeze = false
+	sleeping = false
+	_slow_frames = 0
+	_last_pos = global_position
+	if _result == null:
+		_begin(false, 0.0)
+	motion = Motion.MOVING
+	if not _result.collisions.has(by):
+		_result.collisions.append(by)
+	linear_velocity = v
+
+
 func _kill_snap() -> void:
 	if _snap_tween != null:
 		_snap_tween.kill()
@@ -429,6 +464,8 @@ func _on_body_entered(body: Node) -> void:
 		bumped.emit(self, false, hit)
 		if not _result.collisions.has(other.ball_id):
 			_result.collisions.append(other.ball_id)
+		if other.motion == Motion.SNAPPING:
+			_hit_settling(other)
 		# A planted ball barely gives: the one that hit it goes on with part of its speed.
 		if other.planted and not planted:
 			linear_velocity = Vector3(_prev_velocity.x, linear_velocity.y, _prev_velocity.z) * tuning.planted_hitter_keep
