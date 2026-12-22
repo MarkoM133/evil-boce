@@ -1641,6 +1641,7 @@ func _sync() -> void:
 	world.zippers = engine.zipper_links(state)
 	_refresh_terrain_fx()
 	_clear_ghosts()
+	_mark_undone()
 	world.blocked.clear()
 	for w: WallState in state.walls:
 		for a: Vector2i in w.hexes:
@@ -1658,6 +1659,8 @@ func _sync() -> void:
 			_bodies[h.id].pace = engine.pace(state, h)
 			# A ball that passes through balls and walls when it is thrown this turn.
 			_bodies[h.id].ghost = engine.ghost_roll(state, h)
+			if _views.has(h.id):
+				_views[h.id].set_ghost(_bodies[h.id].ghost and not h.is_ko() and not h.is_hidden())
 	_rebuild_tokens()
 	while not _stage_move_due.is_empty():
 		var flight: Dictionary = _stage_move_due.pop_front()
@@ -6692,6 +6695,45 @@ func demo_battle() -> void:
 
 
 
+## Screenshot helper (after demo_battle): a card on each hero of the battle, the first one's undone.
+func demo_undone() -> void:
+	var ids: PackedStringArray = JsonUtil.as_strings(state.battles[state.battle_index].get("heroes", []))
+	var played: Array = []
+	for n: int in ids.size():
+		var cid: String = ""
+		for c: CardDef in db.catalog.cards.values():
+			if c.type == "Action" and db.thumb(c.id) != null:
+				cid = c.id
+				if n == 0 or cid != str(JsonUtil.as_dict(played[0]).get("card", "")):
+					break
+		played.append({"card": cid, "hero": ids[n], "negated": n == 0})
+		_ghost_card(cid, ids[n])
+	state.battles[state.battle_index]["played"] = played
+	_sync()
+
+
+## Screenshot helper: player 1's first hero is a ghost ball this turn (Levizoom), seen from close up, the second one
+## beside it as it always is.
+func demo_ghost_ball() -> void:
+	_demo = true
+	var mid: Vector2i = arena.hex_at(Vector3.ZERO)
+	for n: int in 2:
+		var h: HeroState = state.heroes_of(0)[n]
+		h.zone = HeroState.ZONE_MAP
+		h.hex = mid + Vector2i(n * 2, 0)
+	state.phase = GameState.PHASE_PREROLL
+	state.heroes_of(0)[0].statuses["ghost"] = 1
+	cam.focus(arena.hex_center(mid), 9.0)
+	_sync()
+
+
+## Screenshot helper: the mouse on the first chip under player 1's first hero (after a demo that puts one there).
+func demo_chip_hover() -> void:
+	hud.refresh()
+	await get_tree().process_frame
+	hud.demo_chip_tip()
+
+
 ## Screenshot helper (after demo_battle): the side of `team` gets `power` in all for this phase,
 ## as a card would give it, so the tug at the top moves.
 func demo_tug(team: int, power: int) -> void:
@@ -7605,12 +7647,62 @@ func _ghost_card(card_id: String, hero_id: String) -> void:
 	# hero for the whole fight; the figure itself already shows it). The other cards pile up as before.
 	var def: CardDef = engine.catalog.get_card(card_id)
 	if in_battle and not (def != null and def.type == "Evolution"):
-		_ghosts.append({"node": card, "hero": hero_id, "battle": state.battle_index, "turn": state.turn})
+		_ghosts.append({"node": card, "hero": hero_id, "battle": state.battle_index, "turn": state.turn, "card": card_id})
+		_mark_undone.call_deferred()
 		return
 	var out: Tween = card.create_tween()
 	out.tween_interval(1.6 * GameSettings.anim_scale())
 	out.tween_property(card, "modulate:a", 0.0, 0.4)
 	out.tween_callback(card.queue_free)
+
+
+## A card undone in the battle being fought stays by its hero, grey and stamped UNDONE (Marko 2026-12-21: it looked as
+## if it still counted). Read from the battle's list, so a guest, a replay and a card undone the moment it is played
+## all show it.
+func _mark_undone() -> void:
+	if state.battle_index < 0 or state.battle_index >= state.battles.size():
+		return
+	var undone: Dictionary[String, int] = {}
+	for p: Variant in JsonUtil.as_array(state.battles[state.battle_index].get("played", [])):
+		var x: Dictionary = JsonUtil.as_dict(p)
+		if JsonUtil.as_bool(x.get("negated", false)):
+			var k: String = "%s|%s" % [x.get("card", ""), x.get("hero", "")]
+			undone[k] = undone.get(k, 0) + 1
+	for g: Dictionary in _ghosts:
+		var k: String = "%s|%s" % [g.get("card", ""), g["hero"]]
+		if undone.get(k, 0) <= 0:
+			continue
+		undone[k] -= 1
+		if g.has("undone") or not is_instance_valid(g["node"]):
+			continue
+		g["undone"] = true
+		var node: Sprite3D = g["node"]
+		_stamp_undone(node)
+
+
+func _stamp_undone(card: Sprite3D) -> void:
+	var img: Image = card.texture.get_image()
+	if img == null:
+		return
+	if img.is_compressed():
+		img.decompress()
+	img.adjust_bcs(0.55, 0.9, 0.0)
+	var px: Vector2i = img.get_size()
+	var vp := SubViewport.new()
+	vp.size = px
+	vp.transparent_bg = true
+	vp.disable_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var pic := TextureRect.new()
+	pic.texture = ImageTexture.create_from_image(img)
+	pic.size = Vector2(px)
+	vp.add_child(pic)
+	hud.add_stamp(pic, "UNDONE", int(px.x * 0.23), -14.0, Vector2(px) * 0.5)
+	card.add_child(vp)
+	card.texture = vp.get_texture()
+	var t: Tween = card.create_tween()
+	t.tween_property(card, "scale", Vector3.ONE * 1.18, 0.1 * GameSettings.anim_scale())
+	t.tween_property(card, "scale", Vector3.ONE, 0.18 * GameSettings.anim_scale())
 
 
 ## Battle ghosts go once their battle is over (another battle, another phase or turn).

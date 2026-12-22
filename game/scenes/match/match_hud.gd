@@ -1650,11 +1650,11 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 	var slice_h: float = s.custom_minimum_size.y
 	if ko:
 		# KO (item 28, K3, Marko 2026-11-09): a slanted red KNOCKED OUT stamp over the middle of the panel.
-		_panel_stamp(s, "KNOCKED OUT", 24, -7.0, Vector2(ROSTER_WIDTH * 0.5, slice_h * 0.5))
+		add_stamp(s, "KNOCKED OUT", 24, -7.0, Vector2(ROSTER_WIDTH * 0.5, slice_h * 0.5))
 	elif h.statuses.has("no_claim"):
 		# Can't claim (Marko 2026-11-09, C3 big, no turns): NO CLAIM over the portrait, a little past it.
 		var px: float = (HeroSlice.ART_W + HeroSlice.CUT) * 0.5
-		_panel_stamp(s, "NO CLAIM", 21, -12.0, Vector2(ROSTER_WIDTH - px if right else px, slice_h * 0.5))
+		add_stamp(s, "NO CLAIM", 21, -12.0, Vector2(ROSTER_WIDTH - px if right else px, slice_h * 0.5))
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 5)
@@ -1827,7 +1827,7 @@ static func stat_tint(phase: int, turn: int, lasting: int) -> Color:
 
 
 ## A slanted stamp over a hero's panel (KNOCKED OUT, NO CLAIM): red, white words, a black rim, centred on `at`.
-func _panel_stamp(s: Control, text: String, font_size: int, degrees: float, at: Vector2) -> void:
+func add_stamp(s: Control, text: String, font_size: int, degrees: float, at: Vector2) -> void:
 	var stamp: UiShape = UiShape.chip(text, Palette.ACCENT, Palette.FG, font_size, font_size * 1.6, font_size * 0.5)
 	# The other side's panels are laid out right to left, which would mirror where it stands.
 	stamp.layout_direction = Control.LAYOUT_DIRECTION_LTR
@@ -1854,6 +1854,60 @@ func _track_panel_hover() -> void:
 	if now != _panel_hover:
 		_panel_hover = now
 		hero_hovered.emit(now)
+
+
+## The text of a lasting effect ("" when there is none to say).
+func _effect_help(key: String) -> String:
+	if EFFECT_TERMS.has(key) and db != null:
+		for t: Dictionary in db.terms:
+			if str(t.get("name", "")).nocasecmp_to(str(EFFECT_TERMS[key])) == 0:
+				return str(t.get("text", ""))
+	return str(EFFECT_HELP.get(key, ""))
+
+
+## Screenshot helper: the mouse on the first effect chip there is.
+func demo_chip_tip() -> void:
+	for x: Array in _effect_chip_list:
+		if is_instance_valid(x[0]):
+			var c: Control = x[0]
+			if c.is_queued_for_deletion():
+				continue
+			get_viewport().warp_mouse(get_viewport().get_screen_transform() * c.get_global_rect().get_center())
+			return
+
+
+## A chip of what lasts on a hero under the mouse says what it does, in a box right under it (Marko 2026-12-21).
+## Looked up every frame, as the panels are: the chips are built anew with every refresh.
+func _track_effect_chips() -> void:
+	var mouse: Vector2 = get_global_mouse_position()
+	var on: Control = null
+	var items: Array = []
+	var kept: Array[Array] = []
+	for x: Array in _effect_chip_list:
+		if not is_instance_valid(x[0]):
+			continue
+		var c: Control = x[0]
+		if c.is_queued_for_deletion():
+			continue
+		kept.append(x)
+		if on == null and not menu_open and not board_blocked() and c.is_visible_in_tree() and c.get_global_rect().grow(3.0).has_point(mouse):
+			on = c
+			items = x[1]
+	_effect_chip_list = kept
+	if on == null:
+		if _effect_tip_of != null:
+			_effect_tip_of = null
+			_show_term_list([], Rect2(), Vector2.ZERO)
+		return
+	if is_instance_valid(_effect_tip_of) and on == _effect_tip_of:
+		return
+	_effect_tip_of = on
+	var list: Array[Dictionary] = []
+	for it: Array in items:
+		var what: String = _effect_help(str(it[3]))
+		list.append({"name": str(it[0]), "text": what, "color": it[1]})
+	var r: Rect2 = on.get_global_rect()
+	_show_term_list(list, r, Vector2(r.position.x, r.end.y + 8.0))
 
 
 ## Preroll: a click on your activated ball offers PASS under it (Marko 2026-11-06), the same as
@@ -2104,7 +2158,30 @@ const EFFECT_NO_CHIP: Array[String] = ["no_claim", "soft_body", "no_ko", "double
 const EFFECT_NAMES: Dictionary = {"immune_kb": "IMMUNE TO KB", "stun": "STUNNED", "hold_hit": "NO HIT, DOUBLE KB",
 	"stone": "STONE · NO POWER, NO DMG", "doomed": "KO AT END OF TURN", "flee": "LEAVES THE BATTLE", "no_roll": "NO ROLL",
 	"infected": "INFECTED", "no_battle": "NO BATTLE", "no_energy": "NO ENERGY"}
-const EFFECT_COLORS: Dictionary = {"infected": Color("c77dff")}
+const EFFECT_COLORS: Dictionary = {"infected": Color("c77dff"), "ghost": Color("bfe6ff")}
+## What each does, for the box a chip opens under the mouse (Marko 2026-12-21). One that is a rule term of the cards
+## (Infected, swap bodies) says what the Card Studio's text says, see _effect_help.
+const EFFECT_HELP: Dictionary = {
+	"immune_kb": "Knockback doesn't move this Hero.",
+	"stun": "This Hero can't be activated, so it can't Roll or Stay. It still defends and hits in a Battle.",
+	"hold_hit": "Winning this Battle, this Hero deals no DMG and its Knockback is doubled.",
+	"stone": "This Hero has 0 Power and takes no DMG.",
+	"doomed": "This Hero is KO'd in the End Phase of this turn.",
+	"flee": "This Hero loses this Battle without taking DMG. After the Battle it is ringed out.",
+	"no_roll": "This Hero can't Roll. It may still be activated to Stay, but not from the start zone.",
+	"no_battle": "This Hero can't be in a Battle.",
+	"no_energy": "This Hero can't put Energy into a Stage.",
+	"ghost": "When this Hero Rolls, its ball passes through other balls and Walls and doesn't pick up Cores.",
+	"warded": "Outside the Battle Phase, the Opponent can't damage this Hero or knock it back.",
+	"undead": "This Hero stays at 0 HP and can't heal. It is KO'd if it loses a Battle or leaves the map, or when its Evolution ends.",
+	"half_speed": "This Hero's ball goes half as far as it would, in a Roll and in a Knockback.",
+	"swapped": "This Hero has the other one's HP, DMG, Power, Range, Knockback and ball weight.",
+	"half_hp": "This Hero has half its HP or less: your card pays off if you win a Battle against it.",
+}
+const EFFECT_TERMS: Dictionary = {"infected": "Infected", "swapped": "swap bodies"}
+## The effect chips on the screen: [chip, [[label, colour, foe, key], ...]], and the one whose box is open.
+var _effect_chip_list: Array[Array] = []
+var _effect_tip_of: Control = null
 
 
 ## What lasts on `h` now, as [label, colour, put on by the other side, key], bad effects from the other side first
@@ -2215,16 +2292,14 @@ func _effect_chips(h: HeroState, right: bool) -> Control:
 	var shown: int = mini(items.size(), EFFECT_CHIPS_MAX)
 	for n: int in shown:
 		var color: Color = items[n][1]
-		row.add_child(UiShape.chip(str(items[n][0]), Palette.SURFACE_2, color, 12, 20.0, 8.0))
+		var chip: UiShape = UiShape.chip(str(items[n][0]), Palette.SURFACE_2, color, 12, 20.0, 8.0)
+		row.add_child(chip)
+		_effect_chip_list.append([chip, [items[n]]])
 	if shown < items.size():
-		var rest := PackedStringArray()
-		for n: int in range(shown, items.size()):
-			rest.append(str(items[n][0]))
+		var rest: Array[Array] = items.slice(shown)
 		var more: UiShape = UiShape.chip("+%d" % rest.size(), Palette.SURFACE_2, Palette.FG, 12, 20.0, 8.0)
-		more.mouse_filter = Control.MOUSE_FILTER_STOP
-		more.tooltip_text = "
-".join(rest)
 		row.add_child(more)
+		_effect_chip_list.append([more, rest])
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left" if not right else "margin_right", 22)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2815,6 +2890,7 @@ func _process(delta: float) -> void:
 	if _fps != null and _fps.visible:
 		_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	_track_panel_hover()
+	_track_effect_chips()
 	if _hand_box == null or state == null:
 		return
 	_place_energy_rows()
@@ -3466,6 +3542,13 @@ func _toggle_big(cid: String) -> void:
 ## of the big card; nothing when the card uses none or `cid` is "".
 func _show_terms(cid: String, beside: Rect2, above: bool) -> void:
 	var list: Array[Dictionary] = db.terms_of(cid) if db != null and not cid.is_empty() else ([] as Array[Dictionary])
+	_effect_tip_of = null
+	_show_term_list(list, beside, Vector2.INF, above)
+
+
+## The box itself: names in gold (or an entry's own `color`), each with its text. At `at`, or beside `beside` when that
+## is not given; an empty list puts it away.
+func _show_term_list(list: Array[Dictionary], beside: Rect2, at: Vector2, above: bool = false) -> void:
 	if list.is_empty():
 		if _terms_box != null:
 			_terms_box.visible = false
@@ -3483,9 +3566,12 @@ func _show_terms(cid: String, beside: Rect2, above: bool) -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_terms_box.add_child(col)
 	for t: Dictionary in list:
-		var name_l: Label = UiTheme.label(str(t.get("name", "")), 18, Color("ffd36a"))
+		var name_color: Color = t.get("color", Color("ffd36a"))
+		var name_l: Label = UiTheme.label(str(t.get("name", "")), 18, name_color)
 		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(name_l)
+		if str(t.get("text", "")).is_empty():
+			continue
 		var body: Label = UiTheme.label(str(t.get("text", "")), 15, Palette.FG, false)
 		body.add_theme_font_override("font", UiTheme.body_font())
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3496,8 +3582,9 @@ func _show_terms(cid: String, beside: Rect2, above: bool) -> void:
 	_terms_box.reset_size()
 	move_child(_terms_box, -1)
 	var box_size: Vector2 = _terms_box.get_combined_minimum_size()
-	var at: Vector2
-	if above:
+	if at != Vector2.INF:
+		pass
+	elif above:
 		at = Vector2(beside.position.x + beside.size.x * 0.5 - box_size.x * 0.5, beside.position.y - box_size.y - 70.0)
 	else:
 		at = Vector2(beside.end.x + 16.0, beside.position.y + 12.0)

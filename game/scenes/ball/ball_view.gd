@@ -75,6 +75,14 @@ var _faded: bool = false
 ## Dull (a locked, tied hero): the colours sink towards grey, the figure with them.
 var _dimmed: bool = false
 const FADE_ALPHA: float = 0.35
+## A ghost ball (Levizoom: it passes through balls and walls this turn; Marko 2026-12-21): see-through, pale, and it
+## breathes between the two.
+var _ghost: bool = false
+const GHOST_ALPHA_MIN: float = 0.32
+const GHOST_ALPHA_MAX: float = 0.62
+const GHOST_SPEED: float = 2.6
+const GHOST_TINT := Color("bfe6ff")
+var _ghost_t: float = 0.0
 var _glow_t: float = 0.0
 var _tween: Tween
 ## One-off effects (hit, landing, KO) run on their own tweens, so they never cut the open /
@@ -237,17 +245,43 @@ func set_faded(on: bool) -> void:
 	if on == _faded:
 		return
 	_faded = on
+	_see_through()
+
+
+## Its ball passes through everything when it Rolls this turn (GHOST).
+func set_ghost(on: bool) -> void:
+	if on == _ghost:
+		return
+	_ghost = on
+	_ghost_t = 0.0
+	for m: StandardMaterial3D in [_top_mat, _bottom_mat]:
+		m.emission_enabled = on
+		m.emission = GHOST_TINT
+		m.emission_energy_multiplier = 0.35 if on else 0.0
+	_see_through()
+
+
+## How see-through the ball and its figure are now: faded, a ghost, or solid.
+func _see_through() -> void:
+	var alpha: float = 1.0
+	if _ghost:
+		alpha = lerpf(GHOST_ALPHA_MIN, GHOST_ALPHA_MAX, 0.5 + 0.5 * cos(_ghost_t * GHOST_SPEED))
+	if _faded:
+		alpha = minf(alpha, FADE_ALPHA)
+	var through: bool = _ghost or _faded
 	for m: StandardMaterial3D in [_top_mat, _bottom_mat, _seam_mat, _socket_mat, _inner_mat, _button_mat, _emblem_mat]:
-		if on:
-			m.set_meta("solid", m.transparency)
+		if through:
+			if not m.has_meta("solid"):
+				m.set_meta("solid", m.transparency)
 			# The depth pre-pass keeps the far side of the ball from showing through the near one.
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
-			m.albedo_color = Color(m.albedo_color, FADE_ALPHA)
-		else:
-			m.transparency = m.get_meta("solid", BaseMaterial3D.TRANSPARENCY_DISABLED)
-			m.albedo_color = Color(m.albedo_color, 1.0)
-	_ring_mat.albedo_color = Color(_ring_mat.albedo_color, 0.9 * (FADE_ALPHA if on else 1.0))
-	_figure.modulate = Color(_figure.modulate, FADE_ALPHA if on else 1.0)
+		elif m.has_meta("solid"):
+			m.transparency = m.get_meta("solid")
+			m.remove_meta("solid")
+		m.albedo_color = Color(m.albedo_color, alpha)
+	# The ring on the ground stays for a ghost: whose ball it is has to be seen.
+	_ring_mat.albedo_color = Color(_ring_mat.albedo_color, 0.9 * (FADE_ALPHA if _faded else 1.0))
+	_figure.modulate = Color(_figure.modulate, alpha)
 
 
 func is_open() -> bool:
@@ -335,6 +369,9 @@ func close_now() -> void:
 
 
 func _process(delta: float) -> void:
+	if _ghost:
+		_ghost_t += delta
+		_see_through()
 	if _glow:
 		_glow_t += delta
 		_seam_mat.emission_energy_multiplier = 1.1 + 0.7 * sin(_glow_t * 4.0)
