@@ -1862,7 +1862,7 @@ export function createEditor(env) {
 
   function inGameSection(w) {
     const evo = w.type === 'Evolution';
-    const mini = h('canvas', { class: 'ce-ingame-board', width: 200, height: 240, title: 'Drop the standee PNG here' });
+    const mini = h('canvas', { class: 'ce-ingame-board', width: 200, height: 240, title: 'Scroll to zoom. A standee PNG can be dropped here' });
     const repaint = () => paintMiniBoard(mini, cardOf(w)).catch(() => {});
     zoomOnWheel(mini, () => { repaint(); if (ed.view === 'board') paintStage(cardOf(w)); });
     // Closed / Open (Marko 2026-11-24): with a sprite the ball is drawn open (its top half gone), so its body colour
@@ -1910,32 +1910,29 @@ export function createEditor(env) {
     });
     const spriteIn = h('input', { type: 'file', accept: 'image/png,image/webp', hidden: true, onchange: e => env.guard(() => uploadSprite(e.target.files[0])) });
     const hasSprite = !!(w.sprite ?? ed.base?.sprite);
-    const controls = h('div', { class: 'ce-ingame-controls' },
-      evo ? [
-        h('p', { class: 'small muted' }, `The ball is ${w.hero || 'the hero'}'s; an Evolution brings its own sprite, and its own weight when it names one.`),
-        h('div', { class: 'ce-ingame-row' },
-          h('div', { class: 'ce-field' }, h('span', {}, 'Weight (WT)'),
+    // What the weight does is under ⓘ: hovering shows it, a tap opens it (Marko 2026-12-22, block A: it all fits the screen).
+    const wtHelp = `WT 1–3 fit one hex, WT 4 and up cover seven; heavier balls go less far and push harder. 2 is the usual.${evo
+      ? ` The ball is ${w.hero || 'the hero'}'s; an Evolution brings its own sprite, and its own weight when it names one.` : ''}`;
+    const wtLabel = () => h('details', { class: 'ce-hint-i ce-wt-help' }, h('summary', { title: wtHelp, 'aria-label': 'What the weight does' }, h('span', {}, 'Weight (WT)'), ' ⓘ'), h('p', { class: 'muted small' }, wtHelp));
+    const weight = evo
+      ? h('div', { class: 'ce-field' }, wtLabel(),
             h('div', { class: 'ce-step' }, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), 'aria-label': 'Lighter', onclick: () => evoStep(-1) }, '−'),
               evoWtValue, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), 'aria-label': 'Heavier', onclick: () => evoStep(1) }, '+'), evoWtSame),
-            evoWtNote)),
-      ] : [
-        colorRow('Body', 'ballColor', 'Hero color'),
-        colorRow('Accent', 'ballColor2', 'Default'),
-        h('div', { class: 'ce-ingame-row' },
-          h('div', { class: 'ce-field' }, h('span', {}, 'Weight (WT)'),
+        evoWtNote)
+      : h('div', { class: 'ce-field' }, wtLabel(),
             h('div', { class: 'ce-step' }, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), 'aria-label': 'Lighter', onclick: () => step(-1) }, '−'),
-              wtValue, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), 'aria-label': 'Heavier', onclick: () => step(1) }, '+'))),
-        ),
-      ],
-      h('div', { class: 'ce-field' }, h('span', {}, 'Sprite'),
-        h('div', { class: 'ce-ingame-row' }, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), title: 'The standee in the game: a PNG with a see-through background',
-          onclick: () => spriteIn.click() }, hasSprite ? 'Replace sprite' : 'Add sprite'), h('span', { class: 'small muted mouse-only' }, 'or drop a PNG anywhere here'), spriteIn)),
-      evo ? null : h('p', { class: 'small muted' }, 'WT 1–3 fit one hex, WT 4 and up cover seven; heavier balls go less far and push harder. 2 is the usual.'));
+              wtValue, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), 'aria-label': 'Heavier', onclick: () => step(1) }, '+')));
+    const sprite = h('div', { class: 'ce-field' }, h('span', {}, 'Sprite'),
+      h('div', { class: 'ce-ingame-row' }, h('button', { type: 'button', class: 'ghost', disabled: !canWrite(), title: 'The standee in the game: a PNG with a see-through background. It can also be dropped anywhere on this block',
+        onclick: () => spriteIn.click() }, hasSprite ? 'Replace sprite' : 'Add sprite'), spriteIn));
     // The portrait as the match panel shows it; the frame itself is moved on the card (Marko 2026-12-22).
     const face = h('canvas', { class: 'ce-ig-face', width: 424, height: 116 });
     const faceState = () => (hasPortrait(cardOf(w)) ? portraitState(cardOf(w), ed.portraits) : null);
-    const portrait = h('div', { class: 'ce-field ce-ig-portrait' }, h('span', {}, 'Portrait'), face,
-      h('button', { class: 'ghost', type: 'button', disabled: !w.art, title: 'Which part of the card the game shows in its hero panels', onclick: startFace }, 'Edit portrait'));
+    const portrait = h('div', { class: 'ce-field ce-ig-portrait' }, h('span', {}, 'Portrait'),
+      h('div', { class: 'ce-ig-portrait-row' }, face,
+        h('button', { class: 'ghost', type: 'button', disabled: !w.art, title: 'Which part of the card the game shows in its hero panels', onclick: startFace }, 'Edit portrait')));
+    const controls = h('div', { class: 'ce-ingame-controls spread' }, evo ? null : [colorRow('Body', 'ballColor', 'Hero color'), colorRow('Accent', 'ballColor2', 'Default')],
+      h('div', { class: 'ce-ig-pair' }, weight, sprite), portrait);
     const summary = () => {
       const { body, accent } = ballColors(evo ? (heroOfEvo(w) ?? w) : w);
       const name = hex => Object.entries(BALL_COLORS).find(([, v]) => v === hex)?.[0]?.toLowerCase() ?? hex;
@@ -1943,7 +1940,7 @@ export function createEditor(env) {
     };
     const statusParts = () => { const p = faceState(); return [summary(), ...(p ? [' · ', p === 'ok' ? 'portrait ✓' : h('b', { class: 'ce-face-check' }, 'check portrait')] : [])]; };
     const section = h('section', { class: 'ce-panel ce-ingame' }, h('h3', {}, 'In the game'),
-      h('div', { class: 'ce-ingame-body' }, h('div', { class: 'ce-ingame-left' }, mini, ballView, h('small', { class: 'muted mouse-only' }, 'Scroll on the board to zoom'), h('small', { class: 'muted touch-only' }, 'Pinch the board to zoom'), portrait), controls));
+      h('div', { class: 'ce-ingame-body' }, h('div', { class: 'ce-ingame-left' }, h('div', { class: 'ce-ig-board' }, mini, ballView), h('small', { class: 'muted touch-only' }, 'Pinch the board to zoom')), controls));
     spriteDrop(section);
     let open = false;
     try { open = localStorage.getItem(FOLD_KEY + 'ingame-open') === '1'; } catch {}

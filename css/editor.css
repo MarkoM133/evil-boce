@@ -1104,6 +1104,44 @@ button.link.ce-bal-more:hover { color: var(--bone); }
   .ce-top-actions .ce-more-dots { padding: 9px 8px; min-width: 34px; }
   .ce-art-buttons.split .ce-ig-btn { border-left: 0; padding-left: 0; }
 }
-.ce-ig-portrait { width: 100%; margin-top: 8px; justify-items: center; }
-.ce-ig-portrait > span { justify-self: start; }
-.ce-ig-face { width: 100%; max-width: 212px; height: auto; }
+/* In the game for a hero or an Evolution (2026-12-22, block A): the portrait stands beside the board, so the whole block
+   fits the screen under the card. A narrow middle column gets smaller colours and a smaller board. */
+.ce-ingame { container: ingame / inline-size; }
+.ce-ig-board { position: relative; }
+.ce-ig-board .ce-ball-view { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); }
+.ce-ingame-controls.spread { grid-template-columns: minmax(0, 1fr); align-content: space-between; min-height: 240px; }
+.ce-ingame-controls .bk-row { grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 8px; }
+.ce-ig-pair { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: start; }
+.ce-ig-pair .ce-field { flex: 0 1 auto; }
+.ce-ig-pair button, .ce-ig-portrait button { white-space: nowrap; }
+.ce-ingame-controls .ce-wt-help { position: relative; order: 0; align-self: start; }
+.ce-wt-help summary, .ce-wt-help[open] summary { display: block; white-space: nowrap; padding: 0; font-size: 14px; line-height: 1.1; }
+.ce-wt-help summary span { font: 600 12px var(--text); letter-spacing: .08em; text-transform: uppercase; }
+.ce-wt-help p { position: absolute; z-index: 5; top: 100%; left: 0; width: 250px; padding: 10px 12px; background: #1c1c1c; border: 1px solid var(--line); color: var(--bone); }
+.ce-ig-portrait { grid-template-columns: minmax(0, 1fr); }
+.ce-ig-portrait-row { display: flex; gap: 14px; align-items: center; }
+.ce-ig-face { width: 212px; min-width: 0; height: auto; flex: 0 1 auto; }
+@container ingame (max-width: 540px) {
+  .ce-ingame-body { grid-template-columns: 160px minmax(0, 1fr); gap: 14px; }
+  .ce-ingame-board { width: 160px; height: 192px; }
+  .ce-ingame-controls .bk-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .ce-ingame-controls .bk-colors { gap: 5px; flex-wrap: nowrap; }
+  .ce-ingame-controls .bk-swatch { width: 20px; height: 20px; flex: none; }
+  .ce-ingame-controls .bk-custom input[type=color] { width: 26px; height: 24px; }
+  .ce-ig-pair { gap: 12px; }
+}
+@container ingame (max-width: 440px) {
+  .ce-ingame-controls .bk-colors, .ce-ig-portrait-row, .ce-ig-pair .ce-step { flex-wrap: wrap; }
+  .ce-ig-pair .ce-step .small-btn { margin: 6px 0 0; }
+  .ce-wt-help p { width: 165px; }
+}
+@media (max-width: 700px) {
+  .ce-ingame-body { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
+  .ce-ingame-board { width: 200px; height: 240px; }
+  .ce-ingame-controls.spread { min-height: 0; gap: 16px; }
+  .ce-ingame-controls .bk-colors { flex-wrap: wrap; gap: 8px; }
+  .ce-ig-portrait-row { flex-wrap: nowrap; }
+  .ce-wt-help p { width: 250px; }
+  .ce-ingame-controls .bk-swatch { width: 30px; height: 30px; }
+  .ce-ingame-controls .bk-custom input[type=color] { width: 40px; height: 32px; }
+}
