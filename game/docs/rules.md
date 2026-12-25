@@ -598,31 +598,31 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
   (`next_to_plant`); without `manual_setup` the game plants them at random. The log says only `mine_planted
   {player}`.
 - **Going off** (`_set_off`, from `_carry_core`): when a hero takes the core, every mine under it goes off, whoever
-  planted it, for whoever took it (event `mines_set_off {core, hex, hero, mines: [{id, owner, kind}], touch}`).
-  The hero still has the core, except with a `gulp`: the core comes up on a random free hex (`fling_core`, why
-  `gulp`) and nobody has it. A hero that cannot take the core (two already, or it fell from that hero this
-  battle) sets nothing off.
-  - `spikes`: `MINE_DAMAGE` to the hero that took the core.
-  - `bomb` / `blast` (event `mine_blast {kind, hex, hit}`): every ball within `MINE_REACH` hexes of where the core
-    lay, and the ball that touched it wherever it stopped: `MINE_DAMAGE` each, or a knockback of `MINE_PUSH` hexes
-    straight away from that hex, the farthest first. A mine's damage and knockback are nobody's doing.
-  - `glue` / `spring` work on the rolling ball, so they are the table's: `core_touch_effect(s, core, hero)` says
-    `"stop"`, `"bounce"` (a spring beats glue) or `""`, and the event carries the same in `touch`.
-  - While the results of one roll or one knockback are applied the mines wait (`_mine_hold`, `_fired`) and go off
-    when every ball lies where it stopped (`_resolve_mines`), in the order they were set off.
+  planted it (event `mines_set_off {core, hex, hero, mines: [{id, owner, kind}], touch}`). The hero still has the
+  core, except with a `gulp`: the core comes up on a random free hex (`fling_core`, why `gulp`) and nobody has it.
+  A hero that cannot take the core (two already, or it fell from that hero this battle) sets nothing off.
+  - **At the touch** (Marko 2026-12-25). The table asks `core_touch(s, core, hero, taken)` as a ball touches a core:
+    `what` is `take`, `push` (no room: the ball pushes the core) or `over`; with `take`, `ball` is the one push the
+    mines give (`mine_push`: `blast` over `bounce` over `stop`), `gone` says the core vanishes. The table moves the
+    balls there and then (`blast_moves`: not one immune to knockback) and reports `RollOutcome.core_touches
+    [{core, ball, near}]` in the order it happened, and `cores_moved {core: hex | []}` for pushed cores.
+  - The damage follows when the outcome is applied (`_mine_hold`, `_fired`, `_resolve_mines`): `spikes` to the hero
+    that took the core, `bomb` to every ball in `near` (event `mine_blast {kinds, hex, hit}`), `MINE_DAMAGE` each.
+    Without the table's facts (a card put a ball on the core, the grid) who is near is judged where the balls lie,
+    and a blast is a knockback of `MINE_PUSH` straight away from the core, the farthest first.
+  - Two mines under one core do not add up: a hero takes `MINE_DAMAGE` at most, only the strongest push moves the
+    ball, a gulp always takes the core. Both are spent. Damage and knockback of a mine are nobody's doing.
   - Taken from afar (`pick_core(s, h, c, false)`, a card that activates a core): spikes and gulp work, glue and
     spring do nothing, a large mine goes off round the core and not round the hero.
-- **A new one**: the owner of a mine that went off is in `mines_owed`; as the next turn begins (`_mines_turn`) it
-  gets the decision `plant_mine {player}`, the initiative first, answered with the `plant_mine` move. It blocks only
-  its own hero pick (`only_looks_of_others`). With nowhere to plant it stays owed. Out of time: a random legal
-  mine (`MatchClock`), in the setup phase too.
+- **New ones** (Marko 2026-12-25): on turn 3, 6, 9 ... (`MINES_EVERY`, `_mines_turn`) every player gets one decision
+  `plant_mine {player}` for each mine it is short of `MINES_EACH`. They wait together (`plant_index`), each player
+  answers its own in any order, and they block only its own hero pick (`only_looks_of_others`). Out of time: a
+  random legal mine (`MatchClock`), in the setup phase too.
 - **Hidden**: `NetProtocol.redact` leaves a seat the others' mines as `{id, owner, shown: false}` until `shown`.
   With spent cores "reveal a Core" (`REVEAL_CORE`) looks under any core on the table: `reveal_mines` marks the
   mines under it `shown` for everyone (event `core_revealed {core, mines}`).
 - Scenarios 107 and 108, `tests/test_core_mines.gd`.
-- Under discussion (in `pitanja.md`): when a bomb or blast looks who is near, two mines under one core, and
-  whether and when a new mine is planted. Assumed: a revealed mine is shown to everyone. Not built yet: the table stopping or bouncing the ball (`core_touch_effect` is there for it; the
-  engine's own hex-by-hex knockback does neither), the hot-seat hiding of the marks, a bot that plans its mines.
+- Assumed: a revealed mine is shown to everyone.
 
 ## Assumptions
 

@@ -199,12 +199,10 @@ func test_a_seat_sees_its_own_mines_and_only_that_the_others_lie() -> void:
 func test_mines_survive_a_save() -> void:
 	var s: GameState = _match()
 	_mine(s, 0, s.cores[0], "glue")
-	s.mines_owed.append(1)
 	var back: GameState = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
 	assert_eq(back.mines.size(), 1)
 	assert_eq(engine.mines_of(back, 0).size(), 1)
 	assert_eq(str(back.mines[0]["kind"]), "glue")
-	assert_eq(Array(back.mines_owed), [1])
 	assert_eq(back.mines_made, s.mines_made)
 
 
@@ -219,49 +217,66 @@ func test_spikes_hurt_whoever_takes_the_core_its_owner_too() -> void:
 	assert_eq(h.hp, 8, "its own mine, and still 2 DMG")
 	assert_eq(Array(h.cores), [c.id], "whoever sets it off still has the core")
 	assert_eq(s.mines.size(), 0)
-	assert_eq(Array(s.mines_owed), [0])
 	var ev: Dictionary = _events(s, "mines_set_off")[0]
 	assert_eq(str(ev["hero"]), ALPHA)
 	assert_eq(str(JsonUtil.as_dict(JsonUtil.as_array(ev["mines"])[0])["kind"]), "spikes")
 
 
-func test_the_owner_plants_a_new_one_as_the_next_turn_begins() -> void:
+func test_every_third_turn_everyone_plants_again_at_the_same_time() -> void:
 	var s: GameState = _match()
 	var c: CoreState = _core(s)
 	_mine(s, 1, c, "spikes")
 	_mine(s, 1, s.cores[3], "glue")
+	_mine(s, 0, s.cores[4], "gulp")
 	engine.land_on_cores(s, _put(s, ALPHA, c.hex))
-	assert_eq(s.pending.size(), 0, "not this turn")
 	_next_turn(s)
 	assert_eq(s.turn, 2)
-	assert_eq(s.pending.size(), 1)
-	assert_eq(str(s.pending[0]["type"]), RulesEngine.DECISION_PLANT_MINE)
-	assert_eq(JsonUtil.as_int(s.pending[0]["player"]), 1)
-	assert_eq(s.mines_owed.size(), 0)
-	# The other player's hero pick does not wait for it.
-	assert_eq(engine.apply(s, Move.make(Move.SELECT, 0, {"hero": ALPHA, "roll": false})), "")
-	assert_string_contains(engine.apply(s, Move.make(Move.SELECT, 1, {"hero": ECHO, "roll": true})), "plant your new mine")
-	assert_string_contains(_plant(s, 1, s.cores[5].id, "glue"), "your mines must differ")
-	assert_string_contains(_plant(s, 1, s.cores[3].id, "bomb"), "your other mine lies under that core")
-	assert_string_contains(_plant(s, 1, c.id, "bomb"), "one of the eight cores on the table", "the core a hero carries cannot be mined")
-	assert_eq(_plant(s, 1, s.cores[5].id, "bomb"), "", "any kind it likes, chosen anew")
-	assert_eq(s.pending.size(), 0)
+	assert_eq(s.pending.size(), 0, "not on turn 2")
+	_next_turn(s)
+	assert_eq(s.turn, 3)
+	assert_eq(s.pending.size(), 2, "one each: both have one mine left")
+	assert_eq(Array(MatchClock.waiting_on(engine, s)), [0, 1], "nobody waits for the other")
+	# In any order; the one that has planted picks its hero while the other still plants.
+	assert_eq(_plant(s, 1, s.cores[5].id, "bomb"), "", "the second in the queue answers first")
 	assert_eq(engine.mines_of(s, 1).size(), 2)
 	assert_eq(engine.apply(s, Move.make(Move.SELECT, 1, {"hero": ECHO, "roll": true})), "")
+	assert_string_contains(engine.apply(s, Move.make(Move.SELECT, 0, {"hero": ALPHA, "roll": false})), "plant your new mine")
+	assert_string_contains(_plant(s, 0, s.cores[5].id, "gulp"), "your mines must differ")
+	assert_string_contains(_plant(s, 0, s.cores[4].id, "bomb"), "your other mine lies under that core")
+	assert_string_contains(_plant(s, 0, c.id, "bomb"), "one of the eight cores on the table", "the core a hero carries cannot be mined")
+	assert_eq(_plant(s, 0, s.cores[5].id, "bomb"), "", "any kind it likes, chosen anew")
+	assert_eq(s.pending.size(), 0)
+	assert_eq(engine.apply(s, Move.make(Move.SELECT, 0, {"hero": ALPHA, "roll": false})), "")
+
+
+func test_both_mines_gone_plants_two_and_full_plants_none() -> void:
+	var s: GameState = _match()
+	s.turn = 5
+	_mine(s, 0, s.cores[1], "glue")
+	_mine(s, 0, s.cores[2], "spring")
+	_next_turn(s)
+	assert_eq(s.turn, 6)
+	assert_eq(s.pending.map(func(d: Dictionary) -> int: return JsonUtil.as_int(d["player"])), [1, 1])
+	assert_eq(Array(MatchClock.waiting_on(engine, s)), [1])
+	assert_eq(_plant(s, 1, s.cores[1].id, "glue"), "")
+	assert_eq(_plant(s, 1, s.cores[2].id, "gulp"), "")
+	assert_eq(s.pending.size(), 0)
 
 
 func test_out_of_time_on_the_new_mine_plants_a_random_one() -> void:
 	var s: GameState = _match()
 	var c: CoreState = _core(s)
 	_mine(s, 1, c, "spikes")
+	_mine(s, 1, s.cores[3], "glue")
 	engine.land_on_cores(s, _put(s, ALPHA, c.hex))
+	s.turn = 2
 	_next_turn(s)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2
 	var m: Move = MatchClock.timeout_move(engine, s, 1, rng)
 	assert_eq(m.type, Move.PLANT_MINE)
 	assert_eq(engine.apply(s, m), "")
-	assert_eq(engine.mines_of(s, 1).size(), 1)
+	assert_eq(engine.mines_of(s, 1).size(), 2)
 
 
 func test_gulp_the_core_vanishes_and_nobody_has_it() -> void:
@@ -317,10 +332,10 @@ func test_glue_and_a_spring_are_for_the_table_and_the_spring_is_stronger() -> vo
 	var s: GameState = _match()
 	var c: CoreState = _core(s)
 	_mine(s, 0, c, "glue")
-	assert_eq(engine.core_touch_effect(s, c.id, ALPHA), "stop")
+	assert_eq(str(engine.core_touch(s, c.id, ALPHA).get("ball", "")), "stop")
 	_mine(s, 1, c, "spring")
-	assert_eq(engine.core_touch_effect(s, c.id, ALPHA), "bounce")
-	assert_eq(engine.core_touch_effect(s, s.cores[4].id, ALPHA), "")
+	assert_eq(str(engine.core_touch(s, c.id, ALPHA).get("ball", "")), "bounce")
+	assert_eq(str(engine.core_touch(s, s.cores[4].id, ALPHA).get("ball", "")), "")
 	var h: HeroState = _put(s, ALPHA, c.hex)
 	engine.land_on_cores(s, h)
 	assert_eq(Array(h.cores), [c.id])
@@ -328,7 +343,6 @@ func test_glue_and_a_spring_are_for_the_table_and_the_spring_is_stronger() -> vo
 	var ev: Dictionary = _events(s, "mines_set_off")[0]
 	assert_eq(str(ev["touch"]), "bounce")
 	assert_eq(JsonUtil.as_array(ev["mines"]).size(), 2, "both went off")
-	assert_eq(Array(s.mines_owed), [0, 1], "and both plant again")
 
 
 func test_full_hands_set_nothing_off_and_the_mine_goes_with_the_pushed_core() -> void:
@@ -339,7 +353,7 @@ func test_full_hands_set_nothing_off_and_the_mine_goes_with_the_pushed_core() ->
 	h.cores = PackedStringArray([s.cores[6].id, s.cores[7].id])
 	s.cores[6].place = CoreState.ON_HERO
 	s.cores[7].place = CoreState.ON_HERO
-	assert_eq(engine.core_touch_effect(s, c.id, ALPHA), "")
+	assert_eq(str(engine.core_touch(s, c.id, ALPHA)["what"]), "push")
 	engine.land_on_cores(s, h)
 	assert_eq(h.hp, 10)
 	assert_eq(s.mines.size(), 1)
@@ -433,19 +447,112 @@ func test_a_roll_sets_them_off_when_every_ball_lies() -> void:
 	assert_eq(engine._mine_hold, 0)
 
 
-func test_a_mine_owed_with_nowhere_to_go_waits() -> void:
+func test_no_core_on_the_table_no_mine_to_plant() -> void:
 	var s: GameState = _match()
-	var c: CoreState = _core(s)
-	_mine(s, 1, c, "spikes")
-	engine.land_on_cores(s, _put(s, ALPHA, c.hex))
 	for other: CoreState in s.cores:
 		other.place = CoreState.ON_HERO
+	s.cores[0].place = CoreState.ON_FIELD
+	s.turn = 2
 	_next_turn(s)
-	assert_eq(s.pending.size(), 0)
-	assert_eq(Array(s.mines_owed), [1])
-	for other: CoreState in s.cores:
-		if other != c:
-			other.place = CoreState.ON_FIELD
-	_next_turn(s)
-	assert_eq(s.pending.size(), 1)
-	assert_eq(JsonUtil.as_int(s.pending[0]["player"]), 1)
+	assert_eq(s.pending.size(), 2, "one core left: one mine each, under the same one")
+
+
+# --- two under one core (Marko 2026-12-25) ----------------------------------------------------
+
+func test_two_mines_do_not_add_up() -> void:
+	var s: GameState = _match()
+	var c: CoreState = _core(s)
+	_mine(s, 0, c, "bomb")
+	_mine(s, 1, c, "spikes")
+	var taker: HeroState = _put(s, ALPHA, c.hex)
+	var near: HeroState = _put(s, ECHO, c.hex + Hex.DIRECTIONS[0] * 2)
+	engine.land_on_cores(s, taker)
+	assert_eq(taker.hp, 8, "2 DMG, not 4")
+	assert_eq(near.hp, 8)
+	assert_eq(s.mines.size(), 0, "both are spent")
+	var d: CoreState = s.cores[4]
+	_mine(s, 0, d, "bomb")
+	_mine(s, 1, d, "bomb")
+	_put(s, FOXTROT, d.hex)
+	engine.land_on_cores(s, s.hero(FOXTROT))
+	assert_eq(s.hero(FOXTROT).hp, 8, "two bombs are one")
+
+
+func test_only_the_strongest_push_and_a_gulp_always_takes_the_core() -> void:
+	assert_eq(RulesEngine.mine_push(["glue", "spring"]), "bounce")
+	assert_eq(RulesEngine.mine_push(["spring", "blast"]), "blast")
+	assert_eq(RulesEngine.mine_push(["glue", "blast"]), "blast")
+	assert_eq(RulesEngine.mine_push(["glue", "gulp"]), "stop")
+	assert_eq(RulesEngine.mine_push(["spikes", "bomb"]), "")
+	var s: GameState = _match()
+	var c: CoreState = _core(s)
+	_mine(s, 0, c, "gulp")
+	_mine(s, 1, c, "spikes")
+	var h: HeroState = _put(s, ALPHA, c.hex)
+	assert_true(JsonUtil.as_bool(engine.core_touch(s, c.id, ALPHA)["gone"]))
+	engine.land_on_cores(s, h)
+	assert_eq(h.hp, 8)
+	assert_eq(h.cores.size(), 0)
+
+
+# --- what the table saw -----------------------------------------------------------------------
+
+## Alpha thrown from five hexes off, Echo standing six hexes the other way, waiting for the roll.
+func _thrown(s: GameState, at: Vector2i) -> void:
+	_put(s, ALPHA, at + Hex.DIRECTIONS[1] * 5)
+	_put(s, ECHO, at + Hex.DIRECTIONS[4] * 6)
+	assert_eq(engine.apply(s, Move.make(Move.SELECT, 0, {"hero": ALPHA, "roll": true})), "")
+	assert_eq(engine.apply(s, Move.make(Move.SELECT, 1, {"hero": ECHO, "roll": false})), "")
+	assert_eq(engine.apply(s, Move.make(Move.PASS, 0)), "")
+	assert_eq(engine.apply(s, Move.make(Move.PASS, 1)), "")
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"dir": [0, -1], "power": 1.0})), "")
+
+
+func test_a_bomb_hits_who_was_near_as_it_went_off() -> void:
+	var s: GameState = _match()
+	var c: CoreState = _core(s)
+	var at: Vector2i = c.hex
+	_mine(s, 1, c, "bomb")
+	_put(s, FOXTROT, at + Hex.DIRECTIONS[0] * 2)
+	_thrown(s, at)
+	# Foxtrot lay beside the core as the mine went off and rolled off since; Echo came near only afterwards.
+	var o: RollOutcome = RollOutcome.from_dict({"thrower": ALPHA, "core_touches": [{"core": c.id, "ball": ALPHA, "near": [ALPHA, FOXTROT]}],
+		"results": [
+			{"ball": ALPHA, "thrown": true, "end_area": 0, "end_hex": Hex.to_json(at + Hex.DIRECTIONS[4] * 4), "cores_picked": [c.id]},
+			{"ball": FOXTROT, "end_area": 0, "end_hex": Hex.to_json(at + Hex.DIRECTIONS[0] * 5)},
+			{"ball": ECHO, "end_area": 0, "end_hex": Hex.to_json(at + Hex.DIRECTIONS[3])}]})
+	assert_eq(engine.apply_roll(s, RollOutcome.from_dict(o.to_dict())), "")
+	assert_eq(s.hero(ALPHA).hp, 8)
+	assert_eq(s.hero(FOXTROT).hp, 8)
+	assert_eq(s.hero(ECHO).hp, 10)
+
+
+func test_a_blast_the_table_has_done_moves_nobody_again() -> void:
+	var s: GameState = _match()
+	var c: CoreState = _core(s)
+	var at: Vector2i = c.hex
+	_mine(s, 1, c, "blast")
+	_thrown(s, at)
+	var lies: Vector2i = at + Hex.DIRECTIONS[2]
+	var o: RollOutcome = RollOutcome.from_dict({"thrower": ALPHA, "core_touches": [{"core": c.id, "ball": ALPHA, "near": [ALPHA]}],
+		"results": [{"ball": ALPHA, "thrown": true, "end_area": 0, "end_hex": Hex.to_json(lies), "cores_picked": [c.id]}]})
+	assert_eq(engine.apply_roll(s, o), "")
+	assert_eq(s.hero(ALPHA).hex, lies)
+	assert_eq(JsonUtil.as_array(_events(s, "mine_blast")[0]["hit"]), [ALPHA])
+
+
+func test_a_core_the_balls_pushed_lies_where_the_table_left_it() -> void:
+	var s: GameState = _match()
+	var c: CoreState = _core(s)
+	var at: Vector2i = c.hex
+	var mine: Dictionary = _mine(s, 1, c, "glue")
+	_thrown(s, at)
+	var to: Vector2i = at + Hex.DIRECTIONS[0] * 3
+	var gone: CoreState = s.cores[3]
+	var o: RollOutcome = RollOutcome.from_dict({"thrower": ALPHA, "cores_moved": {c.id: Hex.to_json(to), gone.id: []},
+		"results": [{"ball": ALPHA, "thrown": true, "end_area": 0, "end_hex": Hex.to_json(at + Hex.DIRECTIONS[4] * 3)}]})
+	assert_eq(engine.apply_roll(s, RollOutcome.from_dict(o.to_dict())), "")
+	assert_eq(c.hex, to)
+	assert_eq(str(mine["core"]), c.id, "its mine went with it")
+	assert_eq(gone.place, CoreState.ON_FIELD)
+	assert_eq(str(_events(s, "core_scattered")[-1]["why"]), "edge", "one pushed off the table comes back somewhere")

@@ -8,6 +8,12 @@ var thrower: String = ""
 var results: Array[RollResult] = []
 ## Seconds from the launch until the last ball came to rest.
 var duration: float = 0.0
+## Spent cores: every core a ball touched and could take, in the order it happened: {"core": id, "ball": id, "near":
+## [ids of the balls whose nearest edge lay within a large mine's reach of the core at that moment]}. The table stops,
+## bounces and blasts the balls itself as it happens (RulesEngine.core_touch); the rules do the damage afterwards.
+var core_touches: Array[Dictionary] = []
+## Spent cores: where the cores lie that balls with no room for them pushed: core id -> hex as JSON, [] = over the edge.
+var cores_moved: Dictionary = {}
 
 
 func result_for(ball_id: String) -> RollResult:
@@ -62,11 +68,16 @@ func to_dict() -> Dictionary:
 	var list: Array = []
 	for r: RollResult in results:
 		list.append(r.to_dict())
-	return {
+	var out: Dictionary = {
 		"thrower": thrower,
 		"duration": snappedf(duration, 0.001),
 		"results": list,
 	}
+	if not core_touches.is_empty():
+		out["core_touches"] = core_touches.duplicate(true)
+	if not cores_moved.is_empty():
+		out["cores_moved"] = cores_moved.duplicate(true)
+	return out
 
 
 static func from_dict(d: Dictionary) -> RollOutcome:
@@ -77,4 +88,7 @@ static func from_dict(d: Dictionary) -> RollOutcome:
 		if item is Dictionary:
 			var rd: Dictionary = item
 			o.results.append(RollResult.from_dict(rd))
+	for x: Variant in JsonUtil.as_array(d.get("core_touches", [])):
+		o.core_touches.append(JsonUtil.as_dict(x))
+	o.cores_moved = JsonUtil.as_dict(d.get("cores_moved", {}))
 	return o

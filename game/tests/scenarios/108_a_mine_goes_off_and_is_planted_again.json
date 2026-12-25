@@ -1,5 +1,5 @@
 {
-  "name": "Mines (spent cores): the ball that takes a mined core sets the mine off (spikes: 2 DMG) and still has the core; as the next turn begins the mine's owner plants a new one, of any kind its other mine allows",
+  "name": "Mines (spent cores): the ball that takes a mined core sets the mine off (spikes: 2 DMG) and still has the core; on turn 3 the mine's owner plants a new one, of any kind its other mine allows",
   "steps": [
     {"setup": {"seed": 1, "settings": {"core_rules": "spent", "core_bochet": false}, "decks": [
       {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},
@@ -9,13 +9,15 @@
     {"move": {"type": "mulligan", "player": 0, "keep": true}},
     {"move": {"type": "mulligan", "player": 1, "keep": true}},
     {"set": {
-      "initiative": 0,
+      "initiative": 0, "turn": 2,
       "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 12],
       "heroes.p1:TB-001.zone": "map", "heroes.p1:TB-001.hex": [12, 2],
       "cores.core:1.hex": [4, 9],
       "mines": [
         {"id": "mine:1", "owner": 1, "kind": "spikes", "core": "core:1", "shown": false},
-        {"id": "mine:2", "owner": 1, "kind": "glue", "core": "core:2", "shown": false}
+        {"id": "mine:2", "owner": 1, "kind": "glue", "core": "core:2", "shown": false},
+        {"id": "mine:3", "owner": 0, "kind": "glue", "core": "core:4", "shown": false},
+        {"id": "mine:4", "owner": 0, "kind": "gulp", "core": "core:5", "shown": false}
       ]
     }},
     {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": true}},
@@ -29,16 +31,15 @@
       "heroes.p0:TA-001.hp": 8,
       "heroes.p0:TA-001.cores": ["core:1"],
       "cores.core:1.place": "hero",
-      "mines": {"$size": 1},
-      "mines_owed": [1],
+      "mines": {"$size": 3},
       "log": {"$has": {"type": "mines_set_off", "core": "core:1", "hero": "p0:TA-001", "touch": ""}}
     }},
     {"pass_round": true},
-    {"expect": {"turn": 2, "phase": "start", "pending.0.type": "plant_mine", "pending.0.player": 1, "mines_owed": {"$size": 0}}},
+    {"expect": {"turn": 3, "phase": "start", "pending": {"$size": 1}, "pending.0.type": "plant_mine", "pending.0.player": 1}},
     {"move": {"type": "plant_mine", "player": 1, "core": "core:2", "kind": "bomb"}, "error": "your other mine lies under that core"},
     {"move": {"type": "plant_mine", "player": 1, "core": "core:3", "kind": "glue"}, "error": "your mines must differ"},
     {"move": {"type": "plant_mine", "player": 1, "core": "core:1", "kind": "bomb"}, "error": "one of the eight cores on the table"},
     {"move": {"type": "plant_mine", "player": 1, "core": "core:3", "kind": "bomb"}},
-    {"expect": {"mines": {"$size": 2}, "mines.1.kind": "bomb", "mines.1.core": "core:3", "pending": {"$size": 0}}}
+    {"expect": {"mines": {"$size": 4}, "mines.3.kind": "bomb", "mines.3.core": "core:3", "pending": {"$size": 0}}}
   ]
 }

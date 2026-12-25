@@ -89,8 +89,6 @@ var bochet_last: String = ""
 ## id, "shown": bool}. A mine goes where its core goes. Hidden from the other seats until shown (NetProtocol.redact).
 var mines: Array[Dictionary] = []
 var mines_made: int = 0
-## Slots that plant a new mine as the next turn begins, one entry a mine (theirs went off).
-var mines_owed: PackedInt32Array = PackedInt32Array()
 ## Where every hero was as this turn began: hero id -> {"zone", "hex"} (Rewind, GDD 10, JO1).
 var turn_snapshot: Dictionary[String, Dictionary] = {}
 ## Players who played "you see where your Opponent's Heroes aim" this turn (GDD 10, JO1); RulesEngine.sees_aims says
@@ -420,7 +418,6 @@ func to_dict() -> Dictionary:
 		"bochet_last": bochet_last,
 		"mines": mines.duplicate(true),
 		"mines_made": mines_made,
-		"mines_owed": Array(mines_owed),
 		"turn_snapshot": turn_snapshot.duplicate(true),
 		"clouds": clouds.duplicate(true),
 		"zippers": zippers.duplicate(true),
@@ -528,8 +525,6 @@ static func from_dict(d: Dictionary) -> GameState:
 			mine["owner"] = JsonUtil.as_int(mine["owner"], -1)
 		s.mines.append(mine)
 	s.mines_made = JsonUtil.as_int(d.get("mines_made", 0))
-	for x: Variant in JsonUtil.as_array(d.get("mines_owed", [])):
-		s.mines_owed.append(JsonUtil.as_int(x))
 	var began: Dictionary = JsonUtil.as_dict(d.get("turn_snapshot", {}))
 	for k: Variant in began:
 		s.turn_snapshot[str(k)] = JsonUtil.as_dict(began[k])

@@ -36,6 +36,9 @@ static func wait_key(engine: RulesEngine, s: GameState, slot: int) -> String:
 			# its own offer does not restart this one.
 			var own: int = engine.roll_offer_index(s, slot)
 			return "offer|%d|%d" % [s.turn, JsonUtil.as_int(s.pending[own].get("at", 0))] if own >= 0 else ""
+		if str(d.get("type", "")) == RulesEngine.DECISION_PLANT_MINE:
+			# Everyone plants at the same time: what the other does restarts nothing here.
+			return "decision|plant|%d|%d" % [s.turn, engine.mines_of(s, slot).size()] if engine.plant_index(s, slot) >= 0 else ""
 		if JsonUtil.as_int(d.get("player", -1), -1) != slot:
 			return ""
 		return "decision|%s|%d|%d" % [str(d.get("type", "")), s.log.size(), s.pending.size()]

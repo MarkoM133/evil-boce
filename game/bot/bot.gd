@@ -51,6 +51,8 @@ func next_move(engine: RulesEngine, s: GameState, slot: int, positions: Dictiona
 		if str(d.get("type", "")) == RulesEngine.DECISION_ROLL_OFFER:
 			var i: int = engine.roll_offer_index(s, slot)
 			return _decide(engine, s, slot, s.pending[i]) if i >= 0 else null
+		if str(d.get("type", "")) == RulesEngine.DECISION_PLANT_MINE:
+			return _plant(engine, s, slot) if engine.plant_index(s, slot) >= 0 else null
 		if JsonUtil.as_int(d.get("player", -1), -1) != slot:
 			return null
 		return _decide(engine, s, slot, d)

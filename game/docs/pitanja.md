@@ -19,9 +19,6 @@ Marko je 25. 12. odgovorio na većinu; odluke su u GDD-u 10a i u engineu.
 **Za raspravu:**
 
 - **Zauzima li posebni core jedno od dva mjesta na heroju.** Engine zasad: da.
-- **Kad bomba i odboj gledaju tko je do 2 polja od corea.** Engine zasad: kad sve kugle stanu. Drugo je u trenutku dodira, usred kotrljanja (to mora javiti stol).
-- **Dvije mine pod istim coreom.** Engine zasad: okinu se obje; opruga je jača od ljepila; uz GULP heroj svejedno primi štetu druge mine.
-- **Idu li mine kroz cijelu partiju ili samo jednom na početku, i kad se postavlja nova.** Engine zasad: vlasnik postavlja novu na početku idućeg turna, prije biranja heroja.
 
 **Sitno, nije posebno pitano; engine zasad radi ovako:**
 

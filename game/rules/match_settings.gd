@@ -74,6 +74,8 @@ const MINE_DAMAGE: int = 2
 ## A large mine reaches the balls within MINE_REACH hexes of the core; the blast throws them MINE_PUSH hexes.
 const MINE_REACH: int = 2
 const MINE_PUSH: int = 3
+## On turn 3, 6, 9 ... every player plants mines again until it has MINES_EACH, all at the same time (Marko 2026-12-25).
+const MINES_EVERY: int = 3
 ## Bochet's cores: another throw, a giant ball for one throw, a shockwave, Bochet's hand.
 const BOCHET_KINDS: Array[String] = ["again", "giant", "wave", "hand"]
 ## One flies out as turn 3, 6, 9 ... begins and lies locked until the next turn begins.
