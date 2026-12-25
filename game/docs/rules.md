@@ -582,9 +582,10 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
 3. A single core among the losers falls without a question.
 4. The flight is a straight line of hexes; bounced on both sides (a wall and a full hero), the core falls where it is.
 5. "Touching a ball" is the ball's hex or one beside it.
-6. Bochet's cores: the landing hexes (within 3 of the middle), a place taken among the two (under discussion),
+6. Bochet's cores: the landing hexes (within 3 of the middle), a place taken among the two (Marko 2026-12-25),
    "touching" at the unlock being the ball's own hexes, the giant ball only for the hero about to be thrown, the
-   hand lifting a ball over anything in between, companions left alone by the wave.
+   hand lifting a ball over anything in between, and only one on the map (Marko 2026-12-25). The wave and a mine's blast
+   throw companions too, whichever card they come from (Marko 2026-12-25, `_throw_from`).
 7. Not built yet: the sim's facts for a pushed core (the engine alone moves it only from under a ball at rest)
    and for a ball rolling over a locked core, the bot's use of cores, the table and its MATCH RULES switches.
 

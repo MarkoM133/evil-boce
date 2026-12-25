@@ -311,6 +311,10 @@ var _rule_open: int = 0
 ## hex under the mouse, for the preview.
 var _setup_pick: String = ""
 var _setup_hover := Vector2i(9999, 9999)
+## The core being put back (RETURN_CORE), carried by the mouse, and the id of the one just put down.
+var _held_core: Node3D
+var _held_core_id: String = ""
+var _put_down: String = ""
 ## Watching a recorded match: the record, the phase (frame) shown, and how far into it the moves have been played
 ## (null at its start). A phase played by hand ends at `_replay_stop` (-1: goes on).
 var _replay: MatchRecord
@@ -3245,6 +3249,40 @@ func _update_cursor() -> void:
 		Input.set_default_cursor_shape(shape)
 
 
+## How high the mouse carries a core over a hex it may lie on, and anywhere else.
+const HELD_LOW: float = 0.45
+const HELD_HIGH: float = 1.1
+
+
+## The core a player has to put back goes with the mouse (Marko 2026-12-25): over a hex it may lie on it sinks and
+## sits in the middle of it; where the player clicks it lies down (_rebuild_tokens).
+func _update_held_core(delta: float) -> void:
+	var d: Dictionary = _local_decision() if _replay == null and state != null else {}
+	var id: String = str(d.get("core", "")) if str(d.get("type", "")) == RulesEngine.DECISION_RETURN_CORE else ""
+	if id != _held_core_id:
+		if _held_core != null:
+			_held_core.queue_free()
+			_held_core = null
+		_held_core_id = id
+	if id.is_empty() or state.core(id) == null:
+		return
+	var g: Variant = _ground_under_mouse()
+	if g == null:
+		if _held_core != null:
+			_held_core.visible = false
+		return
+	var to: Vector3 = g
+	var over: Vector2i = arena.hex_at(to)
+	var fits: bool = engine.core_return_error(state, state.core(id), over).is_empty()
+	to = arena.hex_center(over) + Vector3(0, HELD_LOW, 0) if fits else to + Vector3(0, HELD_HIGH, 0)
+	if _held_core == null:
+		_held_core = _core_token(state.core(id))
+		add_child(_held_core)
+		_held_core.position = to
+	_held_core.visible = true
+	_held_core.position = _held_core.position.lerp(to, 1.0 - exp(-delta * 22.0))
+
+
 # --- tokens and marks ----------------------------------------------------------
 
 func _rebuild_tokens() -> void:
@@ -3268,6 +3306,10 @@ func _rebuild_tokens() -> void:
 		token.position = arena.hex_center(lies) + Vector3(0, 0.06, 0)
 		_tokens.add_child(token)
 		_core_tokens[c.id] = token
+		if c.id == _put_down:
+			_put_down = ""
+			token.position.y += HELD_LOW
+			token.create_tween().tween_property(token, "position:y", token.position.y - HELD_LOW, 0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		if state.settings.spent_cores():
 			var under: Array[String] = _mines_seen(c.id)
 			if _core_away.has(c.id):
@@ -3469,6 +3511,9 @@ func _find_core_flights() -> void:
 			# The game lays them: they drop onto the table one after another.
 			_core_flights[c.id] = {"from": at + Vector3(0, 9.0, 0), "for": -0.09 * stagger, "time": 0.45, "drop": true}
 			stagger += 1
+			continue
+		if c.id == _put_down:
+			_core_flights.erase(c.id)
 			continue
 		var from: Vector3 = was["at"]
 		var on: String = was["on"]
@@ -4534,7 +4579,7 @@ func _open_core_field() -> void:
 		return
 	_core_field = CoreField.new(world,
 		func(core: String, ball: String, taken: int) -> Dictionary: return engine.core_touch(state, core, ball, taken),
-		func(ball: String) -> bool: return engine.blast_moves(state, state.hero(ball)),
+		func(ball: String) -> bool: return state.companion(ball) != null or engine.blast_moves(state, state.hero(ball)),
 		func(at: Vector3) -> bool: return not world.blocked.has(arena.hex_at(at)))
 	for c: CoreState in state.cores:
 		if c.place == CoreState.ON_FIELD:
@@ -4840,6 +4885,7 @@ func _process(delta: float) -> void:
 		_ping_tick = 1.0
 		_update_ping()
 	_update_kick()
+	_update_held_core(delta)
 	_update_kb_wheel()
 	_update_status_arcs()
 	if not _net_to.is_empty():
@@ -5581,6 +5627,8 @@ func _on_left(pressed: bool) -> void:
 			var g: Variant = _ground_under_mouse()
 			if g != null:
 				var gp: Vector3 = g
+				if engine.core_return_error(state, state.core(str(d.get("core", ""))), arena.hex_at(gp)).is_empty():
+					_put_down = str(d.get("core", ""))
 				_apply(Move.make(Move.RETURN_CORE, JsonUtil.as_int(d.get("player", 0)),
 					{"core": str(d.get("core", "")), "hex": Hex.to_json(arena.hex_at(gp))}))
 			return
@@ -5882,7 +5930,7 @@ func _figure_under_mouse() -> String:
 
 
 func _ground_under_mouse() -> Variant:
-	var mouse: Vector2 = get_viewport().get_mouse_position()
+	var mouse: Vector2 = hud.demo_mouse if hud.demo_mouse.x >= 0.0 else get_viewport().get_mouse_position()
 	return Plane(Vector3.UP, 0.0).intersects_ray(cam.camera.project_ray_origin(mouse), cam.camera.project_ray_normal(mouse))
 
 

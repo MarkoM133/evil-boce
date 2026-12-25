@@ -320,6 +320,40 @@ func test_the_shockwave_throws_every_ball_near_it_three_hexes_its_own_too() -> v
 	assert_eq(s.to_act, 1)
 
 
+func _companion(s: GameState, slot: int, at: Vector2i, card: String = "") -> CompanionState:
+	var c := CompanionState.new()
+	c.id = CompanionState.id_for(slot)
+	c.owner = slot
+	c.card_id = card
+	c.hex = at
+	s.companions.append(c)
+	return c
+
+
+func test_the_shockwave_throws_companions_of_both_sides_whatever_card_they_come_from() -> void:
+	# Marko 2026-12-25: companions fly too, also those of cards still to come.
+	var s: GameState = _match()
+	var h: HeroState = _put(s, ALPHA, 8, 8)
+	for c: CoreState in s.cores:
+		c.hex = Hex.offset_to_axial(0, 0) if c.id == "core:1" else c.hex
+	var mine: CompanionState = _companion(s, 0, h.hex + Hex.DIRECTIONS[3], "one card")
+	var theirs: CompanionState = _companion(s, 1, h.hex + Hex.DIRECTIONS[0] * 2, "another card")
+	var nobody: Array[HeroState] = []
+	engine._throw_from(s, h.hex, nobody, MatchSettings.WAVE_REACH, MatchSettings.WAVE_PUSH)
+	assert_eq(mine.hex, h.hex + Hex.DIRECTIONS[3] * 4)
+	assert_eq(theirs.hex, h.hex + Hex.DIRECTIONS[0] * 5)
+	theirs.hex = h.hex + Hex.DIRECTIONS[1] * 3
+	engine._throw_from(s, h.hex, nobody, MatchSettings.WAVE_REACH, MatchSettings.WAVE_PUSH)
+	assert_eq(theirs.hex, h.hex + Hex.DIRECTIONS[1] * 3, "three hexes away is out of it")
+	# In the game the table moves them: they wait for the sim like a hero.
+	s.settings.knockback = "physics"
+	theirs.hex = h.hex + Hex.DIRECTIONS[0]
+	engine._shockwave(s, h)
+	assert_eq(s.pending_knockbacks.size(), 1)
+	assert_eq(str(s.pending_knockbacks[0]["companion"]), theirs.id)
+	assert_eq(JsonUtil.as_int(s.pending_knockbacks[0]["steps"]), MatchSettings.WAVE_PUSH)
+
+
 func test_the_shockwave_and_the_hand_are_not_for_a_battle() -> void:
 	var s: GameState = _match()
 	_put(s, ALPHA, 6, 8)

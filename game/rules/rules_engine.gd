@@ -3593,10 +3593,7 @@ func _resolve_mines(s: GameState, touches: Array[Dictionary] = []) -> void:
 		for o: HeroState in hurt:
 			hero_damage(s, o, MatchSettings.MINE_DAMAGE, false, "mine")
 		if kinds.has("blast") and not from_table:
-			for o: HeroState in near:
-				if o.is_on_map():
-					var dir: int = Hex.direction_towards(at, o.hex) if o.hex != at else s.random_int(6)
-					knockback(s, o, dir, MatchSettings.MINE_PUSH)
+			_throw_from(s, at, near, MatchSettings.MINE_REACH, MatchSettings.MINE_PUSH)
 
 
 ## Cores the balls pushed ahead of them (RollOutcome.cores_moved) lie where the table left them, or on the nearest
@@ -3708,25 +3705,48 @@ func _end_giants(s: GameState) -> void:
 			s.event("giant_over", {"hero": h.id})
 
 
-## The shockwave: every other ball within WAVE_REACH hexes of `h` flies WAVE_PUSH hexes straight away from it, its
-## own side's too; the farthest first, so the near ones have room. A knockback like any other: what cannot be
+## The shockwave: every other ball within WAVE_REACH hexes of `h`, a companion too, flies WAVE_PUSH hexes straight
+## away from it, its own side's as well. A knockback like any other: what cannot be
 ## knocked back is not, and in the game the sim moves the balls.
 func _shockwave(s: GameState, h: HeroState) -> void:
 	var hit: Array[HeroState] = []
 	for o: HeroState in s.heroes:
 		if o != h and o.is_on_map() and Hex.distance(o.hex, h.hex) - (1 if o.big else 0) - (1 if h.big else 0) <= MatchSettings.WAVE_REACH:
 			hit.append(o)
-	hit.sort_custom(func(a: HeroState, b: HeroState) -> bool:
-		var da: int = Hex.distance(a.hex, h.hex)
-		var db: int = Hex.distance(b.hex, h.hex)
-		return da > db or (da == db and a.id < b.id))
-	var ids: Array = []
+	s.event("bochet_wave", {"hero": h.id, "hit": hit.map(func(o: HeroState) -> String: return o.id)})
+	_throw_from(s, h.hex, hit, MatchSettings.WAVE_REACH + (1 if h.big else 0), MatchSettings.WAVE_PUSH, s.team_of(h.owner))
+
+
+## The farthest from `at` first (of two as far, the first by id), so that the near ones have room to fly. `hexes`: where
+## each of them, by id, lies.
+func _farthest_first(hexes: Dictionary[String, Vector2i], at: Vector2i) -> Array[String]:
+	var out: Array[String] = hexes.keys()
+	out.sort_custom(func(a: String, b: String) -> bool:
+		var da: int = Hex.distance(hexes[a], at)
+		var db: int = Hex.distance(hexes[b], at)
+		return da > db or (da == db and a < b))
+	return out
+
+
+## Everything that can be thrown flies `steps` hexes straight away from `at`: the heroes in `hit`, and with them
+## every companion within `reach` hexes, whichever card put it there (Marko 2026-12-25). A new kind of piece that
+## balls can push belongs here, for the shockwave and the blast alike.
+func _throw_from(s: GameState, at: Vector2i, hit: Array[HeroState], reach: int, steps: int, team: int = -1) -> void:
+	var hexes: Dictionary[String, Vector2i] = {}
 	for o: HeroState in hit:
-		ids.append(o.id)
-	s.event("bochet_wave", {"hero": h.id, "hit": ids})
-	for o: HeroState in hit:
-		if o.is_on_map():
-			knockback(s, o, Hex.direction_towards(h.hex, o.hex), MatchSettings.WAVE_PUSH, s.team_of(h.owner))
+		hexes[o.id] = o.hex
+	for c: CompanionState in s.companions:
+		if Hex.distance(c.hex, at) <= reach:
+			hexes[c.id] = c.hex
+	for id: String in _farthest_first(hexes, at):
+		var h: HeroState = s.hero(id)
+		var c: CompanionState = s.companion(id)
+		var spot: Vector2i = h.hex if h != null else (c.hex if c != null else at)
+		var dir: int = Hex.direction_towards(at, spot) if spot != at else s.random_int(6)
+		if h == null:
+			knock_companion(s, c, dir, steps, team)
+		elif h.is_on_map():
+			knockback(s, h, dir, steps, team)
 
 
 ## Bochet's hand, spent by `h`, lifts the ball `target` and puts it down on `hex`: a move like a card's, so it
