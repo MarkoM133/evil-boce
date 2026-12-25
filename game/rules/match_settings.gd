@@ -86,6 +86,11 @@ const WAVE_PUSH: int = 3
 const HAND_REACH: int = 3
 const CORE_FREE_ROWS: int = 4
 const CORE_STAGE_GAP: int = 2
+## The small maps hold the eight cores only closer together (Marko 2026-12-25): one empty hex from a stage, and
+## three empty rows in front of a start zone up to 17 x 17, two up to 15 x 15.
+const CORE_STAGE_GAP_SMALL: int = 1
+const CORE_FREE_ROWS_17: int = 3
+const CORE_FREE_ROWS_15: int = 2
 
 const CLAIM_STAY: String = "stay"
 const CLAIM_ENERGY: String = "energy"
@@ -206,6 +211,17 @@ func effective_stage_gap() -> int:
 
 
 ## Core gap for this map size.
+## Spent cores: rows in front of each start zone the game lays no core in, and the empty hexes it keeps from a stage.
+func core_free_rows() -> int:
+	if map_size <= 15:
+		return CORE_FREE_ROWS_15
+	return CORE_FREE_ROWS_17 if map_size <= 17 else CORE_FREE_ROWS
+
+
+func core_stage_gap() -> int:
+	return CORE_STAGE_GAP_SMALL if map_size <= 17 else CORE_STAGE_GAP
+
+
 func effective_core_gap() -> int:
 	return core_gap_small if map_size <= small_map_max else core_gap
 

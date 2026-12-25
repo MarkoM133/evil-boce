@@ -501,10 +501,11 @@ still the rule of `MatchSettings.new()` and of Standard: the table cannot show t
   itself (`GameState.cores_laid`, event `cores_laid {cores: [{core, kind, hex}]}`). A core has a `kind`
   (`pwr`, `dmg`, `kb`, `en`), no card, owner -1, id `core:<n>`, and always lies face up. Two of each kind:
   one in the near half and its image across the middle row (same column, row N-1-row, same kind). The
-  `CORE_FREE_ROWS` (4) rows in front of each start zone stay empty, none lies on the middle row, cores keep the
-  core gap from each other and `CORE_STAGE_GAP` (2) empty hexes from a stage. Each pair of gaps gets
+  rows in front of each start zone stay empty (`core_free_rows()`: 4; 3 on 17×17, 2 on 15×15), none lies on the
+  middle row, cores keep the core gap from each other and `core_stage_gap()` empty hexes from a stage (2; 1 up to
+  17×17). Each pair of gaps gets
   `CORE_LAYOUT_TRIES` random tries; then both gaps shrink by one (`setup_gap_relaxed {cores, gap, stage_gap}`).
-  From 23×23 up the eight always fit at the full gaps; 15×15 and 17×17 never do (`pitanja.md`).
+  With these numbers the eight have fitted on every map size measured.
 - **Carrying.** `pick_core` → `_carry_core`: a hero carries up to `core_carry` (2; `core_cap()` gives the number
   for either rule, 0 plays without cores). Event `core_activated {core, hero, kind}`, as for a worn core, so the
   cards that speak of activating a core (ACTIVATE_CORE, TRAP_CORE, the `CORES` counter) work on carried ones. A
@@ -523,10 +524,11 @@ still the rule of `MatchSettings.new()` and of Standard: the table cannot show t
   the hex or beside it; 2 hexes from the centre of a seven-hex ball). Event
   `core_scattered {core, hex, why}`, `why`: `spent` | `ring_out` | `ko` | `edge` | `knocked` | `loose`.
 - **A lost battle** (`_offer_core_drop`, `_knock_core_off`): when the battle has a winner and a winner reaches a
-  loser, one core falls off the losing side, before the hits. With more than one core among the losers the winner
-  picks: decision `drop_core {player, battle, options}`, answered with `choose {value: core id}`; the clock's
+  loser, one core falls off a loser that a winner reaches, before the hits. With more than one core to pick from
+  the winner picks: decision `drop_core {player, battle, options}`, answered with `choose {value: core id}`; the clock's
   safe move is a random one. The core flies from its hero in a random hex direction, 2 to 4 hexes (event
-  `core_knocked_off {core, kind, hero, by, from, dir, steps}`): the first other hero in its way takes it; off the
+  `core_knocked_off {core, kind, hero, by, from, dir, steps, path}`, `path` the hexes it flew over): the first other
+  hero in its way takes it; a wall, or a hero that carries all it can, throws it back the way it came; off the
   table it comes back like a spent core (`why: "edge"`); else it lies where the flight ends, or on the nearest
   free hex when that is a stage, a wall or another core (`why: "knocked"`). `CoreState.fell_from` names the hero
   it fell from until the next battle starts: that hero cannot pick it up while this battle's knockbacks land.
@@ -571,17 +573,15 @@ still the rule of `MatchSettings.new()` and of Standard: the table cannot show t
 
 Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`):
 
-1. A stat core lasts like a card without a duration, and may be spent in any card round, also where it does nothing.
-2. Any core a loser of the battle carries may be picked, also off a loser out of the winners' reach or one that gave
-   the battle up. With winners of two players, the one whose reaching hero has the most Power picks.
+1. A stat core lasts like a card without a duration. (It may be spent in any card round, also where it does nothing:
+   Marko 2026-12-25.)
+2. With winners of two players, the one whose reaching hero has the most Power picks.
 3. A single core among the losers falls without a question.
-4. The flight is a straight line of hexes; walls do not stop it; a hero in its way that carries all it can stops
-   it, and it lies on the last hex before that hero.
+4. The flight is a straight line of hexes; bounced on both sides (a wall and a full hero), the core falls where it is.
 5. "Touching a ball" is the ball's hex or one beside it.
-6. Bochet's cores: the landing hexes (within 3 of the middle), a place taken among the two, a new one falling
-   while an older one is carried, "touching" at the unlock being the ball's own hexes, "another throw" only at
-   the roll offer and only for a hero that rolled, the giant ball only for the hero about to be thrown, the hand
-   lifting a ball over anything in between, companions left alone by the wave.
+6. Bochet's cores: the landing hexes (within 3 of the middle), a place taken among the two (under discussion),
+   "touching" at the unlock being the ball's own hexes, the giant ball only for the hero about to be thrown, the
+   hand lifting a ball over anything in between, companions left alone by the wave.
 7. Not built yet: the sim's facts for a pushed core (the engine alone moves it only from under a ball at rest)
    and for a ball rolling over a locked core, the bot's use of cores, the table and its MATCH RULES switches.
 
@@ -605,7 +605,7 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
   - `spikes`: `MINE_DAMAGE` to the hero that took the core.
   - `bomb` / `blast` (event `mine_blast {kind, hex, hit}`): every ball within `MINE_REACH` hexes of where the core
     lay, and the ball that touched it wherever it stopped: `MINE_DAMAGE` each, or a knockback of `MINE_PUSH` hexes
-    straight away from that hex, the farthest first.
+    straight away from that hex, the farthest first. A mine's damage and knockback are nobody's doing.
   - `glue` / `spring` work on the rolling ball, so they are the table's: `core_touch_effect(s, core, hero)` says
     `"stop"`, `"bounce"` (a spring beats glue) or `""`, and the event carries the same in `touch`.
   - While the results of one roll or one knockback are applied the mines wait (`_mine_hold`, `_fired`) and go off
@@ -620,9 +620,8 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
   With spent cores "reveal a Core" (`REVEAL_CORE`) looks under any core on the table: `reveal_mines` marks the
   mines under it `shown` for everyone (event `core_revealed {core, mines}`).
 - Scenarios 107 and 108, `tests/test_core_mines.gd`.
-- Assumed (in `pitanja.md`): a player's two mines under two different cores; what a bomb or blast measures from
-  and when; whose the damage of a mine is; a revealed mine shown to everyone; a new mine planted before the hero
-  picks. Not built yet: the table stopping or bouncing the ball (`core_touch_effect` is there for it; the
+- Under discussion (in `pitanja.md`): when a bomb or blast looks who is near, two mines under one core, and
+  whether and when a new mine is planted. Assumed: a revealed mine is shown to everyone. Not built yet: the table stopping or bouncing the ball (`core_touch_effect` is there for it; the
   engine's own hex-by-hex knockback does neither), the hot-seat hiding of the marks, a bot that plans its mines.
 
 ## Assumptions

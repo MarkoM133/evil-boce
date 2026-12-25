@@ -171,23 +171,23 @@ func _auto_place(s: GameState) -> void:
 
 ## Spent cores (GDD 10a): the game lays two cores of each kind, face up, one of each in either half, the far half
 ## the mirror image of the near one across the middle row. The rows in front of the start zones stay empty
-## (MatchSettings.CORE_FREE_ROWS), no core lies on the middle row (it would be its own image), and cores keep the
-## core gap from each other and CORE_STAGE_GAP from a stage. A random pick can box itself in, so each pair of gaps
-## gets a few fresh tries; where the map has no such layout (the small maps, docs/pitanja.md) both gaps shrink by one
-## and the log says so.
+## (MatchSettings.core_free_rows), no core lies on the middle row (it would be its own image), and cores keep the
+## core gap from each other and core_stage_gap from a stage; the small maps have smaller numbers for both. A random
+## pick can box itself in, so each pair of gaps gets a few fresh tries; should a map have no such layout after all,
+## both gaps shrink by one and the log says so.
 func _lay_cores(s: GameState) -> void:
 	s.cores_laid = true
 	if s.settings.core_cap() <= 0:
 		return
 	var near: Array[Vector2i] = []
 	for a: Vector2i in s.map().cells():
-		if s.in_half_of_team(a, 0) and s.row_of(a) < s.settings.map_size - MatchSettings.CORE_FREE_ROWS:
+		if s.in_half_of_team(a, 0) and s.row_of(a) < s.settings.map_size - s.settings.core_free_rows():
 			near.append(a)
 	var kinds: Array[String] = MatchSettings.CORE_KINDS
 	var spots: Array[Vector2i] = []
-	for less: int in range(0, maxi(s.settings.effective_core_gap(), MatchSettings.CORE_STAGE_GAP) + 2):
+	for less: int in range(0, maxi(s.settings.effective_core_gap(), s.settings.core_stage_gap()) + 2):
 		var gap: int = maxi(s.settings.effective_core_gap() - less, -1)
-		var stage_gap: int = maxi(MatchSettings.CORE_STAGE_GAP - less, -1)
+		var stage_gap: int = maxi(s.settings.core_stage_gap() - less, -1)
 		for _attempt: int in CORE_LAYOUT_TRIES:
 			spots = core_layout(s, near, kinds.size(), gap, stage_gap)
 			if spots.size() == kinds.size():
@@ -3501,7 +3501,7 @@ func _set_off(s: GameState, h: HeroState, c: CoreState, touched: bool) -> bool:
 	return gone
 
 
-## The mines that went off do their damage, in the order they went off: spikes hurt the hero that took the core; a
+## The mines that went off do their damage, in the order they went off and as nobody's doing (Marko 2026-12-25): spikes hurt the hero that took the core; a
 ## bomb hurts, and a blast throws straight away from the core (the farthest first), every ball within MINE_REACH hexes
 ## of where the core lay, and the hero that touched it wherever it has stopped since. Glue and a spring work on the rolling ball: that
 ## is the table's (core_touch_effect).
@@ -3513,9 +3513,8 @@ func _resolve_mines(s: GameState) -> void:
 		for m: Variant in JsonUtil.as_array(f["mines"]):
 			var mine: Dictionary = JsonUtil.as_dict(m)
 			var kind: String = str(mine.get("kind", ""))
-			var team: int = s.team_of(JsonUtil.as_int(mine.get("owner", -1), -1))
 			if kind == "spikes":
-				hero_damage(s, taker, MatchSettings.MINE_DAMAGE, false, "mine", "", team)
+				hero_damage(s, taker, MatchSettings.MINE_DAMAGE, false, "mine")
 				continue
 			if not MatchSettings.BIG_MINES.has(kind):
 				continue
@@ -3536,10 +3535,10 @@ func _resolve_mines(s: GameState) -> void:
 			s.event("mine_blast", {"kind": kind, "hex": Hex.to_json(at), "hit": ids})
 			for o: HeroState in near:
 				if kind == "bomb":
-					hero_damage(s, o, MatchSettings.MINE_DAMAGE, false, "mine", "", team)
+					hero_damage(s, o, MatchSettings.MINE_DAMAGE, false, "mine")
 				elif o.is_on_map():
 					var dir: int = Hex.direction_towards(at, o.hex) if o.hex != at else s.random_int(6)
-					knockback(s, o, dir, MatchSettings.MINE_PUSH, team)
+					knockback(s, o, dir, MatchSettings.MINE_PUSH)
 
 
 ## The mines under core `c` are shown to everyone ("reveal a Core" with spent cores, where every core lies open).
@@ -3672,16 +3671,20 @@ func _hand_moves(s: GameState, h: HeroState, target: HeroState, hex: Vector2i) -
 ## the losers carry more than one; the player of the winner with the most Power picks). No reach, no hit, no core.
 func _offer_core_drop(s: GameState, index: int, winners: Array[HeroState], losers: Array[HeroState]) -> void:
 	var picker: HeroState = null
-	for w: HeroState in winners:
-		for l: HeroState in losers:
-			if in_range(s, w, l) and not l.has_status("flee") and (picker == null or stat(s, w, "pwr") > stat(s, picker, "pwr")):
-				picker = w
-	if picker == null:
-		return
+	# Only off a loser some winner can hit (Marko 2026-12-25), as with the hit itself.
 	var options: Array = []
 	for l: HeroState in losers:
-		for cid: String in l.cores:
-			options.append(cid)
+		var reached: bool = false
+		for w: HeroState in winners:
+			if in_range(s, w, l) and not l.has_status("flee"):
+				reached = true
+				if picker == null or stat(s, w, "pwr") > stat(s, picker, "pwr"):
+					picker = w
+		if reached:
+			for cid: String in l.cores:
+				options.append(cid)
+	if picker == null:
+		return
 	if options.is_empty():
 		return
 	if options.size() == 1:
@@ -3691,9 +3694,10 @@ func _offer_core_drop(s: GameState, index: int, winners: Array[HeroState], loser
 
 
 ## The core flies off its hero in a random direction, 2 to 4 hexes, whatever the hero is immune to. The first hero in
-## its way takes it (one that carries all it can stops it: it drops beside that hero); off the table it comes back on
-## a random hex; on a stage, a wall or another core it lies on the nearest free hex. The hero it fell from does not
-## pick it up again while this battle's knockbacks fly (CoreState.fell_from).
+## its way takes it; a wall, or a hero that carries all it can, throws it back the way it came for the rest of its
+## hexes (Marko 2026-12-25). Off the table it comes back on a random hex; on a stage, a wall or another core it lies
+## on the nearest free hex. The hero it fell from does not pick it up again while this battle's knockbacks fly
+## (CoreState.fell_from). The event's `path` is the hexes it flew over, the hero's own first.
 func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 	var c: CoreState = s.core(cid)
 	var h: HeroState = s.hero(c.holder) if c != null else null
@@ -3713,23 +3717,37 @@ func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 	c.fell_from = h.id
 	var dir: int = s.random_int(6)
 	var steps: int = 2 + s.random_int(3)
-	s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
-		"dir": dir, "steps": steps})
 	var at: Vector2i = h.hex
+	var path: Array = [Hex.to_json(at)]
+	var way: int = dir
+	var over: bool = false
+	var taker: HeroState = null
 	for _i: int in steps:
-		var next: Vector2i = Hex.neighbor(at, dir)
-		if not s.map().contains(next):
-			fling_core(s, c, "edge")
-			return
+		var next: Vector2i = Hex.neighbor(at, way)
 		var hit: HeroState = s.hero_at(next, h)
-		if hit != null:
-			if hit.cores.size() < s.settings.core_cap():
-				c.hex = next
-				c.place = CoreState.ON_FIELD
-				_carry_core(s, hit, c)
-				return
-			break
+		if s.wall_at(next) or (hit != null and hit.cores.size() >= s.settings.core_cap()):
+			way = (way + 3) % 6
+			next = Hex.neighbor(at, way)
+			hit = s.hero_at(next, h)
+			# Boxed in on that side too: it falls where it is.
+			if s.wall_at(next) or (hit != null and hit.cores.size() >= s.settings.core_cap()):
+				break
 		at = next
+		path.append(Hex.to_json(at))
+		over = not s.map().contains(at)
+		taker = hit
+		if over or taker != null:
+			break
+	s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
+		"dir": dir, "steps": steps, "path": path})
+	if over:
+		fling_core(s, c, "edge")
+		return
+	if taker != null:
+		c.hex = at
+		c.place = CoreState.ON_FIELD
+		_carry_core(s, taker, c)
+		return
 	var spots: Array[Vector2i] = _core_spots_near(s, c, at)
 	if spots.is_empty():
 		fling_core(s, c, "edge")

@@ -150,12 +150,12 @@ func test_the_game_lays_eight_cores_mirrored_across_the_middle_row() -> void:
 			var tag: String = "map %d seed %d" % [map, seed]
 			assert_eq(s.phase, GameState.PHASE_MULLIGAN, tag)
 			assert_eq(s.cores.size(), 8, tag)
-			# From 23 x 23 up the eight fit at the full gaps; the small maps have no such layout and both gaps shrink
-			# (docs/pitanja.md), which the log says once.
+			# The eight always fit at the map's own gaps (the small maps have smaller ones).
 			var relaxed: Array = _events(s, "setup_gap_relaxed").filter(func(e: Dictionary) -> bool: return e.has("cores"))
-			assert_eq(relaxed.size(), 0 if map >= 23 else 1, "%s: gaps" % tag)
-			var gap: int = s.settings.effective_core_gap() if relaxed.is_empty() else JsonUtil.as_int(relaxed[0]["gap"])
-			var stage_gap: int = MatchSettings.CORE_STAGE_GAP if relaxed.is_empty() else JsonUtil.as_int(relaxed[0]["stage_gap"])
+			assert_eq(relaxed.size(), 0, "%s: gaps" % tag)
+			var gap: int = s.settings.effective_core_gap()
+			var stage_gap: int = 1 if map <= 17 else 2
+			var free_rows: int = {15: 2, 17: 3}.get(map, 4)
 			var kinds: Dictionary = {}
 			var mid: int = (map - 1) / 2
 			for c: CoreState in s.cores:
@@ -165,7 +165,7 @@ func test_the_game_lays_eight_cores_mirrored_across_the_middle_row() -> void:
 				assert_true(c.face_up, "%s: every core lies open" % tag)
 				assert_eq(c.card_id, "", "%s: no card behind it" % tag)
 				assert_eq(c.owner, -1, "%s: nobody's" % tag)
-				assert_true(row >= MatchSettings.CORE_FREE_ROWS and row < map - MatchSettings.CORE_FREE_ROWS,
+				assert_true(row >= free_rows and row < map - free_rows,
 					"%s: %s lies in row %d, inside the rows kept empty" % [tag, c.id, row])
 				assert_ne(row, mid, "%s: none on the middle row" % tag)
 				assert_null(s.stage_at(c.hex), "%s: none on a stage" % tag)
@@ -390,6 +390,21 @@ func test_a_single_core_falls_without_a_question() -> void:
 	assert_true(a.place == CoreState.ON_FIELD or a.holder == FOXTROT)
 
 
+func test_only_a_core_off_a_hero_the_winner_can_hit() -> void:
+	# Foxtrot beats Alpha beside it; Charlie, in the battle from afar, is out of its reach: its core is not on offer.
+	var s: GameState = _battle()
+	var near: CoreState = _give(s, ALPHA, "kb")
+	var far: CoreState = _give(s, CHARLIE, "pwr")
+	var winners: Array[HeroState] = [s.hero(FOXTROT)]
+	var losers: Array[HeroState] = [s.hero(ALPHA), _put(s, CHARLIE, 15, 15)]
+	assert_false(engine.in_range(s, winners[0], losers[1]))
+	engine._offer_core_drop(s, 0, winners, losers)
+	assert_eq(s.pending.size(), 0, "one core left to pick: no question")
+	assert_eq(Array(s.hero(ALPHA).cores), [])
+	assert_eq(Array(s.hero(CHARLIE).cores), [far.id])
+	assert_eq(str(_events(s, "core_knocked_off")[0]["core"]), near.id)
+
+
 func test_no_reach_no_core() -> void:
 	# Charlie (range 4) starts the battle against Golf (range 2) three hexes away: Golf wins on Power, reaches
 	# nobody, hits nobody, and no core falls.
@@ -416,8 +431,14 @@ func test_where_a_knocked_off_core_goes() -> void:
 		var s: GameState = _battle()
 		s.rng_state = seed * 7919
 		var loser: HeroState = s.hero(ALPHA)
-		# A friend with full hands and a friend with room stand in the way; the winner stands two hexes off.
+		# A friend with full hands, a friend with room and a wall stand in the way; the winner stands two hexes off.
+		var w := WallState.new()
+		w.id = "wall:1"
+		w.hexes = [Hex.neighbor(Hex.neighbor(loser.hex, 1), 1)]
+		s.walls.append(w)
 		var full: HeroState = _put(s, BRAVO, 6, 6)
+		full.hex = loser.hex + Hex.DIRECTIONS[4] * 2
+		assert_null(s.hero_at(full.hex, full), "that hex is free")
 		var open: HeroState = _put(s, CHARLIE, 4, 8)
 		_give(s, BRAVO, "pwr")
 		_give(s, BRAVO, "dmg")
@@ -433,20 +454,28 @@ func test_where_a_knocked_off_core_goes() -> void:
 		var at: Vector2i = from
 		var outcome: String = "lands"
 		var taker: HeroState = null
+		var bounced: String = ""
+		var walked: int = 0
 		for _i: int in steps:
 			var next: Vector2i = Hex.neighbor(at, dir)
-			if not s.map().contains(next):
+			if s.wall_at(next) or s.hero_at(next, loser) == full:
+				bounced = "off a wall" if s.wall_at(next) else "off a full hero"
+				dir = (dir + 3) % 6
+				next = Hex.neighbor(at, dir)
+			at = next
+			walked += 1
+			if not s.map().contains(at):
 				outcome = "edge"
 				break
-			var hit: HeroState = s.hero_at(next, loser)
-			if hit != null:
-				if hit == full:
-					outcome = "stopped"
-				else:
-					outcome = "caught"
-					taker = hit
+			taker = s.hero_at(at, loser)
+			if taker != null:
+				outcome = "caught"
 				break
-			at = next
+		if not bounced.is_empty():
+			seen[bounced] = true
+		var path: Array = JsonUtil.as_array(ev["path"])
+		assert_eq(path.size(), walked + 1, "seed %d: the path names every hex" % seed)
+		assert_eq(JsonUtil.as_array(path[-1]), Array(Hex.to_json(at)), "seed %d: and ends where the flight does" % seed)
 		seen[outcome] = true
 		var tag: String = "seed %d dir %d steps %d: %s" % [seed, dir, steps, outcome]
 		match outcome:
@@ -457,18 +486,17 @@ func test_where_a_knocked_off_core_goes() -> void:
 			"edge":
 				assert_eq(c.place, CoreState.ON_FIELD, tag)
 				assert_eq(str(_events(s, "core_scattered")[-1]["why"]), "edge", tag)
-			"stopped":
-				assert_eq(c.fell_from, ALPHA, tag)
-				assert_eq(c.place, CoreState.ON_FIELD, tag)
-				assert_eq(c.hex, at, "%s: it drops where the full hero stopped it" % tag)
-				assert_eq(full.cores.size(), 2, tag)
 			"lands":
 				assert_eq(c.fell_from, ALPHA, tag)
 				assert_eq(c.place, CoreState.ON_FIELD, tag)
-				assert_eq(c.hex, at, tag)
+				# Thrown back right under the hero it fell from, it lies on the nearest free hex.
+				assert_true(c.hex == at if at != from else Hex.distance(c.hex, at) >= 1, tag)
+		assert_eq(full.cores.size(), 2, tag)
 		assert_true(open.cores.size() <= 1, tag)
 	assert_true(seen.has("lands"), "some flights land on an empty hex")
 	assert_true(seen.has("caught"), "some hit a hero with room")
+	assert_true(seen.has("off a wall"), "some bounce off the wall")
+	assert_true(seen.has("off a full hero"), "some bounce off the hero with full hands")
 
 
 func test_a_core_that_would_land_on_a_stage_lies_beside_it() -> void:
