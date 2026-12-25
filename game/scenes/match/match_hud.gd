@@ -47,6 +47,11 @@ signal card_played(card_id: String, hero_id: String)
 signal ability_fired(hero_id: String, card_id: String)
 ## The centre is taken by a band (true) or free again (false): the match waits while it is taken.
 signal announcing_changed(busy: bool)
+## The local winner of a battle clicked the core that falls off the loser (BattleBand).
+signal core_drop_picked(slot: int, core: String)
+## A core that fell in a battle is on the band, not on the table yet; it has come down.
+signal core_held(core: String)
+signal core_landed(core: String)
 ## The KO announcement of these heroes is up (the bands before it gone): Evil Bochet takes them down now.
 signal ko_due(ids: PackedStringArray)
 ## The battle the bar, the scale and the table show changed (see shown_battle).
@@ -402,6 +407,10 @@ var _grouping: bool = false
 var _group: Array[Dictionary] = []
 var _band: Panel
 var _band_tween: Tween
+## Where a core lies on the screen (the match sets it): core id -> Vector2.
+var core_spot: Callable
+## A battle that ended in a tie, until the event that says what comes of it.
+var _tied: Dictionary = {}
 ## How much of state.log has been looked at for banners (-1: not yet, nothing replays).
 var _log_seen: int = -1
 ## The phase last called out by a banner.
@@ -553,6 +562,7 @@ func refresh() -> void:
 	if phase_call:
 		banner("%s PHASE" % _ribbon_phase(state.phase).to_upper(), Palette.PANEL_SOLID, "TURN %d" % state.turn, "", START_BANNER_TIME if state.phase == GameState.PHASE_START else PHASE_BANNER_TIME)
 	_check_ko_hold()
+	_check_core_pick()
 	_refresh_choice()
 	_refresh_ribbon()
 	_refresh_battle_bar()
@@ -974,8 +984,16 @@ func is_announcing() -> bool:
 
 
 ## The KO announcement stands still until the question whether a card answers the KO is answered (KoHold).
+## So does the band of a won battle until a core is picked.
 func waits_for_answer() -> bool:
+	if is_instance_valid(_band) and _band is BattleBand:
+		return (_band as BattleBand).waits()
 	return _ko_hold != null and _ko_hold.frozen and _ko_hold.next.is_empty()
+
+
+## An announcement is up and it is not waiting for anybody's answer: nobody is to do anything now.
+func holds_play() -> bool:
+	return is_announcing() and not waits_for_answer()
 
 
 ## A replay jumped: no band of where it was goes on, and the log up to now is old news.
@@ -1040,7 +1058,7 @@ static func gather_kos(group: Array[Dictionary]) -> Array[Dictionary]:
 static func stands_alone(b: Dictionary) -> bool:
 	var title: String = str(b.get("title", ""))
 	return title == "BATTLE!" or title.begins_with("TIE") or title.ends_with(" PHASE") or not str(b.get("card", "")).is_empty() \
-			or b.has("ko")
+			or b.has("ko") or b.has("fight")
 
 
 ## How loud a band is: the winner names the moment, a KO or a ring-out comes next, then the
@@ -1100,6 +1118,9 @@ static func line_of(b: Dictionary) -> String:
 ## The band on the screen goes out now (a click or Enter: the player has seen enough).
 func skip_banner() -> void:
 	if not _banner_busy or _band == null or not is_instance_valid(_band):
+		return
+	if _band is BattleBand:
+		(_band as BattleBand).hurry()
 		return
 	if _band_tween != null and _band_tween.is_valid():
 		_band_tween.kill()
@@ -5693,6 +5714,9 @@ func _scan_log() -> void:
 		if str(e.get("type", "")) == "battle":
 			_tagging = _battle_tag(e)
 		_banner_for(e)
+	for e: Dictionary in heard:
+		if str(e.get("type", "")) == "core_knocked_off":
+			_core_fell(str(e.get("core", "")))
 	# The energy of the End phase is no longer the battle's.
 	_tagging = {}
 	if not banked.is_empty():
@@ -5718,6 +5742,8 @@ func _banner_for(e: Dictionary) -> void:
 			if ids.is_empty() and index >= 0 and index < state.battles.size():
 				ids = JsonUtil.as_strings(state.battles[index].get("heroes", []))
 			var sides: Array[String] = ["", ""]
+			var members: Array[PackedStringArray] = [PackedStringArray(), PackedStringArray()]
+			var powers: Array = [0, 0]
 			var best: int = -1
 			var best_pow: int = -1
 			var tie: bool = false
@@ -5727,25 +5753,35 @@ func _banner_for(e: Dictionary) -> void:
 					var h: HeroState = state.hero(hid)
 					if h != null and state.team_of(h.owner) == t:
 						names.append(hero_name(h).to_upper())
+						members[t].append(hid)
 				# Keys are ints from the engine, strings after a replay or the network.
 				var pw: int = 0
 				for k: Variant in power:
 					if str(k) == str(t):
 						pw = JsonUtil.as_int(power[k])
 				sides[t] = "%s\n%d" % [" + ".join(names), pw]
+				powers[t] = pw
 				if pw > best_pow:
 					best_pow = pw
 					best = t
 					tie = false
 				elif pw == best_pow:
 					tie = true
-			banner("BATTLE!", Palette.ACCENT, sides[0], sides[1], BATTLE_BANNER_TIME)
-			# Who won, said on its own for two seconds (playtest 2026-10-30).
-			if not tie and best >= 0:
-				var who: String = sides[best].get_slice("\n", 0)
-				banner("%s %s THE FIGHT!" % [who, "WINS" if not who.contains(" + ") else "WIN"], Palette.team(best).darkened(0.2), "",
-					_half_hp_line(JsonUtil.as_dict(e.get("hp", {})), best), 2.0)
-			battle_resolved.emit(index, -1 if tie else best)
+			# The rules say who won: the stronger side does not when one of its heroes gave the battle up. (A replay
+			# from before 2026-12-25 does not say it.)
+			var winner: int = JsonUtil.as_int(e["winner"], -1) if e.has("winner") else -1 if tie else best
+			var fight: Dictionary = {"kind": BattleBand.FAR if JsonUtil.as_bool(e.get("far", false)) else BattleBand.WON, "sides": [Array(members[0]), Array(members[1])],
+				"power": powers, "winner": winner, "hits": JsonUtil.as_array(e.get("hits", [])),
+				"cores": JsonUtil.as_array(e.get("cores", [])), "by": JsonUtil.as_int(e.get("by", -1), -1)}
+			_tied = fight if winner == -1 else {}
+			if winner >= 0:
+				_fight_band(fight)
+				var half: String = _half_hp_line(JsonUtil.as_dict(e.get("hp", {})), winner)
+				if not half.is_empty():
+					toast(half.replace("\n", " "), Palette.GOLD, 2.6)
+			elif winner == -2:
+				banner("BATTLE!", Palette.ACCENT, sides[0], sides[1] + "\nNOBODY WINS", BATTLE_BANNER_TIME)
+			battle_resolved.emit(index, maxi(winner, -1))
 		"damage":
 			# A battle's hit, said out loud: who takes how much (playtest 2026-10-30).
 			var amount: int = JsonUtil.as_int(e.get("amount", 0))
@@ -5799,14 +5835,93 @@ func _banner_for(e: Dictionary) -> void:
 		"battle_locked":
 			# A tie (GDD 10): nobody is hurt, the heroes stay locked and fight again next turn.
 			# The band says it all (Marko 2026-11-09: the straw line above said the same a second early).
-			banner("TIE!", Palette.GOLD, _heroes_line(e).to_upper(), "SAME POWER · FIGHT AGAIN NEXT TURN", BATTLE_BANNER_TIME)
+			_tie_band(BattleBand.TIE)
 		"battle_lock_left":
 			if JsonUtil.as_bool(e.get("ended", false)):
 				toast("%s: out of range, the tied battle is over" % _heroes_and(e))
 			else:
 				toast("%s: out of range, leaves the tied battle" % _heroes_and(e))
 		"battle_tie_break":
-			banner("TIE AGAIN!", Palette.ACCENT, _heroes_line(e).to_upper(), "BOTH KNOCKED BACK", BATTLE_BANNER_TIME)
+			_tie_band(BattleBand.AGAIN)
+
+
+## The two bands of a battle (BattleBand), queued like any other. With the bands off it still comes when the core that
+## falls is to be picked here.
+func _fight_band(fight: Dictionary) -> void:
+	if GameSettings.banners() == "off" and (replay or JsonUtil.as_array(fight.get("cores", [])).size() < 2 or not local_slots.has(JsonUtil.as_int(fight.get("by", -1), -1))):
+		return
+	var b: Dictionary = {"title": "BATTLE", "color": Palette.ACCENT, "left": "", "right": "", "hold": BATTLE_BANNER_TIME,
+		"lines": PackedStringArray(), "card": "", "parts": PackedStringArray(), "fight": fight}
+	if not _tagging.is_empty():
+		b["battle"] = _tagging
+	if _grouping:
+		_group.append(b)
+		return
+	_banners.append(b)
+	if not _banner_busy:
+		_next_banner()
+
+
+## The battle whose event has just gone by was a tie.
+func _tie_band(kind: String) -> void:
+	if _tied.is_empty():
+		return
+	_tied["kind"] = kind
+	_fight_band(_tied)
+	_tied = {}
+
+
+func _fight_show(b: Dictionary) -> bool:
+	var fight: Dictionary = JsonUtil.as_dict(b["fight"])
+	for side: Variant in JsonUtil.as_array(fight.get("sides", [])):
+		if JsonUtil.as_array(side).is_empty():
+			return false
+	var show := BattleBand.new(self, fight)
+	_band = show
+	_band_tween = null
+	show.picked.connect(func(core: String) -> void: core_drop_picked.emit(JsonUtil.as_int(fight.get("by", -1), -1), core))
+	show.landed.connect(func(core: String) -> void: core_landed.emit(core))
+	show.over.connect(func() -> void:
+		show.queue_free()
+		if _band == show:
+			_band = null
+			_next_banner())
+	_banner_layer.add_child(show)
+	show.fell(str(fight.get("fell", "")))
+	return true
+
+
+## A core was knocked off: it flies from the band of its battle, which may still be waiting its turn.
+func _core_fell(core: String) -> void:
+	var waiting: Array[Dictionary] = _banners + _group
+	if is_instance_valid(_band) and _band is BattleBand and _now.has("fight"):
+		waiting.push_front(_now)
+	for b: Dictionary in waiting:
+		if not b.has("fight"):
+			continue
+		var fight: Dictionary = b["fight"]
+		for c: Variant in JsonUtil.as_array(fight.get("cores", [])):
+			if str(JsonUtil.as_dict(c).get("core", "")) == core and not fight.has("fell"):
+				fight["fell"] = core
+				core_held.emit(core)
+				if is_same(b, _now):
+					(_band as BattleBand).fell(core)
+				return
+
+
+## A core to pick here and no band to pick it on (a match opened in the middle of it): the band of the last battle.
+func _check_core_pick() -> void:
+	if state == null or state.pending.is_empty() or replay or str(state.pending[0].get("type", "")) != RulesEngine.DECISION_DROP_CORE \
+			or not local_slots.has(JsonUtil.as_int(state.pending[0].get("player", -1), -1)):
+		return
+	var known: Array[Dictionary] = _banners + _group
+	known.append(_now)
+	if known.any(func(b: Dictionary) -> bool: return b.has("fight")):
+		return
+	for i: int in range(state.log.size() - 1, -1, -1):
+		if str(state.log[i].get("type", "")) == "battle":
+			_banner_for(state.log[i])
+			return
 
 
 func _next_banner() -> void:
@@ -5831,6 +5946,10 @@ func _next_banner() -> void:
 	if not str(b.get("card", "")).is_empty() and not JsonUtil.as_bool(b.get("pop", false)) and _combo_show(b):
 		return
 	if b.has("ko") and _ko_show(b):
+		return
+	if b.has("fight"):
+		if not _fight_show(b):
+			_next_banner()
 		return
 	if b.has("ko_hold") and _ko_hold_show(b):
 		return

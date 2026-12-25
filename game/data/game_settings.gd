@@ -437,6 +437,15 @@ static func stage_strip(own: bool = true) -> bool:
 const BANNER_MODES: Array[String] = ["all", "moments", "off"]
 
 
+## The heroes in the bands of a battle and a ring-out: their figures or their pictures (Marko 2026-12-24).
+const BATTLE_LOOKS: Array[String] = ["figures", "portraits"]
+
+
+static func battle_look() -> String:
+	var v: String = str(_config().get_value("display", "battle_look", "figures"))
+	return v if BATTLE_LOOKS.has(v) else "figures"
+
+
 static func banners() -> String:
 	var v: String = str(_config().get_value("display", "banners", "all"))
 	return v if BANNER_MODES.has(v) else "all"

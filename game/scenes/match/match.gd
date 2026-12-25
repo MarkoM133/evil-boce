@@ -797,6 +797,23 @@ func _build_hud() -> void:
 		if not _bodies.has(id) or cam.camera.is_position_behind(_bodies[id].global_position):
 			return hud.size * 0.5
 		return hud.get_global_transform_with_canvas().affine_inverse() * cam.camera.unproject_position(_bodies[id].global_position)
+	hud.core_spot = func(id: String) -> Vector2:
+		var c: CoreState = state.core(id)
+		var at: Vector3 = Vector3.ZERO
+		if c != null and not c.holder.is_empty() and _bodies.has(c.holder):
+			at = _bodies[c.holder].global_position
+		elif c != null and c.place == CoreState.ON_FIELD:
+			at = arena.hex_center(c.hex)
+		if cam.camera.is_position_behind(at):
+			return hud.size * 0.5
+		return hud.get_global_transform_with_canvas().affine_inverse() * cam.camera.unproject_position(at)
+	hud.core_drop_picked.connect(func(slot: int, core: String) -> void: _apply(Move.make(Move.CHOOSE, slot, {"value": core})))
+	hud.core_held.connect(func(core: String) -> void:
+		_core_away[core] = true
+		_core_flights.erase(core)
+		if _core_tokens.has(core):
+			_core_tokens[core].visible = false)
+	hud.core_landed.connect(_core_is_there)
 	hud.no_hero_pressed.connect(func(slot: int) -> void: _apply(Move.make(Move.SELECT, slot, {"hero": ""})))
 	hud.card_pressed.connect(func(slot: int, cid: String, hero_id: String) -> void:
 		var data: Dictionary = {"card": cid}
@@ -5240,7 +5257,7 @@ func _run_clock(delta: float) -> void:
 			_clocks.clear()
 		hud.set_clock(-1, "")
 		return
-	var frozen: bool = _runner.is_running() or _launching or _phase_hold > 0.0 or hud.is_announcing() \
+	var frozen: bool = _runner.is_running() or _launching or _phase_hold > 0.0 or hud.holds_play() \
 			or (net_role == "host" and net_host.paused) or (net_role == "client" and not hud.net_paused.is_empty()) \
 			or (net_role.is_empty() and (_menu.visible or _bug_box != null))
 	if net_role != "client":
@@ -5318,7 +5335,7 @@ func _run_bots(delta: float) -> void:
 	# Bots wait for the bands in the middle too, so the table and the words stay in step.
 	if bots.is_empty() or state.is_over() or _runner.is_running() or _launching or _menu.visible or _phase_hold > 0.0 \
 			or (net_role.is_empty() and _bug_box != null) \
-			or hud.is_announcing():
+			or hud.holds_play():
 		return
 	_bot_wait -= delta
 	if _bot_wait > 0.0:
@@ -6278,6 +6295,60 @@ func demo_core_battle() -> void:
 	state.battles = [{"heroes": ids, "resolved": false, "winner_team": -1, "tie": false}]
 	state.battle_index = 0
 	_range_key = "-"
+	_sync()
+
+
+## Screenshot helper: a battle of `mine` heroes against `theirs` is decided. `who`: the winner (0 or 1), 2 a tie, 3 the
+## second tie. `far`: nobody is in reach. `each`: cores on every loser, the kinds in turn.
+func demo_fight(mine: int, theirs: int, who: int, far: bool = false, each: int = 0) -> void:
+	demo_spent_cores()
+	hud.local_slots = PackedInt32Array([0])
+	state.mines.clear()
+	var mid: Vector2i = arena.hex_at(Vector3.ZERO)
+	var ids := PackedStringArray()
+	var spots: Array[Vector2i] = [Vector2i(-1, 1), Vector2i(-2, 0), Vector2i(-1, 2), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, 1)]
+	var kinds: Array[String] = ["kb", "giant", "dmg", "pwr", "en", "dmg"]
+	for side: int in 2:
+		var own: Array[HeroState] = state.heroes_of(side)
+		for i: int in (mine if side == 0 else theirs):
+			var h: HeroState = own[i]
+			h.zone = HeroState.ZONE_MAP
+			h.hex = mid + spots[side * 3 + i] + (Vector2i(5, -3) if far and side == 1 else Vector2i.ZERO)
+			h.tie_turns = 1 if who == 3 else 0
+			ids.append(h.id)
+			h.cores = PackedStringArray()
+			for k: int in (each if side != who else 0):
+				var c := CoreState.new()
+				c.id = "core:f%d%d" % [i, k]
+				c.kind = kinds[(i * each + k) % kinds.size()]
+				c.owner = -1
+				c.place = CoreState.ON_HERO
+				c.holder = h.id
+				c.face_up = true
+				state.cores.append(c)
+				h.cores.append(c.id)
+	state.turn = 4
+	state.active = {0: state.heroes_of(0)[0].id, 1: state.heroes_of(1)[0].id}
+	state.phase = GameState.PHASE_BATTLE
+	state.to_act = 0
+	state.pending.clear()
+	state.battles = [{"heroes": ids, "resolved": false, "winner_team": -1, "tie": false}]
+	state.battle_index = 0
+	var power: Array[int] = [0, 0]
+	for h: HeroState in state.heroes:
+		if ids.has(h.id):
+			power[h.owner] += engine.stat(state, h, "pwr")
+	var want: Array[int] = [2000 if who == 0 else 0, 2000 if who == 1 else 0]
+	for side: int in 2:
+		var need: int = maxi(0, power[1 - side] + want[side] - power[side]) if side == who or who > 1 else 0
+		state.heroes_of(side)[0].turn_bonus["pwr"] = need
+	_range_key = "-"
+	_sync()
+	hud.battle_cam = true
+
+
+func demo_fight_go() -> void:
+	engine._resolve_battle(state, 0)
 	_sync()
 
 

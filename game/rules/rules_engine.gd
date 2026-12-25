@@ -2609,6 +2609,10 @@ func _resolve_battle(s: GameState, index: int) -> void:
 		fighters.append(h.id)
 		hp_then[h.id] = [h.hp, max_hp(s, h)]
 	s.event("battle", {"index": index, "power": power.duplicate(), "heroes": fighters, "hp": hp_then.duplicate(true)})
+	# How it ended goes into the event as it is worked out: "winner" (a team; -1 a tie, -2 nobody), then "hits" (the DMG
+	# of each winner that reaches a loser), "far" (nobody does), "cores" (what the losers may drop) and "by" (who picks).
+	var told: Dictionary = s.log[-1]
+	told["winner"] = -2 if best < 0 else -1 if tie else best
 	# A hero that gave the battle up leaves its friends in it to lose it (Marko and the other author, 2026-11-23): its
 	# side cannot win, they take the hit as losers, it goes unhit and is ringed out after the battle.
 	if best < 0:
@@ -2631,7 +2635,9 @@ func _resolve_battle(s: GameState, index: int) -> void:
 			losers.append(h)
 	# Spent cores: a win that reaches someone knocks one core off the losing side, before the hits.
 	if s.settings.spent_cores():
-		_offer_core_drop(s, index, winners, losers)
+		_offer_core_drop(s, index, winners, losers, told)
+	var dealt: Array = []
+	told["hits"] = dealt
 	# Each winner that reaches a loser hits with its own DMG; the loser picks the target.
 	for w: HeroState in winners:
 		var targets: Array = []
@@ -2649,6 +2655,7 @@ func _resolve_battle(s: GameState, index: int) -> void:
 		if fx.hold_hit_effect(s, w) != null:
 			fx.offer_hold_hit(s, w)
 		var amount: int = stat(s, w, "dmg")
+		dealt.append(amount)
 		# An Assist that may go to the graveyard in place of a small hit is offered first.
 		fx.offer_shields(s, targets, amount)
 		# FULL_HIT (Divine Departure, 2026-11-05): the whole hit lands on the hero, none on cards from the hand.
@@ -2664,6 +2671,7 @@ func _resolve_battle(s: GameState, index: int) -> void:
 				"type": DECISION_DAMAGE, "player": s.hero(str(hit_targets[0])).owner, "winner": w.id,
 				"amount": amount, "targets": hit_targets, "min_hero": min_hero,
 			})
+	told["far"] = dealt.is_empty() and losers.any(func(l: HeroState) -> bool: return not l.has_status("flee"))
 
 
 ## After every damage decision: knockback, then the next battle.
@@ -3729,7 +3737,8 @@ func _hand_moves(s: GameState, h: HeroState, target: HeroState, hex: Vector2i) -
 
 ## A battle is won and a winner reaches a loser: one core falls off the losing side, the winner's pick (asked when
 ## the losers carry more than one; the player of the winner with the most Power picks). No reach, no hit, no core.
-func _offer_core_drop(s: GameState, index: int, winners: Array[HeroState], losers: Array[HeroState]) -> void:
+## `told`: the battle's event, which says what may fall and who picks.
+func _offer_core_drop(s: GameState, index: int, winners: Array[HeroState], losers: Array[HeroState], told: Dictionary) -> void:
 	var picker: HeroState = null
 	# Only off a loser some winner can hit (Marko 2026-12-25), as with the hit itself.
 	var options: Array = []
@@ -3747,6 +3756,11 @@ func _offer_core_drop(s: GameState, index: int, winners: Array[HeroState], loser
 		return
 	if options.is_empty():
 		return
+	var may_fall: Array = []
+	for cid: String in options:
+		may_fall.append({"core": cid, "kind": s.core(cid).kind, "hero": s.core(cid).holder})
+	told["cores"] = may_fall
+	told["by"] = picker.owner
 	if options.size() == 1:
 		_knock_core_off(s, index, str(options[0]), picker.owner)
 		return

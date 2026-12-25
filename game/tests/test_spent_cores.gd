@@ -398,7 +398,9 @@ func test_only_a_core_off_a_hero_the_winner_can_hit() -> void:
 	var winners: Array[HeroState] = [s.hero(FOXTROT)]
 	var losers: Array[HeroState] = [s.hero(ALPHA), _put(s, CHARLIE, 15, 15)]
 	assert_false(engine.in_range(s, winners[0], losers[1]))
-	engine._offer_core_drop(s, 0, winners, losers)
+	var told: Dictionary = {}
+	engine._offer_core_drop(s, 0, winners, losers, told)
+	assert_eq(JsonUtil.as_array(told["cores"]), [{"core": near.id, "kind": "kb", "hero": ALPHA}])
 	assert_eq(s.pending.size(), 0, "one core left to pick: no question")
 	assert_eq(Array(s.hero(ALPHA).cores), [])
 	assert_eq(Array(s.hero(CHARLIE).cores), [far.id])
@@ -422,6 +424,44 @@ func test_no_reach_no_core() -> void:
 	assert_eq(_events(s, "out_of_reach").size(), 1)
 	assert_eq(_events(s, "core_knocked_off").size(), 0)
 	assert_eq(s.hero(CHARLIE).cores.size(), 1)
+
+
+func test_the_battle_event_says_how_it_ended() -> void:
+	# The band of a battle is told by its event: who won, the DMG that lands, what may fall and who picks.
+	var s: GameState = _battle()
+	var a: CoreState = _give(s, ALPHA, "kb")
+	var b: CoreState = _give(s, ALPHA, "pwr")
+	s.hero(FOXTROT).turn_bonus["pwr"] = 9000
+	_pass_round(s)
+	var e: Dictionary = _events(s, "battle")[0]
+	assert_eq([e["winner"], e["by"], e["far"]], [1, 1, false])
+	assert_eq(JsonUtil.as_array(e["hits"]), [engine.stat(s, s.hero(FOXTROT), "dmg")])
+	assert_eq(JsonUtil.as_array(e["cores"]).map(func(c: Dictionary) -> String: return c["core"]), [a.id, b.id])
+	assert_eq(str(s.pending[0]["type"]), RulesEngine.DECISION_DROP_CORE, "two to pick from: the winner is asked")
+
+
+func test_the_stronger_side_that_gives_up_did_not_win() -> void:
+	var s: GameState = _battle()
+	s.hero(ALPHA).turn_bonus["pwr"] = 9000
+	s.hero(ALPHA).statuses["flee"] = 1
+	_pass_round(s)
+	var e: Dictionary = _events(s, "battle")[0]
+	assert_eq(JsonUtil.as_int(e["winner"]), 1, "more Power, but it gave the battle up")
+	assert_eq([JsonUtil.as_array(e["hits"]), e["far"]], [[], false], "nobody left to hit is not out of reach")
+	var t: GameState = _battle()
+	t.hero(ALPHA).statuses["flee"] = 1
+	t.hero(FOXTROT).statuses["flee"] = 1
+	_pass_round(t)
+	assert_eq(JsonUtil.as_int(_events(t, "battle")[0]["winner"]), -2, "nobody wins")
+
+
+func test_a_tie_says_so_in_the_event() -> void:
+	var s: GameState = _battle()
+	var diff: int = engine.stat(s, s.hero(ALPHA), "pwr") - engine.stat(s, s.hero(FOXTROT), "pwr")
+	s.hero(FOXTROT if diff > 0 else ALPHA).turn_bonus["pwr"] = absi(diff)
+	_pass_round(s)
+	assert_eq(JsonUtil.as_int(_events(s, "battle")[0]["winner"]), -1)
+	assert_eq(_events(s, "battle_locked").size(), 1)
 
 
 func test_where_a_knocked_off_core_goes() -> void:

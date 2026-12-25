@@ -15,6 +15,9 @@ func test_battle_and_ties_stand_alone() -> void:
 	assert_true(Hud.stands_alone(_b("TIE AGAIN!")))
 	assert_true(Hud.stands_alone(_b("ROLL PHASE", "TURN 3")))
 	assert_false(Hud.stands_alone(_b("KO", "", "SHANKS")))
+	var fight: Dictionary = _b("BATTLE")
+	fight["fight"] = {"winner": 0}
+	assert_true(Hud.stands_alone(fight), "the band of a battle (BattleBand) is not merged into another")
 	assert_false(Hud.stands_alone(_b("GIORNO WINS THE FIGHT!")))
 
 
