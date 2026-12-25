@@ -58,16 +58,16 @@ func spend(kind: String, at: Vector3, r: float, who: String, ours: bool, side: C
 func wave(at: Vector3, reach: float) -> void:
 	var tones: Array[Color] = [Color("d9c4ff"), PURPLE, Color("6a3df0")]
 	for i: int in 3:
-		_ring(at + Vector3(0, 0.14 + 0.02 * i, 0), 0.05, reach, 0.55, 0.13 * i, tones[i])
+		ring(at + Vector3(0, 0.14 + 0.02 * i, 0), 0.05, reach, 0.55, 0.13 * i, tones[i])
 
 
 ## A core is down on the table: two rings say where.
 func landed(at: Vector3, kind: String, far: float) -> void:
 	for i: int in 2:
-		_ring(at + Vector3(0, 0.12, 0), 0.9, 2.4 * far, 0.8, 0.28 * i, tone(kind).lightened(0.3))
+		ring(at + Vector3(0, 0.12, 0), 0.9, 2.4 * far, 0.8, 0.28 * i, tone(kind).lightened(0.3))
 
 
-func _ring(at: Vector3, from: float, to: float, time: float, wait: float, color: Color) -> void:
+func ring(at: Vector3, from: float, to: float, time: float, wait: float, color: Color) -> void:
 	var m := MeshInstance3D.new()
 	m.mesh = _hoop_mesh()
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

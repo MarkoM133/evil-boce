@@ -148,6 +148,8 @@ var _hopping: Dictionary[String, bool] = {}
 ## Screenshot helper demo_companion_push: its roll is only printed, and the token's own result applied.
 var _demo_outcome: bool = false
 var _core_tokens: Dictionary[String, Node3D] = {}
+## The mines drawn under the cores: [core, node].
+var _mine_things: Array[Array] = []
 var _hovered: String = ""
 ## The flags of claimed stages by stage id (_sync_flags), and whether the table has been drawn once (a
 ## stage already claimed then has its flag up, it does not rise).
@@ -195,6 +197,23 @@ var _core_flights: Dictionary[String, Dictionary] = {}
 ## Cores being spent (_note_spends): how much of the log has been read, the seconds until each reaches its hero's ball
 ## (read once, by the flight back onto the table), and how long the table still shows it.
 var _core_fx: CoreFx
+var _mine_fx: MineFx
+var _arrival: CoreArrival
+## Mines the table has shown going off already: core -> when (_pulse_t). The log tells of them later.
+var _boomed: Dictionary[String, float] = {}
+## Cores this screen's balls ran into, core -> the ball: a guest hears of the mines from the host (_on_net_mines).
+var _ran_into: Dictionary[String, String] = {}
+## Online guest: mines the host said go off, before this screen's ball got there.
+var _mines_told: Dictionary[String, Array] = {}
+## Cores that are still shown on their way by the effects; the table's own stands there when they are done.
+var _core_away: Dictionary[String, bool] = {}
+## What waits for the bands to go: one of Bochet's cores arriving, a crystal bursting.
+var _shows: Array[Callable] = []
+## The mines on the table as they were last drawn; a new one comes up out of the ground.
+var _mines_drawn: Dictionary[String, bool] = {}
+## The camera went to the core being mined.
+var _mine_cam: bool = false
+var _mine_hover: String = ""
 var _spend_log: int = -1
 var _spent_in: Dictionary[String, float] = {}
 var _spend_busy: float = 0.0
@@ -374,6 +393,7 @@ func _ready() -> void:
 		net_client.state_received.connect(func(_s: GameState) -> void: _on_net_state())
 		net_client.move_refused.connect(func(_m: Dictionary, why: String) -> void: hud.toast(why, Palette.FG))
 		net_client.balls_received.connect(_on_net_balls)
+		net_client.mines_received.connect(_on_net_mines)
 		net_client.clocks_received.connect(_on_net_clocks)
 		net_client.paused_changed.connect(_on_net_pause)
 		net_client.player_changed.connect(func(_slot: int, name: String, on: bool) -> void:
@@ -453,6 +473,14 @@ func _ready() -> void:
 	_core_fx = CoreFx.new()
 	_core_fx.name = "CoreFx"
 	add_child(_core_fx)
+	_mine_fx = MineFx.new(_core_fx)
+	_mine_fx.name = "MineFx"
+	_mine_fx.shake = func(k: float) -> void: cam.shake(k, 0.35)
+	add_child(_mine_fx)
+	_arrival = CoreArrival.new()
+	_arrival.name = "CoreArrival"
+	_arrival.shake = func(k: float) -> void: cam.shake(k, 0.25)
+	add_child(_arrival)
 	_stage_locks.setup(arena, tuning.hex_size)
 	_walk_pick = Node3D.new()
 	_walk_pick.name = "WalkPick"
@@ -760,6 +788,8 @@ func _build_hud() -> void:
 	hud.pass_pressed.connect(func(slot: int) -> void: _apply(Move.make(Move.PASS, slot)))
 	hud.keep_pressed.connect(func(slot: int, keep: bool) -> void: _apply(Move.make(Move.MULLIGAN, slot, {"keep": keep})))
 	hud.core_pressed.connect(_on_core_pressed)
+	hud.mine_picked.connect(func(slot: int, core: String, kind: String) -> void:
+		_apply(Move.make(Move.PLANT_MINE, slot, {"core": core, "kind": kind})))
 	hud.focus_changed.connect(func() -> void:
 		_range_key = "-"
 		_refresh_target_fx())
@@ -1716,6 +1746,8 @@ func _sync() -> void:
 	if state.is_over():
 		_refresh_series()
 	hud.refresh()
+	if _mine_cam and hud.mine_core.is_empty():
+		_follow_mine_core()
 	if _replay != null or net_role == "client":
 		# Watching, or a guest: nothing moves by itself; balls follow what the host sends.
 		hud.rolling = net_role == "client" and (state.awaiting_roll or not state.pending_knockbacks.is_empty())
@@ -3202,6 +3234,7 @@ func _rebuild_tokens() -> void:
 	for c: Node in _tokens.get_children():
 		c.queue_free()
 	_core_tokens.clear()
+	_mine_things.clear()
 	_find_core_flights()
 	for st: StageState in state.stages:
 		# A stage in the air carries its own picture (_fly_stage).
@@ -3220,8 +3253,16 @@ func _rebuild_tokens() -> void:
 		_core_tokens[c.id] = token
 		if state.settings.spent_cores():
 			var under: Array[String] = _mines_seen(c.id)
+			if _core_away.has(c.id):
+				token.visible = false
 			for kind: String in under:
 				var thing: Node3D = CoreLooks.mine(kind)
+				var drawn: String = c.id + kind
+				if not _mines_drawn.has(drawn) and not _quiet and not _core_flights.has(c.id):
+					thing.scale = Vector3.ONE * 0.01
+					thing.create_tween().tween_property(thing, "scale", Vector3.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				_mines_drawn[drawn] = true
+				_mine_things.append([c.id, thing])
 				# Under a core on its way there is nothing to see yet; it comes back with the next redraw.
 				thing.position = arena.hex_center(c.hex) + Vector3(0, 0.02, 0)
 				thing.visible = not _core_flights.has(c.id)
@@ -3404,7 +3445,7 @@ func _find_core_flights() -> void:
 		_core_seen[c.id] = {"on": "", "at": at}
 		var spent_in: float = _spent_in.get(c.id, 0.0)
 		_spent_in.erase(c.id)
-		if _quiet or (was.is_empty() and state.turn > 0):
+		if _quiet or _core_away.has(c.id) or (was.is_empty() and state.turn > 0):
 			_core_flights.erase(c.id)
 			continue
 		if was.is_empty():
@@ -3479,9 +3520,15 @@ func _note_spends() -> void:
 	_spend_wait = 0.0
 	if _quiet or _spend_log < 0 or n < _spend_log or not state.settings.spent_cores():
 		_spend_log = n
+		_boomed.clear()
+		_core_away.clear()
+		_shows.clear()
+		_mine_fx.clear()
+		_arrival.clear()
 		return
 	var last: float = 0.0
 	var last_wait: float = 0.0
+	var told: Array[String] = []
 	for i: int in range(_spend_log, n):
 		var e: Dictionary = state.log[i]
 		match str(e.get("type", "")):
@@ -3504,6 +3551,16 @@ func _note_spends() -> void:
 				_core_fx.spend(kind, at, _bodies[h.id].radius(), hud.hero_name(h).get_slice(",", 0), hud.local_slots.has(slot) or hud.local_slots.is_empty() and side == 0,
 					Palette.team(side), last, _word_size(), Vector3(0, 0, -1 if cam.is_flipped() else 1))
 				get_tree().create_timer(last).timeout.connect(func() -> void: cam.shake(0.25, 0.25))
+			"mines_set_off":
+				_note_mines(e)
+				told.append(str(e.get("core", "")))
+			"core_scattered":
+				if str(e.get("why", "")) == "gulp":
+					_spit_core(str(e.get("core", "")), JsonUtil.as_hex(e.get("hex", null)))
+			"bochet_core":
+				_show_arrival(str(e.get("core", "")), str(e.get("kind", "")), JsonUtil.as_hex(e.get("hex", null)))
+			"bochet_core_unlocked":
+				_show_unlock(e)
 			"bochet_wave":
 				var w: HeroState = state.hero(str(e.get("hero", "")))
 				if w != null and _bodies.has(w.id):
@@ -3520,7 +3577,173 @@ func _note_spends() -> void:
 					_spend_busy = maxf(_spend_busy, last + CoreFx.HAND_AFTER + Bochet.CARRY_TIME + 0.2)
 					_carried[t.id] = true
 					_carry_by_hand(t.id, arena.hex_center(JsonUtil.as_hex(e.get("hex", null))), last + CoreFx.HAND_AFTER)
+	# Told and shown: the same core may be mined again.
+	for core: String in told:
+		_boomed.erase(core)
+		_mines_told.erase(core)
 	_spend_log = n
+
+
+## Which way is down the screen along the table.
+func _screen_down() -> Vector3:
+	return Vector3(0, 0, -1 if cam.is_flipped() else 1)
+
+
+## Follows the middle of a hero's ball, for the effects.
+func _ball_at(id: String) -> Callable:
+	var b: BallBody = _bodies.get(id)
+	return func() -> Vector3: return Vector3(b.global_position.x, b.radius(), b.global_position.z) if is_instance_valid(b) else Vector3.ZERO
+
+
+## A ball has just run into a core that it takes: the core jumps into it and the mines under it go off.
+func _core_taken(core: String, ball: String, _info: Dictionary) -> void:
+	var c: CoreState = state.core(core)
+	var tok: Node3D = _core_tokens.get(core)
+	if c == null or tok == null or not tok.visible or not CoreLooks.NAMES.has(c.kind):
+		_hide_core(core)
+		return
+	_ran_into[core] = ball
+	var mines: Array = _mines_told.get(core, [])
+	_mines_told.erase(core)
+	if mines.is_empty():
+		mines = engine.mines_under(state, core).filter(func(m: Dictionary) -> bool: return m.has("kind"))
+	if net_role == "host" and not mines.is_empty():
+		net_host.send_mines(core, mines.map(func(m: Dictionary) -> Dictionary: return {"kind": m.get("kind", ""), "owner": m.get("owner", -1)}))
+	var at: Vector3 = tok.position
+	_hide_core(core)
+	_blow(core, c.kind, at, ball, mines)
+
+
+## Online guest: the host's table set off the mines under `core`.
+func _on_net_mines(core: String, mines: Array) -> void:
+	var c: CoreState = state.core(core)
+	if c == null or not state.settings.spent_cores() or _boomed.has(core):
+		return
+	if not _ran_into.has(core):
+		_mines_told[core] = mines
+		return
+	var at: Vector3 = _core_tokens[core].position if _core_tokens.has(core) else arena.hex_center(c.hex)
+	_blow(core, c.kind, at, _ran_into[core], mines, false)
+
+
+## The core at `at` goes into the ball of `hero` (`takes`), and the mines under it go off.
+func _blow(core: String, kind: String, at: Vector3, hero: String, mines: Array, takes: bool = true) -> void:
+	var list: Array[Dictionary] = []
+	var gulp: bool = false
+	for x: Variant in mines:
+		var m: Dictionary = JsonUtil.as_dict(x)
+		var what: String = str(m.get("kind", ""))
+		if not CoreLooks.MINE_NAMES.has(what):
+			continue
+		gulp = gulp or what == "gulp"
+		list.append({"kind": what, "owner": Palette.team(maxi(state.team_of(JsonUtil.as_int(m.get("owner", -1), -1)), 0))})
+	if not gulp and takes and _bodies.has(hero):
+		_mine_fx.take(kind, at, _ball_at(hero))
+	if list.is_empty():
+		return
+	_boomed[core] = _pulse_t
+	for x: Array in _mine_things:
+		var thing: Node3D = x[1]
+		if str(x[0]) == core and is_instance_valid(thing):
+			thing.visible = false
+	_mine_fx.boom(list, kind, at, _ball_at(hero) if _bodies.has(hero) else Callable(), tuning.hex_spacing() * (MatchSettings.MINE_REACH + 0.55), _word_size(), _screen_down())
+	_spend_busy = maxf(_spend_busy, MineFx.LASTS - 0.9)
+
+
+## The log says mines went off: new only when no ball of this table showed it (a card moved a hero there).
+func _note_mines(e: Dictionary) -> void:
+	var core: String = str(e.get("core", ""))
+	if _boomed.has(core):
+		return
+	var c: CoreState = state.core(core)
+	if c != null:
+		_blow(core, c.kind, arena.hex_center(JsonUtil.as_hex(e.get("hex", null))) + Vector3(0, 0.06, 0), str(e.get("hero", "")), JsonUtil.as_array(e.get("mines", [])))
+
+
+## A GULP throws the core out at `hex`, once it has gone down with it.
+func _spit_core(core: String, hex: Vector2i) -> void:
+	var c: CoreState = state.core(core)
+	if c == null:
+		return
+	var since: float = _boomed.get(core, _pulse_t)
+	var wait: float = clampf(MineFx.EATEN - (_pulse_t - since), 0.05, MineFx.EATEN)
+	_core_away[core] = true
+	_spend_busy = maxf(_spend_busy, wait + MineFx.SPAT + 0.5)
+	_mine_fx.spit(c.kind, arena.hex_center(hex), wait, _word_size(), func() -> void: _core_is_there(core))
+
+
+## The effects are done with a core: the table's own stands there now.
+func _core_is_there(core: String) -> void:
+	_core_away.erase(core)
+	if _core_tokens.has(core) and not _core_flights.has(core):
+		_core_tokens[core].visible = true
+	if not _mines_seen(core).is_empty():
+		_rebuild_tokens()
+
+
+## One of Bochet's cores comes out of the whirl (pick L3c) once the bands of the new turn are gone.
+func _show_arrival(core: String, kind: String, hex: Vector2i) -> void:
+	_core_away[core] = true
+	_shows.append(func() -> void:
+		_spend_busy = maxf(_spend_busy, CoreArrival.SHUT)
+		_arrival.fly(kind, arena.hex_center(state.map().center_cell()), arena.hex_center(hex), _word_size(), _screen_down(), func() -> void: _core_is_there(core)))
+
+
+## Its crystal bursts, and whoever's ball lay on it has it.
+func _show_unlock(e: Dictionary) -> void:
+	var core: String = str(e.get("core", ""))
+	var hero: String = str(e.get("hero", ""))
+	var kind: String = str(e.get("kind", ""))
+	var at: Vector3 = arena.hex_center(JsonUtil.as_hex(e.get("hex", null)))
+	_core_away[core] = true
+	_spend_busy = maxf(_spend_busy, CoreArrival.TREMBLE + CoreArrival.BURST)
+	_arrival.burst(kind, at, _word_size(), _screen_down(), func() -> void:
+		_core_is_there(core)
+		if _bodies.has(hero):
+			_mine_fx.take(kind, at, _ball_at(hero)))
+
+
+## The next thing that waited for the bands.
+func _run_shows() -> void:
+	if not _shows.is_empty() and not hud.is_announcing():
+		var show: Callable = _shows.pop_front()
+		show.call()
+
+
+# --- planting mines (MatchHud says who and lays out the mines) ---
+
+## The core under the mouse, "" when there is none.
+func _core_under_mouse() -> String:
+	var g: Variant = _ground_under_mouse()
+	if g == null:
+		return ""
+	var gp: Vector3 = g
+	var best: String = ""
+	var near: float = 1.15
+	for id: String in _core_tokens:
+		var p: Vector3 = _core_tokens[id].position
+		var d: float = Vector2(p.x - gp.x, p.z - gp.z).length()
+		if d < near and _core_tokens[id].visible:
+			near = d
+			best = id
+	return best
+
+
+func _pick_mine_core(core: String) -> void:
+	hud.mine_core = core
+	hud.refresh()
+	_follow_mine_core()
+
+
+## Near enough that the core stays above the cards one picks from; back home when it is planted.
+func _follow_mine_core() -> void:
+	var c: CoreState = state.core(hud.mine_core) if not hud.mine_core.is_empty() else null
+	if c != null:
+		_mine_cam = true
+		cam.focus(arena.hex_center(c.hex) * Vector3(0.45, 1, 1) + _screen_down() * 4.5, 27.0)
+	elif _mine_cam:
+		_mine_cam = false
+		cam.reset_view()
 
 
 ## Bochet's hand (pick T4) carries the ball of `id` to `to` once the core is in its hero's ball.
@@ -4038,6 +4261,20 @@ func _refresh_range() -> void:
 		for a: Vector2i in arena.map.cells():
 			if engine.core_return_error(state, c, a).is_empty():
 				cells.append(a)
+	elif hud.planting() >= 0:
+		cells.clear()
+		marked.clear()
+		var mined: CoreState = state.core(hud.mine_core)
+		if mined == null:
+			for cid: String in hud.mine_cores():
+				cells.append(state.core(cid).hex)
+			if state.core(_mine_hover) != null and cells.has(state.core(_mine_hover).hex):
+				marked.append(state.core(_mine_hover).hex)
+		else:
+			# A large mine under the mouse: what it would reach.
+			cells = Hex.spiral(mined.hex, MatchSettings.MINE_REACH if MatchSettings.BIG_MINES.has(hud.mine_hand.hot()) else 0)
+			marked.append(mined.hex)
+		key = "mine:%s:%s:%d:%s" % [hud.mine_core, hud.mine_hand.hot(), cells.size(), marked]
 	elif not hud.choice_cores.is_empty():
 		key += "cores:%s" % ",".join(hud.choice_cores)
 		cells.clear()
@@ -4285,7 +4522,8 @@ func _open_core_field() -> void:
 	for c: CoreState in state.cores:
 		if c.place == CoreState.ON_FIELD:
 			_core_field.put(c.id, arena.hex_center(c.hex), CoreLooks.reach(c.kind))
-	_core_field.taken.connect(func(core: String, _ball: String, _info: Dictionary) -> void: _hide_core(core))
+	_ran_into.clear()
+	_core_field.taken.connect(_core_taken)
 	_core_field.over_the_edge.connect(_hide_core)
 	_core_field.pushed.connect(func(core: String, to: Vector3) -> void:
 		if _core_tokens.has(core):
@@ -4574,6 +4812,7 @@ func _send_balls() -> void:
 func _process(delta: float) -> void:
 	_send_balls()
 	_fly_cores(delta)
+	_run_shows()
 	_battle_music()
 	_watch_balls(delta)
 	_follow_ball_pass()
@@ -5150,6 +5389,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not hud.hand_aim.is_empty():
 			_leave_hand_aim()
 			return
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not hud.mine_core.is_empty():
+			_pick_mine_core("")
+			return
 		# A right click on an Assist's figure shows its card big.
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not _sling.is_aiming() and _assist_figs != null:
 			var fig_cid: String = _figure_under_mouse()
@@ -5188,6 +5430,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and not _sling.is_aiming() and not cam.is_dragging():
 		_set_hover(_hero_under_mouse(), true)
 		hud.figure_tip(_figure_under_mouse() if _hovered.is_empty() else "")
+		if state.settings.spent_cores():
+			_mine_hover = _core_under_mouse()
+			var known: Array[String] = []
+			if not _mine_hover.is_empty():
+				known = _mines_seen(_mine_hover)
+			hud.mine_tip(_mine_hover, known)
 		# A stage under the mouse lights its tile under the heroes, as the tile lights the stage
 		# (Marko 2026-11-09), face down or not.
 		var over: String = _stage_under_mouse()
@@ -5241,6 +5489,8 @@ func _on_key(k: InputEventKey) -> void:
 				hud.cancel_targeting()
 			elif not hud.hand_aim.is_empty():
 				_leave_hand_aim()
+			elif not hud.mine_core.is_empty():
+				_pick_mine_core("")
 			elif _sling.is_aiming():
 				_sling.cancel()
 				arena.set_grid_emphasis(false)
@@ -5304,6 +5554,11 @@ func _on_left(pressed: bool) -> void:
 		if not item.is_empty() and _hero_under_mouse().is_empty():
 			_place_at_mouse(item)
 			return
+		if hud.planting() >= 0:
+			var under: String = _core_under_mouse()
+			if hud.mine_cores().has(under):
+				_pick_mine_core(under)
+				return
 		var d: Dictionary = _local_decision()
 		if str(d.get("type", "")) == RulesEngine.DECISION_RETURN_CORE:
 			var g: Variant = _ground_under_mouse()
@@ -6055,6 +6310,67 @@ func demo_core_postroll() -> void:
 		if card.effects.any(func(e: FxEffect) -> bool: return e.optional and e.when == "POSTROLL" and e.has_verb("PAY")):
 			h.equipment.append(card.id)
 			break
+	_sync()
+
+
+## Screenshot helper: the cores lie, player 1 plants its first mine.
+func demo_plant() -> void:
+	demo_spent_cores()
+	state.mines.clear()
+	while state.cores.size() > 8:
+		state.cores.pop_back()
+	state.phase = GameState.PHASE_SETUP_MINES
+	state.setup_turn = 0
+	_sync()
+
+
+## Screenshot helper: player 1's hero rolls into a core with the mines `kinds` (owner 1, then 0) under it, two
+## others standing near.
+func demo_mine(kinds: PackedStringArray) -> void:
+	demo_plant()
+	hud.local_slots = PackedInt32Array([0])
+	state.turn = 2
+	state.phase = GameState.PHASE_ROLL
+	state.pending.clear()
+	state.aims.clear()
+	state.rolled = false
+	state.choices[0] = true
+	state.choices[1] = false
+	var c: CoreState = state.cores[0]
+	c.hex = Hex.offset_to_axial(8, 11)
+	for o: CoreState in state.cores:
+		if o != c and Hex.distance(o.hex, c.hex) < 5:
+			o.hex = Hex.offset_to_axial(1, 1 + state.cores.find(o))
+	for i: int in kinds.size():
+		state.mines.append({"id": "mine:x%d" % i, "owner": 1 - i, "kind": kinds[i], "core": c.id, "shown": false})
+	var at: Array[Vector2i] = [Hex.offset_to_axial(8, 16), Hex.offset_to_axial(10, 10), Hex.offset_to_axial(6, 9), Hex.offset_to_axial(3, 5)]
+	var who: Array[HeroState] = [state.heroes_of(0)[0], state.heroes_of(1)[0], state.heroes_of(0)[1], state.heroes_of(1)[1]]
+	for i: int in 4:
+		who[i].zone = HeroState.ZONE_MAP
+		who[i].hex = at[i]
+	state.active = {0: who[0].id, 1: who[1].id}
+	_sync()
+	cam.focus(arena.hex_center(c.hex) + Vector3(0.4, 0, 1.0), 23.0)
+
+
+func demo_mine_go() -> void:
+	var from: Vector3 = _bodies[state.active[0]].global_position
+	var to: Vector3 = arena.hex_center(state.cores[0].hex)
+	var way := Vector2(to.x - from.x, to.z - from.z).normalized()
+	_apply(Move.make(Move.AIM, 0, {"dir": [way.x, way.y], "power": 0.42}))
+
+
+## Screenshot helper: turn 3 begins with one of Bochet's cores; with `next` the turn after it.
+func demo_arrival(next: bool = false) -> void:
+	if not next:
+		demo_plant()
+		state.settings.core_mines = false
+		state.turn = 3
+		state.phase = GameState.PHASE_START
+		_sync()
+	else:
+		state.turn = 4
+	engine._bochet_turn(state)
 	_sync()
 
 

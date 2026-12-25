@@ -27,6 +27,16 @@ const NAMES: Dictionary[String, String] = {
 	"again": "THROW AGAIN", "giant": "GIANT BALL", "wave": "SHOCKWAVE", "hand": "BOCHET'S HAND",
 }
 
+const MINE_NAMES: Dictionary[String, String] = {"spikes": "SPIKES", "glue": "GLUE", "spring": "SPRING", "gulp": "GULP", "bomb": "BOMB", "blast": "BLAST"}
+const MINE_SAYS: Dictionary[String, String] = {
+	"spikes": "2 DMG to the Hero that takes this Core",
+	"glue": "The ball that takes this Core stops here",
+	"spring": "The ball that takes this Core bounces back",
+	"gulp": "Bochet swallows this Core and spits it out on a random space",
+	"bomb": "2 DMG to everyone within 2 spaces",
+	"blast": "Everyone within 2 spaces flies 3 spaces",
+}
+
 static var _faces: Dictionary[String, Texture2D] = {}
 static var _icons: Dictionary[String, Texture2D] = {}
 

@@ -35,6 +35,8 @@ signal hero_clicked(hero_id: String)
 ## A core of `hero_id` is spent (GDD 10a): a click on its card beside the hand.
 signal core_pressed(slot: int, hero_id: String, core_id: String, kind: String)
 ## In a battle with several of your heroes another one was chosen to act with, or Bochet's hand asks for something else.
+## The mine `kind` goes under `core`.
+signal mine_picked(slot: int, core: String, kind: String)
 signal focus_changed
 signal hero_hovered(hero_id: String)
 ## A stage or core in the board strip is hovered: its hexes ([] when the mouse left).
@@ -561,6 +563,7 @@ func refresh() -> void:
 	_refresh_grave()
 	# The hand first: a freshly dealt starting hand says when its buttons may come.
 	_refresh_hand()
+	_refresh_mine_hand()
 	_refresh_core_hand()
 	_refresh_prompt()
 	_say_core()
@@ -1335,6 +1338,14 @@ func _build() -> void:
 	core_hand.name = "CoreHand"
 	add_child(core_hand)
 	core_hand.used.connect(_core_used)
+	mine_hand = MineHand.new()
+	mine_hand.name = "MineHand"
+	add_child(mine_hand)
+	mine_hand.picked.connect(func(kind: String) -> void:
+		var slot: int = planting()
+		if slot >= 0 and not mine_core.is_empty():
+			mine_picked.emit(slot, mine_core, kind))
+	mine_hand.hovered.connect(func(_kind: String) -> void: focus_changed.emit())
 	core_hand.hovered.connect(func(_id: String) -> void: _core_hovered())
 	core_hand.looked_at.connect(func(id: String) -> void:
 		var cid: String = _core_item(id).get("card", "")
@@ -1488,10 +1499,15 @@ func _your_move_chime() -> void:
 
 ## The slot the game waits for now, or -1.
 func _waiting_for() -> int:
+	# Everybody plants at the same time: a player here who still has to comes before the others.
+	if planting() >= 0:
+		return planting()
 	if not state.pending.is_empty():
 		return JsonUtil.as_int(state.pending[0].get("player", -1), -1)
 	if state.phase == GameState.PHASE_SETUP_STAGES or state.phase == GameState.PHASE_SETUP_CORES:
 		return state.setup_turn
+	if state.phase == GameState.PHASE_SETUP_MINES:
+		return engine.next_to_plant(state)
 	if _in_card_round():
 		return state.to_act
 	for p: PlayerState in state.players:
@@ -1550,7 +1566,7 @@ func _fill_roster(col: VBoxContainer, slot: int) -> void:
 		if not p.assists.is_empty() and not (right and _squeeze >= 2):
 			col.add_child(_assist_box(p, slot, right))
 	# Not during setup (Marko 2026-11-06): no cards yet.
-	if intro_dice or state.phase == GameState.PHASE_SETUP_STAGES or state.phase == GameState.PHASE_SETUP_CORES:
+	if intro_dice or state.phase in [GameState.PHASE_SETUP_STAGES, GameState.PHASE_SETUP_CORES, GameState.PHASE_SETUP_MINES]:
 		return
 	# A little apart from what is in play above it.
 	var air := Control.new()
@@ -2548,6 +2564,10 @@ func _refresh_prompt() -> void:
 		if not intro_dice:
 			_setup_prompt()
 		return
+	if planting() >= 0 or state.phase == GameState.PHASE_SETUP_MINES:
+		if not intro_dice:
+			_mine_prompt()
+		return
 	# The other player's look at their own deck holds nobody's hero pick (RulesEngine.only_looks_of_others): the
 	# pick goes on under it.
 	var pick_meanwhile: bool = state.phase == GameState.PHASE_START and local_slots.size() == 1 \
@@ -2564,6 +2584,9 @@ func _refresh_prompt() -> void:
 		var who: int = JsonUtil.as_int(d.get("player", -1), -1)
 		if not local_slots.has(who):
 			_prompt.text = "%s is deciding…" % player_name(who)
+			if str(d.get("type", "")) == RulesEngine.DECISION_PLANT_MINE:
+				_kicker.text = "MINES"
+				_prompt.text = "%s is planting a mine…" % player_name(who)
 			# What they are deciding about, when a card asks.
 			var asks: String = _choice_from(d) if str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE else ""
 			if not asks.is_empty():
@@ -2773,6 +2796,113 @@ static func _no_mouse(n: Node) -> void:
 		(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for c: Node in n.get_children():
 		_no_mouse(c)
+
+
+# --- planting mines (GDD 10a, pick P1) ------------------------------------------------
+
+## The player at this screen who plants a mine now, or -1. The first mines go by turns before the match; the later
+## ones everybody plants at the same time.
+func planting() -> int:
+	if state == null or replay or spectating or state.is_over() or not state.settings.mines_on():
+		return -1
+	if state.phase == GameState.PHASE_SETUP_MINES:
+		var who: int = engine.next_to_plant(state)
+		return who if local_slots.has(who) and not intro_dice else -1
+	if state.pending.is_empty() or str(state.pending[0].get("type", "")) != RulesEngine.DECISION_PLANT_MINE:
+		return -1
+	for slot: int in local_slots:
+		if engine.plant_index(state, slot) >= 0:
+			return slot
+	return -1
+
+
+## The cores the player who plants may put a mine under.
+func mine_cores() -> PackedStringArray:
+	var out := PackedStringArray()
+	var slot: int = planting()
+	if slot < 0:
+		return out
+	for o: Dictionary in engine.mine_choices(state, slot):
+		if not out.has(str(o["core"])):
+			out.append(str(o["core"]))
+	return out
+
+
+func _refresh_mine_hand() -> void:
+	var slot: int = planting()
+	if not mine_core.is_empty() and not mine_cores().has(mine_core):
+		mine_core = ""
+	if slot >= 0 and mine_core.is_empty() and engine.mines_of(state, slot).size() != _mines_were:
+		focus_changed.emit()
+	_mines_were = engine.mines_of(state, slot).size() if slot >= 0 else -1
+	var open: bool = not mine_core.is_empty() and not board_blocked()
+	_hand_box.visible = not open
+	if not open:
+		mine_hand.put_away()
+		return
+	var why: Dictionary[String, String] = {}
+	var lie: Array = engine.mines_of(state, slot).map(func(m: Dictionary) -> String: return str(m.get("kind", "")))
+	for kind: String in MatchSettings.MINE_KINDS:
+		why[kind] = ""
+		if lie.has(kind):
+			why[kind] = "ON THE TABLE"
+		elif MatchSettings.BIG_MINES.has(kind) and lie.any(func(k: String) -> bool: return MatchSettings.BIG_MINES.has(k)):
+			why[kind] = "ONE LARGE ONLY"
+	mine_hand.deal(why)
+
+
+func _mine_prompt() -> void:
+	var slot: int = planting()
+	_kicker.text = "SETUP · MINES" if state.phase == GameState.PHASE_SETUP_MINES else "MINES"
+	if slot < 0:
+		_prompt.text = "%s is planting a mine…" % player_name(engine.next_to_plant(state))
+		return
+	_kicker.text = "PLANT A MINE · %d OF %d" % [engine.mines_of(state, slot).size() + 1, MatchSettings.MINES_EACH]
+	if local_slots.size() > 1:
+		_kicker.text = "%s · " % player_name(slot).to_upper() + _kicker.text
+	if mine_core.is_empty():
+		_prompt.text = "Click a Core"
+		_detail.text = "Only you see it. It goes off for whoever takes the Core, you too."
+	else:
+		_prompt.text = "Under %s" % CoreLooks.NAMES.get(state.core(mine_core).kind, "")
+		_detail.text = "Pick a mine. Click another Core to move there."
+
+
+## The box by the mouse over a core with a mine this screen may show: what it is and what it does.
+func mine_tip(core: String, kinds: Array[String]) -> void:
+	var key: String = core + ",".join(kinds) if not kinds.is_empty() else ""
+	if key != _mine_tip_key:
+		_mine_tip_key = key
+		if _mine_tip != null:
+			_mine_tip.queue_free()
+			_mine_tip = null
+		if key.is_empty():
+			return
+		_mine_tip = PanelContainer.new()
+		var sb: StyleBoxFlat = UiTheme.box(Color("111111", 0.96), 0, Palette.GOLD, 14, 10)
+		sb.set_border_width_all(0)
+		sb.border_width_left = 3
+		_mine_tip.add_theme_stylebox_override("panel", sb)
+		_mine_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_mine_tip.z_index = 50
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_mine_tip.add_child(col)
+		col.add_child(UiTheme.label("MINE · UNDER %s" % CoreLooks.NAMES.get(state.core(core).kind, ""), 12, Palette.GOLD, false))
+		for kind: String in kinds:
+			col.add_child(UiTheme.label(CoreLooks.MINE_NAMES[kind], 24))
+			var l := Label.new()
+			l.text = CoreLooks.MINE_SAYS[kind]
+			l.add_theme_font_size_override("font_size", 14)
+			l.add_theme_color_override("font_color", MineHand.SOFT)
+			col.add_child(l)
+		add_child(_mine_tip)
+	if _mine_tip != null:
+		_mine_tip.reset_size()
+		var at: Vector2 = demo_mouse if demo_mouse.x >= 0.0 else get_local_mouse_position()
+		var box: Vector2 = _mine_tip.size
+		_mine_tip.position = Vector2(clampf(at.x + 22.0, 8.0, size.x - box.x - 8.0), clampf(at.y - box.y - 12.0, 8.0, size.y - box.y - 8.0))
 
 
 ## The tray: the stages (or cores) `who` still has to place, as cards where there is a picture.
@@ -7973,6 +8103,12 @@ func _trigger_owner(e: Dictionary) -> String:
 
 ## The small cards left of the hand: the cores of the hero that acts and its Equipment that a click uses.
 var core_hand: CoreHand
+var mine_hand: MineHand
+## The core the player who plants has clicked, "" before that.
+var mine_core: String = ""
+var _mines_were: int = -1
+var _mine_tip: PanelContainer
+var _mine_tip_key: String = ""
 ## Where a hero's ball is on the screen: set by the match scene, hero id -> Vector2.
 var ball_spot: Callable
 ## Bochet's hand is being used: {"slot", "hero", "core", "options" (hero id -> hexes), "target" ("" until a ball is

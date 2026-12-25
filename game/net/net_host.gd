@@ -391,6 +391,12 @@ func send_balls(positions: Dictionary) -> void:
 	link.broadcast_fast({"t": NetProtocol.BALLS, "p": positions})
 
 
+## A ball has just set off the mines under `core` ([{"kind", "owner"}]). A guest does not know the mines of the others,
+## and its balls are about to show what they did.
+func send_mines(core: String, mines: Array) -> void:
+	link.broadcast({"t": NetProtocol.MINES, "core": core, "mines": mines})
+
+
 ## Who starts: `slot` threw its balls; every screen shows it (Marko 2026-12-15: the dice of a player who had not
 ## thrown yet went by themselves). The throw itself comes from the seed, so this carries no numbers.
 func throw_dice(slot: int) -> void:
