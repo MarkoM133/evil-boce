@@ -523,6 +523,9 @@ still the rule of `MatchSettings.new()` and of Standard: the table cannot show t
   (`_shed_cores`), lands on a random free hex off the stages that touches no ball (`touches_a_ball`: no ball on
   the hex or beside it; 2 hexes from the centre of a seven-hex ball). Event
   `core_scattered {core, hex, why}`, `why`: `spent` | `ring_out` | `ko` | `edge` | `knocked` | `loose`.
+- **What the screen is told**: the `battle` event also says how it ended: `winner` (a team; -1 a tie, -2 nobody, when every
+  side gave up), `hits` (the DMG of each winner that reaches a loser), `far` (none does), `cores` (`[{core, kind, hero}]`
+  that may fall) and `by` (the slot that picks); older replays lack them. `ko` carries `cores`, the kinds the hero held.
 - **A lost battle** (`_offer_core_drop`, `_knock_core_off`): when the battle has a winner and a winner reaches a
   loser, one core falls off a loser that a winner reaches, before the hits. With more than one core to pick from
   the winner picks: decision `drop_core {player, battle, options}`, answered with `choose {value: core id}`; the clock's
