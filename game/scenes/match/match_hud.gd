@@ -32,6 +32,10 @@ signal energy_pressed(slot: int, split: Dictionary)
 signal choose_pressed(slot: int, value: Variant)
 signal ability_pressed(slot: int, hero_id: String, card_id: String, index: int)
 signal hero_clicked(hero_id: String)
+## A core of `hero_id` is spent (GDD 10a): a click on its card beside the hand.
+signal core_pressed(slot: int, hero_id: String, core_id: String, kind: String)
+## In a battle with several of your heroes another one was chosen to act with, or Bochet's hand asks for something else.
+signal focus_changed
 signal hero_hovered(hero_id: String)
 ## A stage or core in the board strip is hovered: its hexes ([] when the mouse left).
 signal board_hovered(hexes: Array[Vector2i])
@@ -557,7 +561,9 @@ func refresh() -> void:
 	_refresh_grave()
 	# The hand first: a freshly dealt starting hand says when its buttons may come.
 	_refresh_hand()
+	_refresh_core_hand()
 	_refresh_prompt()
+	_say_core()
 	# Not behind the starting hand: the hand and its two buttons say it all (Marko 2026-11-09).
 	_prompt_card.visible = not (_prompt.text.is_empty() and _detail.text.is_empty()) and not board_blocked()
 	_refresh_dialog()
@@ -631,7 +637,13 @@ func _refresh_battle_bar() -> void:
 		_tug_key = key
 		_battle_tug.start(totals[0], totals[1])
 	else:
-		_battle_tug.show_totals(totals[0], totals[1])
+		# A core on its way into a ball counts when it is there; one under the mouse shows what it would do.
+		var on_way: int = _tug_hold_until - Time.get_ticks_msec()
+		if on_way > 0:
+			get_tree().create_timer(on_way / 1000.0 + 0.02).timeout.connect(_refresh_battle_bar, CONNECT_ONE_SHOT)
+		else:
+			var more: Array[int] = _core_preview()
+			_battle_tug.show_totals(totals[0] + more[0], totals[1] + more[1])
 	# The camera switch: on the battle, or the whole table (key in Settings → Keys).
 	var cam_key: String = GameSettings.key_name(GameSettings.key("battle_cam"))
 	var sw: UiShape = UiShape.chip(("● BATTLE CAM" if battle_cam else "○ TABLE") + "  ·  " + cam_key,
@@ -1319,6 +1331,16 @@ func _build() -> void:
 	_mulligan_row.visible = false
 	_hand_box.add_child(_mulligan_row)
 
+	core_hand = CoreHand.new()
+	core_hand.name = "CoreHand"
+	add_child(core_hand)
+	core_hand.used.connect(_core_used)
+	core_hand.hovered.connect(func(_id: String) -> void: _core_hovered())
+	core_hand.looked_at.connect(func(id: String) -> void:
+		var cid: String = _core_item(id).get("card", "")
+		if not cid.is_empty():
+			_toggle_big(cid))
+
 	_dialog_center = CenterContainer.new()
 	_dialog_center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dialog_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1638,7 +1660,13 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 		# The panel fades, its KNOCKED OUT stamp stays bright.
 		s.self_modulate.a = 0.6
 		s.content.modulate.a = 0.6
-	if active:
+	var focus_row: bool = focus_heroes(h.owner).size() > 1 and local_slots.has(h.owner)
+	if focus_row and focus_hero(h.owner) == h.id:
+		# Of several heroes in the battle the one whose cards stand in the hand.
+		s.outline = Palette.GOLD
+		s.outline_width = 4.0
+		s.bg = Color("2b2416") if h.id != hover_hero else Color("3a3020")
+	elif active and not focus_row:
 		# Every panel is full width now (playtest 2026-10-30); the activated one stands out by a
 		# thick gold edge and a warm ground instead of sticking out.
 		s.outline = Palette.GOLD
@@ -1757,14 +1785,30 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 	bottom.layout_direction = top.layout_direction
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(bottom)
-	for i: int in state.settings.core_slots:
-		bottom.add_child(_core_slot(h.cores[i] if i < h.cores.size() else "", hero_color))
+	var spent: bool = state.settings.spent_cores()
+	if spent:
+		for i: int in state.settings.core_cap():
+			var held_core: CoreState = state.core(h.cores[i]) if i < h.cores.size() else null
+			var cell: Control = CoreCells.core(held_core.kind if held_core != null else "", held_core != null and _core_ready(held_core.id),
+				held_core != null and core_hand.hot() == held_core.id)
+			bottom.add_child(cell)
+			if held_core != null:
+				_core_cells[held_core.id] = cell
+	else:
+		for i: int in state.settings.core_slots:
+			bottom.add_child(_core_slot(h.cores[i] if i < h.cores.size() else "", hero_color))
 	var extra := Label.new()
 	extra.add_theme_font_size_override("font_size", 12)
 	extra.clip_text = true
 	extra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Statuses show as chips under the panel (_effect_chips); a KO is the stamp over the panel.
-	if not ko and not h.equipment.is_empty():
+	if spent and not ko:
+		# With spent cores the Equipment is a slanted picture in their row, with no empty places (pick E1).
+		for cid: String in h.equipment:
+			var gear: Control = CoreCells.gear(db.thumb(cid) if db != null else null, h.equipment.size())
+			_gear_mouse(gear, cid, h)
+			bottom.add_child(gear)
+	elif not ko and not h.equipment.is_empty():
 		# Equipment as mini cards after the core slots, empty slots dashed (Marko 2026-10-26):
 		# hover = its text, right click = the big card.
 		var gap := Control.new()
@@ -2130,7 +2174,9 @@ func _roll_offer_prompt(d: Dictionary, who: int) -> void:
 	_prompt.text = "Your ball stopped"
 	_detail.text = "Use a Roll Phase card or ability now, or go on to Postroll."
 	var cards: PackedStringArray = JsonUtil.as_strings(d.get("cards", []))
-	if cards.is_empty() and JsonUtil.as_strings(d.get("abilities", [])).is_empty():
+	if not JsonUtil.as_strings(d.get("cores", [])).is_empty():
+		_detail.text = "Spend the core beside your hand to throw it once more, or go on to Postroll."
+	elif cards.is_empty() and JsonUtil.as_strings(d.get("abilities", [])).is_empty():
 		# Everyone is asked, so the other side cannot tell an empty offer from a full one.
 		_detail.text = "Nothing to use now; on to Postroll in a moment." if GameSettings.auto_pass() else "Nothing to use now."
 	for key: String in JsonUtil.as_strings(d.get("abilities", [])):
@@ -2138,6 +2184,8 @@ func _roll_offer_prompt(d: Dictionary, who: int) -> void:
 		if parts.size() != 3:
 			continue
 		var card: CardDef = engine.catalog.get_card(parts[1])
+		if state.settings.spent_cores() and card != null and card.type == "Equipment":
+			continue
 		var title: String = "%s ability" % parts[1]
 		if card != null:
 			var n: int = 0
@@ -2649,12 +2697,17 @@ func _refresh_prompt() -> void:
 			if not any_local:
 				_prompt.text = "Play a card or pass" if battle.is_empty() else "Battle! Play a card or pass"
 				_detail.text = (battle + "  ·  " if not battle.is_empty() else "") + ("%s to act." % player_name(slot) if local_slots.size() > 1 else "Click a card in your hand to play it.")
+				if state.settings.spent_cores():
+					_core_prompt(slot)
 			for a: Dictionary in engine.fx.usable_abilities(state, slot):
 				var h: HeroState = state.hero(str(a["hero"]))
 				var c: CardDef = engine.catalog.get_card(str(a["card"]))
 				var e: FxEffect = a["effect"]
 				# The activated hero's own abilities are on the tab by its panel.
 				if h != null and c != null and (c.type == "Hero" or c.type == "Evolution") and state.active.get(h.owner, "") == h.id:
+					continue
+				# An Equipment is used like a core, by its card beside the hand.
+				if state.settings.spent_cores() and c != null and c.type == "Equipment":
 					continue
 				# The ability's name (from the card, else its kind), not its fx.
 				var title: String = "%s ability" % e.when.capitalize()
@@ -2917,6 +2970,7 @@ func _process(delta: float) -> void:
 	_track_effect_chips()
 	if _hand_box == null or state == null:
 		return
+	_place_core_hand()
 	_place_energy_rows()
 	_place_grave()
 	_fit_tug()
@@ -3132,6 +3186,7 @@ func _refresh_hand() -> void:
 		return
 	_hand_title.visible = mulligan
 	var my_round: bool = _in_card_round() and state.to_act == slot and state.pending.is_empty()
+	var focus: String = focus_hero(slot) if focus_heroes(slot).size() > 1 else ""
 	# The tokens come after the cards (a little apart), so a card's index is the same as in the hand.
 	var cards: PackedStringArray = p.playable_cards()
 	var hand_n: int = p.hand.size()
@@ -3148,8 +3203,14 @@ func _refresh_hand() -> void:
 		var cid: String = cards[i]
 		var check: Dictionary = _play_check(slot, cid) if my_round else {}
 		var playable: bool = my_round and check.get("ok", false) == true
-		var card: Control = _hand_card(slot, cid, playable, my_round, str(check.get("why", "")),
-			JsonUtil.as_strings(check.get("heroes", [])), i)
+		var why: String = str(check.get("why", ""))
+		var goes_on: PackedStringArray = JsonUtil.as_strings(check.get("heroes", []))
+		if playable and not focus.is_empty() and not goes_on.is_empty():
+			# Several of your heroes fight: only the cards of the chosen one stand, and a click plays them on it.
+			playable = goes_on.has(focus)
+			why = "" if playable else "not for %s" % hero_name(state.hero(focus)).get_slice(",", 0)
+			goes_on = PackedStringArray([focus]) if playable else goes_on
+		var card: Control = _hand_card(slot, cid, playable, my_round, why, goes_on, i)
 		var t: float = i - (n - 1) * 0.5
 		var gap: float = 0.0 if hand_n >= n else (TOKEN_GAP * 0.5 if i >= hand_n else -TOKEN_GAP * 0.5)
 		card.position = Vector2(_hand.size.x * 0.5 + t * step + gap - CARD_SIZE.x * 0.5, 16.0 + (0.0 if mulligan else t * t * 2.0))
@@ -3670,6 +3731,9 @@ func _input(event: InputEvent) -> void:
 	if menu_open:
 		return
 	if not _drag.is_empty() and _drag_input(event):
+		return
+	if _focus_wheel(event):
+		get_viewport().set_input_as_handled()
 		return
 	# A click outside the energy window closes it: the split goes on on the table (item 20).
 	if _dialog.visible and not energy_on_table and not _energy_decision().is_empty() and event is InputEventMouseButton:
@@ -5460,6 +5524,8 @@ func _scan_log() -> void:
 			card_played.emit(str(e.get("card", "")), str(e.get("hero", "")))
 		if t == "equipped" or t == "assist":
 			_announce_card(e)
+		if t == "core_spent":
+			_show_core_spent(e)
 		if (t == "triggered" or t == "ability") and not str(e.get("hero", "")).is_empty():
 			ability_fired.emit(str(e.get("hero", "")), str(e.get("card", "")))
 		if BANNER_EVENTS.has(t):
@@ -7856,12 +7922,20 @@ func own_roll_offer(slot: int) -> Dictionary:
 
 ## An offer with nothing on it: the player only waits it out (or goes on by hand).
 static func empty_offer(d: Dictionary) -> bool:
-	return not d.is_empty() and JsonUtil.as_strings(d.get("cards", [])).is_empty() and JsonUtil.as_strings(d.get("abilities", [])).is_empty()
+	return not d.is_empty() and JsonUtil.as_strings(d.get("cards", [])).is_empty() and JsonUtil.as_strings(d.get("abilities", [])).is_empty() \
+			and JsonUtil.as_strings(d.get("cores", [])).is_empty()
 
 
 func can_play(slot: int) -> bool:
 	if not engine.fx.usable_abilities(state, slot).is_empty():
 		return true
+	if state.settings.spent_cores():
+		var asked: GameState = state
+		if state.to_act != slot:
+			asked = GameState.from_dict(state.to_dict())
+			asked.to_act = slot
+		if not engine.spendable_cores(asked, slot).is_empty():
+			return true
 	# Tokens too (GDD 10, 2026-11-14): auto-pass must not pass over a token the player could play.
 	for cid: String in state.player(slot).playable_cards():
 		if _play_check(slot, cid, true).get("ok", false) == true:
@@ -7893,6 +7967,336 @@ func shown_active(slot: int) -> String:
 func _trigger_owner(e: Dictionary) -> String:
 	var hero: String = str(e.get("hero", ""))
 	return _hero_label(hero) if not hero.is_empty() else player_name(JsonUtil.as_int(e.get("player", -1), -1))
+
+
+# --- the cores beside the hand (GDD 10a, spent cores) ------------------------------------------
+
+## The small cards left of the hand: the cores of the hero that acts and its Equipment that a click uses.
+var core_hand: CoreHand
+## Where a hero's ball is on the screen: set by the match scene, hero id -> Vector2.
+var ball_spot: Callable
+## Bochet's hand is being used: {"slot", "hero", "core", "options" (hero id -> hexes), "target" ("" until a ball is
+## picked)}; {} when it is not.
+var hand_aim: Dictionary = {}
+var _focus: String = ""
+var _core_items: Array[Dictionary] = []
+var _core_cells: Dictionary[String, Control] = {}
+var _tug_hold_until: int = 0
+
+
+## The heroes of `slot` that may act with cards and cores now; more than one only in a battle.
+func focus_heroes(slot: int) -> Array[HeroState]:
+	var none: Array[HeroState] = []
+	if slot < 0 or state == null or slot >= state.players.size() or not state.settings.spent_cores():
+		return none
+	if _in_card_round():
+		return engine.card_context_heroes(state, slot)
+	if state.phase == GameState.PHASE_ROLL and not own_roll_offer(slot).is_empty() and state.active_hero(slot) != null:
+		none.append(state.active_hero(slot))
+	return none
+
+
+## The one of them whose cards stand and whose cores lie beside the hand, "" when there is none.
+func focus_hero(slot: int) -> String:
+	var list: Array[HeroState] = focus_heroes(slot)
+	if list.is_empty():
+		return ""
+	var first: String = list[0].id
+	for h: HeroState in list:
+		if h.id == _focus:
+			return _focus
+		if state.active.get(slot, "") == h.id:
+			first = h.id
+	return first
+
+
+## True when it is this player's move with several heroes to choose between.
+func can_switch_focus() -> bool:
+	var slot: int = hand_slot()
+	return slot >= 0 and _in_card_round() and state.to_act == slot and local_slots.has(slot) and state.pending.is_empty() \
+			and hand_aim.is_empty() and focus_heroes(slot).size() > 1
+
+
+## Chooses hero `id` to act with; false when it cannot be, or already is.
+func set_focus(id: String) -> bool:
+	var slot: int = hand_slot()
+	if not can_switch_focus() or focus_hero(slot) == id or not focus_heroes(slot).any(func(h: HeroState) -> bool: return h.id == id):
+		return false
+	_focus = id
+	cancel_targeting()
+	refresh()
+	focus_changed.emit()
+	return true
+
+
+func step_focus(by: int) -> void:
+	if not can_switch_focus():
+		return
+	var list: Array[HeroState] = focus_heroes(hand_slot())
+	var at: int = 0
+	for i: int in list.size():
+		if list[i].id == focus_hero(hand_slot()):
+			at = i
+	set_focus(list[posmod(at + by, list.size())].id)
+
+
+## The wheel over the hand goes through the heroes (over the table it is the camera's).
+func _focus_wheel(event: InputEvent) -> bool:
+	var mb := event as InputEventMouseButton
+	if mb == null or not mb.pressed or not mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] or not can_switch_focus():
+		return false
+	var at: Vector2 = get_global_transform_with_canvas().affine_inverse() * mb.position
+	if at.y < size.y - HAND_HEIGHT - 20.0 or at.x < CoreHand.LEFT or at.x > size.x * 0.5 + HAND_WIDTH * 0.5:
+		return false
+	step_focus(-1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+	return true
+
+
+## A core card's own words where it cannot be spent now; "" when it can.
+func _core_note(slot: int, hero_id: String, c: CoreState) -> String:
+	var err: String = engine.spend_core_error(state, slot, hero_id, c.id)
+	if err.is_empty():
+		return ""
+	if err.contains("in this battle"):
+		return "1 PER BATTLE"
+	return {"again": "WHEN IT STOPS", "giant": "BEFORE A THROW", "wave": "NOT IN BATTLE", "hand": "NOT IN BATTLE"}.get(c.kind, "NOT NOW")
+
+
+## The side of `slot` has spent its core in the battle being fought.
+func _battle_core_gone(slot: int) -> bool:
+	if state.phase != GameState.PHASE_BATTLE or state.battle_index < 0 or state.battle_index >= state.battles.size():
+		return false
+	return JsonUtil.as_dict(state.battles[state.battle_index].get("cores_spent", {})).has(str(state.team_of(slot)))
+
+
+func _refresh_core_hand() -> void:
+	if core_hand == null:
+		return
+	_core_items.clear()
+	var slot: int = hand_slot()
+	var h: HeroState = state.hero(focus_hero(slot)) if slot >= 0 else null
+	if h != null and state.turn > 0 and not state.is_over() and not rolling:
+		var offer: Dictionary = own_roll_offer(slot) if state.phase == GameState.PHASE_ROLL else {}
+		var mine: bool = not offer.is_empty() or (_in_card_round() and state.to_act == slot and state.pending.is_empty())
+		for cid: String in h.cores:
+			var c: CoreState = state.core(cid)
+			var note: String = ""
+			if not offer.is_empty():
+				note = "" if JsonUtil.as_strings(offer.get("cores", [])).has(cid) else "NOT NOW"
+			elif mine:
+				note = _core_note(slot, h.id, c)
+			elif _battle_core_gone(slot):
+				note = "1 PER BATTLE"
+			_core_items.append({"id": cid, "kind": c.kind, "title": CoreLooks.NAMES.get(c.kind, c.kind), "hero": h.id, "slot": slot,
+				"note": "CORE · FREE" if note.is_empty() else note, "ok": mine and note.is_empty(), "dim": not mine})
+		for key: String in _gear_keys(slot, h, offer) if mine else PackedStringArray():
+			var parts: PackedStringArray = key.split("|")
+			var card: CardDef = engine.catalog.get_card(parts[1])
+			_core_items.append({"id": key, "kind": "", "card": card.id, "tex": db.thumb(card.id) if db != null else null,
+				"rim": Palette.hero(card.color).lightened(0.15), "title": card.name, "hero": h.id, "slot": slot,
+				"note": _gear_note(card.effects[parts[2].to_int()]), "ok": true, "dim": false})
+	if not hand_aim.is_empty() and not _core_items.any(func(i: Dictionary) -> bool: return i["id"] == hand_aim["core"] and i["ok"]):
+		hand_aim = {}
+		focus_changed.emit()
+	core_hand.show_items(_core_items)
+	for cid: String in _core_cells.keys():
+		if not is_instance_valid(_core_cells[cid]) or _core_cells[cid].is_queued_for_deletion():
+			_core_cells.erase(cid)
+	_light_core_cells()
+
+
+## The Equipment of `h` a click may use now, as "hero|card|effect".
+func _gear_keys(slot: int, h: HeroState, offer: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	if offer.is_empty():
+		for a: Dictionary in engine.fx.usable_abilities(state, slot):
+			out.append("%s|%s|%d" % [str(a["hero"]), str(a["card"]), JsonUtil.as_int(a["index"])])
+	else:
+		out = JsonUtil.as_strings(offer.get("abilities", []))
+	var worn := PackedStringArray()
+	for key: String in out:
+		var parts: PackedStringArray = key.split("|")
+		var card: CardDef = engine.catalog.get_card(parts[1]) if parts.size() == 3 else null
+		if card != null and card.type == "Equipment" and parts[0] == h.id:
+			worn.append(key)
+	return worn
+
+
+## What using an Equipment takes, in two or three words.
+static func _gear_note(e: FxEffect) -> String:
+	for a: Dictionary in e.actions:
+		var args: PackedStringArray = a["args"]
+		match str(a["verb"]):
+			"PAY":
+				return "PAY %s ENERGY" % (args[0] if not args.is_empty() else "")
+			"SACRIFICE":
+				return "TO GRAVEYARD"
+	return "CLICK TO USE"
+
+
+func _core_item(id: String) -> Dictionary:
+	for i: Dictionary in _core_items:
+		if i["id"] == id:
+			return i
+	return {}
+
+
+func _core_ready(cid: String) -> bool:
+	return JsonUtil.as_bool(_core_item(cid).get("ok", false))
+
+
+func _light_core_cells() -> void:
+	for cid: String in _core_cells:
+		CoreCells.light(_core_cells[cid], _core_ready(cid), core_hand.hot() == cid and _core_ready(cid))
+
+
+func _core_used(id: String) -> void:
+	var item: Dictionary = _core_item(id)
+	if item.is_empty() or menu_open:
+		return
+	if not JsonUtil.as_bool(item["ok"]):
+		Sound.play(get_tree(), "nope")
+		return
+	var slot: int = item["slot"]
+	cancel_targeting()
+	if str(item["kind"]).is_empty():
+		var parts: PackedStringArray = id.split("|")
+		ability_pressed.emit(slot, parts[0], parts[1], parts[2].to_int())
+		return
+	core_pressed.emit(slot, str(item["hero"]), id, str(item["kind"]))
+
+
+## The mouse came onto a card beside the hand or left it: the words in the corner, its cell in the block, the balance.
+func _core_hovered() -> void:
+	var item: Dictionary = _core_item(core_hand.hot())
+	var cid: String = str(item.get("card", ""))
+	if not cid.is_empty():
+		_hovered(cid)
+	_light_core_cells()
+	_refresh_prompt()
+	_say_core()
+	_prompt_card.visible = not (_prompt.text.is_empty() and _detail.text.is_empty()) and not board_blocked()
+	if _battle_bar.visible:
+		_refresh_battle_bar()
+	focus_changed.emit()
+
+
+## The kind of the core under the mouse that may be spent now, "" for none.
+func hot_core() -> String:
+	if core_hand == null:
+		return ""
+	var item: Dictionary = _core_item(core_hand.hot())
+	return str(item.get("kind", "")) if JsonUtil.as_bool(item.get("ok", false)) else ""
+
+
+## What the core under the mouse would add to each side's Power in the battle being fought.
+func _core_preview() -> Array[int]:
+	var out: Array[int] = [0, 0]
+	if state.phase == GameState.PHASE_BATTLE and hot_core() == "pwr":
+		out[clampi(state.team_of(JsonUtil.as_int(_core_item(core_hand.hot())["slot"])), 0, 1)] = JsonUtil.as_int(MatchSettings.CORE_GIVES["pwr"])
+	return out
+
+
+## The usual prompt of a card round: what there is to do, and with several heroes which one does it.
+func _core_prompt(slot: int) -> void:
+	var cores: bool = _core_items.any(func(i: Dictionary) -> bool: return i["ok"] and not str(i["kind"]).is_empty())
+	var gear: bool = _core_items.any(func(i: Dictionary) -> bool: return i["ok"] and str(i["kind"]).is_empty())
+	_prompt.text = "Play a card" + (", spend a core" if cores else "") + (", use your Equipment" if gear else "") + " or pass"
+	if can_switch_focus():
+		_detail.text = "With %s. Arrows, or the wheel over your hand, for your next hero." % hero_name(state.hero(focus_hero(slot))).get_slice(",", 0)
+
+
+## The words in the corner while the mouse is on a card beside the hand, or Bochet's hand waits for a click.
+func _say_core() -> void:
+	if not hand_aim.is_empty():
+		_kicker.text = "BOCHET'S HAND"
+		_prompt.text = "Click a ball" if str(hand_aim["target"]).is_empty() else "Click a space"
+		_detail.text = "Yours or theirs. Right click to leave it." if str(hand_aim["target"]).is_empty() else "Up to %d spaces away. Right click for another ball." % MatchSettings.HAND_REACH
+		return
+	var item: Dictionary = _core_item(core_hand.hot()) if core_hand != null else {}
+	if item.is_empty() or JsonUtil.as_bool(item["dim"]):
+		return
+	var kind: String = item["kind"]
+	if kind.is_empty():
+		var card: CardDef = engine.catalog.get_card(str(item["card"]))
+		_prompt.text = card.name
+		_detail.text = card.text
+		return
+	var battle: bool = state.phase == GameState.PHASE_BATTLE
+	var gives: int = JsonUtil.as_int(MatchSettings.CORE_GIVES.get(kind, 0))
+	_prompt.text = {"pwr": "+%d Power" % gives, "dmg": "+%d DMG" % gives, "kb": "+%d Knockback" % gives, "en": "+%d Energy" % gives, "again": "Throw again",
+		"giant": "Giant ball", "wave": "Shockwave", "hand": "Bochet's hand"}.get(kind, "")
+	_detail.text = {"en": "At once.", "again": "Once your ball has stopped: throw it once more.", "giant": "Your ball is WT 4 for this throw. Spent before the throw.",
+		"wave": "Every ball within %d spaces of you flies %d." % [MatchSettings.WAVE_REACH, MatchSettings.WAVE_PUSH],
+		"hand": "Bochet moves any ball up to %d spaces." % MatchSettings.HAND_REACH}.get(kind, "Until the end of this %s." % ("battle" if battle else "phase"))
+	if battle and not kind in ["wave", "hand"]:
+		_detail.text += " One core per battle." if JsonUtil.as_bool(item["ok"]) else " Your side has spent its core in this battle."
+
+
+## The room the cards beside the hand have ends at the hand's own cards, wherever they are now.
+func _place_core_hand() -> void:
+	if core_hand == null:
+		return
+	core_hand.visible = not board_blocked() and _hand_box.visible
+	if core_hand.items.is_empty():
+		return
+	var left: float = size.x * 0.5
+	var to_me: Transform2D = get_global_transform_with_canvas().affine_inverse()
+	for n: Node in _hand.get_children():
+		var c := n as Control
+		if c == null or c.is_queued_for_deletion() or not c.visible:
+			continue
+		var tr: Transform2D = to_me * c.get_global_transform_with_canvas()
+		for p: Vector2 in [Vector2(-10, 0), Vector2(-10, CARD_SIZE.y)] as Array[Vector2]:
+			left = minf(left, (tr * p).x)
+	core_hand.hand_left = left
+
+
+## True while core `cid` is one of the cards beside the hand of this screen.
+func core_in_hand(cid: String) -> bool:
+	return core_hand != null and core_hand.visible and core_hand.has_item(cid)
+
+
+## A core was spent: its card flies into the ball (energy: into the dial); the other side's comes out of its block and
+## is held up first.
+func _show_core_spent(e: Dictionary) -> void:
+	if core_hand == null or not ball_spot.is_valid() or not state.settings.spent_cores():
+		return
+	var kind: String = str(e.get("kind", ""))
+	var cid: String = str(e.get("core", ""))
+	var own: bool = core_in_hand(cid)
+	var to: Vector2 = ball_spot.call(str(e.get("hero", "")))
+	if kind == "en" and JsonUtil.as_int(e.get("player", -1), -1) == _dial_slot():
+		to = _energy.position + _energy.size * 0.5
+	var from: Vector2 = core_hand.middle(cid) if own else Vector2.INF
+	if from == Vector2.INF:
+		from = Vector2(size.x - 160.0 if JsonUtil.as_int(e.get("player", 0)) != _dial_slot() else 160.0, 200.0)
+		if _core_cells.has(cid) and is_instance_valid(_core_cells[cid]):
+			from = get_global_transform_with_canvas().affine_inverse() * (_core_cells[cid].get_global_transform_with_canvas() * (_core_cells[cid].size * 0.5))
+	var show_at := Vector2(size.x * (0.78 if from.x > size.x * 0.5 else 0.22), size.y * 0.47)
+	core_hand.fly(kind, from, to, show_at, 0.0 if own else CoreHand.hold_time(kind))
+	_tug_hold_until = Time.get_ticks_msec() + int(CoreHand.arrival(own, kind) * 1000.0)
+
+
+## An Equipment in the block: hover says what it is, a right click shows it big.
+func _gear_mouse(c: Control, cid: String, h: HeroState) -> void:
+	var card: CardDef = engine.catalog.get_card(cid)
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.tooltip_text = _card_tip("%s\n%s" % [card.name, card.text]) if card != null else cid
+	if card != null and not engine.equipment_works(h, cid):
+		var form: CardDef = engine.catalog.get_card(h.temp_evo)
+		c.modulate = Color(0.45, 0.45, 0.45)
+		c.tooltip_text = _card_tip("%s\n%s\n\nNot working while %s lasts." % [card.name, card.text, form.name if form != null else "the temporary evolution"])
+	c.mouse_entered.connect(func() -> void: _hovered(cid))
+	c.mouse_exited.connect(func() -> void:
+		if _hover_cid == cid:
+			_hover_cid = "")
+	c.gui_input.connect(func(e: InputEvent) -> void:
+		if _card_click(e, cid):
+			return
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			hero_clicked.emit(h.id))
 
 
 ## The card a choice comes from, with the ability's name when the card gives one ("Avan · The Legendary Mentor"),

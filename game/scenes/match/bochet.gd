@@ -88,6 +88,8 @@ const HOLD_LIFT: float = 1.5
 const PINCH_SPLAY: float = 0.22
 ## The KO hole (KO4–KO6, Marko 2026-11-10): its rim and the dark in it, and the fingers that come up out
 ## of it (four round the ball, no palm or arm), faceted like the hands.
+## How long the hand of a core takes to move a ball.
+const CARRY_TIME: float = 2.3
 const HOLE_RIM := Color("5a37a8")
 const HOLE_DARK := Color("040203")
 const KO_SKIN := Color("1f1535")
@@ -2218,6 +2220,52 @@ func _ko_hole(held: Held, b: BallBody) -> void:
 	if _held.get(held.id) == held:
 		_held.erase(held.id)
 	kept.emit(held.id)
+
+
+## The core "Bochet's hand" (GDD 10a, pick T4): a hole opens under the ball lying at `from`, his fingers close on it,
+## carry it along the table to `to` and let go. `place` gets where the ball's middle is, every step.
+func carry_ball(from: Vector3, to: Vector3, r: float, space: float, place: Callable) -> void:
+	var gen: int = _gen
+	var hole := Node3D.new()
+	add_child(hole)
+	hole.rotation.x = -PI * 0.5
+	for q: Array in [[1.22, Color(RIM, 0.3), -0.01], [1.07, HOLE_RIM, -0.005], [1.0, HOLE_DARK, 0.0]]:
+		var wide_: float = q[0]
+		var col: Color = q[1]
+		var z: float = q[2]
+		var m := _flat(hole, disc(Vector2.ZERO, wide_ * space * 0.92, 36), col, z).material_override as StandardMaterial3D
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.render_priority = 3
+	var claw: Node3D = _ko_hand()
+	add_child(claw)
+	_ko_nodes.append(hole)
+	_ko_nodes.append(claw)
+	var k: float = maxf(0.95 * 0.92, (r + 0.03) / 1.15)
+	claw.scale = Vector3.ONE * k
+	var wrap: PackedFloat32Array = wrap_solve(r / k, (r + 0.62 * k + 0.06) / k)
+	var step: Callable = func(v: float) -> void:
+		if not is_instance_valid(hole) or not is_instance_valid(claw):
+			return
+		var at: Vector3 = from.lerp(to, smoothstep(0.72, 1.57, v))
+		var open_: float = clampf(v / 0.18, 0.0, 1.0) * (1.0 - smoothstep(2.0, 2.18, v))
+		hole.global_position = Vector3(at.x, 0.06, at.z)
+		hole.scale = Vector3.ONE * maxf(open_, 0.01)
+		var rise: float = 1.0 - pow(1.0 - clampf((v - 0.12) / 0.2, 0.0, 1.0), 2.0)
+		var hop: float = 0.55 * sin(clampf((v - 0.62) / 1.05, 0.0, 1.0) * PI)
+		claw.visible = v > 0.12 and v < 2.1
+		claw.global_position = Vector3(at.x, -0.62 * k - 0.06 - 3.6 * (1.0 - rise) - 4.5 * smoothstep(1.78, 2.06, v) + hop, at.z)
+		_wrap_set(smoothstep(0.42, 0.54, v) * (1.0 - smoothstep(1.66, 1.78, v)), claw, wrap, 1.0)
+		place.call(at + Vector3(0, hop, 0))
+	step.call(0.0)
+	var t: Tween = create_tween()
+	t.tween_method(step, 0.0, CARRY_TIME, CARRY_TIME)
+	await t.finished
+	if gen != _gen:
+		return
+	for n: Node3D in [hole, claw]:
+		_ko_nodes.erase(n)
+		if is_instance_valid(n):
+			n.queue_free()
 
 
 ## How wide a KO hole is: as much as `room` allows, at most a hex, never less than the ball and a little.

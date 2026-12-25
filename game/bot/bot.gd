@@ -250,6 +250,12 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 		RulesEngine.DECISION_PLANT_MINE:
 			return _plant(engine, s, slot)
 		RulesEngine.DECISION_ROLL_OFFER:
+			# Another throw for a ball that stopped nowhere: on no stage, with no enemy in reach.
+			for cid: String in JsonUtil.as_strings(d.get("cores", [])):
+				var thrown: HeroState = s.hero(str(d.get("hero", "")))
+				if thrown != null and thrown.is_on_map() and s.stage_at(thrown.hex) == null \
+						and not s.heroes.any(func(e: HeroState) -> bool: return s.team_of(e.owner) != s.team_of(slot) and e.is_on_map() and engine.in_range(s, thrown, e)):
+					return Move.make(Move.SPEND_CORE, slot, {"hero": thrown.id, "core": cid})
 			# Hard tries each offered option and keeps one that helps; Easy lets them be.
 			if hard():
 				var options: Array[Move] = []
@@ -801,6 +807,8 @@ func _card_round(engine: RulesEngine, s: GameState, slot: int) -> Move:
 		options.append_array(_play_moves(engine, s, slot, cid))
 	for a: Dictionary in engine.fx.usable_abilities(s, slot):
 		options.append(Move.make(Move.USE_ABILITY, slot, {"hero": a["hero"], "card": a["card"], "index": a["index"]}))
+	var extra: Dictionary[Move, float] = _core_moves(engine, s, slot)
+	options.append_array(extra.keys())
 	var now: float = evaluate(engine, s, slot)
 	if hard():
 		var best: Move = null
@@ -809,7 +817,7 @@ func _card_round(engine: RulesEngine, s: GameState, slot: int) -> Move:
 			var after: GameState = _try_through(engine, s, m, slot)
 			if after == null or _reckless(engine, s, after, slot):
 				continue
-			var gain: float = evaluate(engine, after, slot) - now
+			var gain: float = evaluate(engine, after, slot) - now + extra.get(m, 0.0)
 			if gain > best_gain:
 				best_gain = gain
 				best = m
@@ -817,9 +825,49 @@ func _card_round(engine: RulesEngine, s: GameState, slot: int) -> Move:
 	# Easy: the first thing in hand that helps right away.
 	for m: Move in options:
 		var after: GameState = _try_through(engine, s, m, slot)
-		if after != null and not _reckless(engine, s, after, slot) and evaluate(engine, after, slot) > now:
+		if after != null and not _reckless(engine, s, after, slot) and evaluate(engine, after, slot) + extra.get(m, 0.0) > now:
 			return m
 	return Move.make(Move.PASS, slot)
+
+
+## The cores it may spend now (GDD 10a), each with what spending it is worth beyond what evaluate sees: a wave or a
+## giant ball only shows once the balls have moved.
+func _core_moves(engine: RulesEngine, s: GameState, slot: int) -> Dictionary[Move, float]:
+	var out: Dictionary[Move, float] = {}
+	var team: int = s.team_of(slot)
+	for o: Dictionary in engine.spendable_cores(s, slot):
+		var h: HeroState = s.hero(str(o["hero"]))
+		var data: Dictionary = {"hero": o["hero"], "core": o["core"]}
+		match str(o["kind"]):
+			"wave":
+				var hit: int = 0
+				for e: HeroState in s.heroes:
+					if e != h and e.is_on_map() and Hex.distance(e.hex, h.hex) <= MatchSettings.WAVE_REACH:
+						hit += 1 if s.team_of(e.owner) != team else -1
+				if hit > 0:
+					out[Move.make(Move.SPEND_CORE, slot, data)] = 5.0 + 3.0 * hit
+			"giant":
+				out[Move.make(Move.SPEND_CORE, slot, data)] = 6.0
+			"hand":
+				# An enemy off its stage, as far as the hand can.
+				var spots: Dictionary = engine.hand_options(s, h)
+				for id: String in spots:
+					var e: HeroState = s.hero(id)
+					var on: StageState = s.stage_at(e.hex)
+					if s.team_of(e.owner) == team or on == null:
+						continue
+					var far: Variant = null
+					for a: Variant in JsonUtil.as_array(spots[id]):
+						var at: Vector2i = JsonUtil.as_hex(a)
+						if s.stage_at(at) == null and (far == null or Hex.distance(at, on.center) > Hex.distance(JsonUtil.as_hex(far), on.center)):
+							far = a
+					if far != null:
+						data.merge({"target": id, "hex": far}, true)
+						out[Move.make(Move.SPEND_CORE, slot, data)] = 10.0
+						break
+			_:
+				out[Move.make(Move.SPEND_CORE, slot, data)] = 0.0
+	return out
 
 
 ## A move that costs the bot's own heroes HP ("as an additional cost, take 3 DMG") only to pile

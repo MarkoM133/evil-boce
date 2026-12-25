@@ -192,6 +192,16 @@ var _core_field: CoreField
 ## their way to a new hex: {"from": Vector3, "for": seconds under way (below 0: it waits), "time": seconds it takes}.
 var _core_seen: Dictionary[String, Dictionary] = {}
 var _core_flights: Dictionary[String, Dictionary] = {}
+## Cores being spent (_note_spends): how much of the log has been read, the seconds until each reaches its hero's ball
+## (read once, by the flight back onto the table), and how long the table still shows it.
+var _core_fx: CoreFx
+var _spend_log: int = -1
+var _spent_in: Dictionary[String, float] = {}
+var _spend_busy: float = 0.0
+## The knockbacks a spent core set off wait this long, for the balls to fly with its waves.
+var _spend_wait: float = 0.0
+## Heroes whose ball grows only when the core is in it: hero id -> seconds from now.
+var _growing: Dictionary[String, float] = {}
 ## P2: the hex under the mouse while a stage's new middle is picked, and the preview drawn for it.
 var _move_hover := Vector2i(9999, 9999)
 var _move_pick: Node3D
@@ -440,6 +450,9 @@ func _ready() -> void:
 	_stage_locks = StageLocks.new()
 	_stage_locks.name = "StageLocks"
 	add_child(_stage_locks)
+	_core_fx = CoreFx.new()
+	_core_fx.name = "CoreFx"
+	add_child(_core_fx)
 	_stage_locks.setup(arena, tuning.hex_size)
 	_walk_pick = Node3D.new()
 	_walk_pick.name = "WalkPick"
@@ -746,6 +759,14 @@ func _build_hud() -> void:
 			_set_playing.call_deferred(true)
 	hud.pass_pressed.connect(func(slot: int) -> void: _apply(Move.make(Move.PASS, slot)))
 	hud.keep_pressed.connect(func(slot: int, keep: bool) -> void: _apply(Move.make(Move.MULLIGAN, slot, {"keep": keep})))
+	hud.core_pressed.connect(_on_core_pressed)
+	hud.focus_changed.connect(func() -> void:
+		_range_key = "-"
+		_refresh_target_fx())
+	hud.ball_spot = func(id: String) -> Vector2:
+		if not _bodies.has(id) or cam.camera.is_position_behind(_bodies[id].global_position):
+			return hud.size * 0.5
+		return hud.get_global_transform_with_canvas().affine_inverse() * cam.camera.unproject_position(_bodies[id].global_position)
 	hud.no_hero_pressed.connect(func(slot: int) -> void: _apply(Move.make(Move.SELECT, slot, {"hero": ""})))
 	hud.card_pressed.connect(func(slot: int, cid: String, hero_id: String) -> void:
 		var data: Dictionary = {"card": cid}
@@ -1660,6 +1681,7 @@ func _sync() -> void:
 		for a: Vector2i in w.hexes:
 			world.blocked[a] = true
 	_sync_companions()
+	_note_spends()
 	_find_walks()
 	if _assist_figs != null:
 		_assist_figs.sync(state, _quiet or not _assist_figs_seen)
@@ -1706,6 +1728,15 @@ func _sync() -> void:
 	if state.awaiting_roll and not _runner.is_running() and not _launching and _walking.is_empty():
 		_launch_roll()
 	elif not state.pending_knockbacks.is_empty() and not _runner.is_running() and not _launching:
+		if _spend_wait > 0.0:
+			_launching = true
+			hud.rolling = true
+			var wait: float = _spend_wait
+			_spend_wait = 0.0
+			get_tree().create_timer(wait).timeout.connect(func() -> void:
+				_launching = false
+				_launch_knockbacks())
+			return
 		_launch_knockbacks()
 
 
@@ -1730,7 +1761,11 @@ func _sync_hero(h: HeroState) -> void:
 		if first or _quiet:
 			v.set_radius(size)
 		else:
-			v.create_tween().tween_method(v.set_radius, v.radius, size, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			var grow: Tween = v.create_tween()
+			# A giant ball grows when the core is in it.
+			grow.tween_interval(maxf(JsonUtil.as_float(_growing.get(h.id, 0.0)), 0.001))
+			grow.tween_method(v.set_radius, v.radius, size, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_growing.erase(h.id)
 	var top: CardDef = engine.stat_card(h)
 	var figure: Texture2D = db.sprite_of(top.id) if top != null else null
 	v.set_figure(figure if figure != null else db.sprite_of(h.card_id))
@@ -3367,6 +3402,8 @@ func _find_core_flights() -> void:
 			continue
 		var at: Vector3 = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
 		_core_seen[c.id] = {"on": "", "at": at}
+		var spent_in: float = _spent_in.get(c.id, 0.0)
+		_spent_in.erase(c.id)
 		if _quiet or (was.is_empty() and state.turn > 0):
 			_core_flights.erase(c.id)
 			continue
@@ -3390,6 +3427,9 @@ func _find_core_flights() -> void:
 		var near_by: bool = on.is_empty() and far < tuning.hex_spacing() * 1.6
 		_core_flights[c.id] = {"from": from, "for": 0.0, "time": 0.22 if near_by else clampf(0.45 + far * 0.03, 0.5, 0.95),
 			"drop": near_by or far < 0.02}
+		if spent_in > 0.0:
+			# It went into the ball first (CoreFx.spend), and comes back out of it a moment later.
+			_core_flights[c.id].merge({"for": -(spent_in + CoreFx.STAYS), "time": 0.95, "spent": true, "drop": false}, true)
 
 
 ## Moves the token of a core that is on its way.
@@ -3420,8 +3460,148 @@ func _fly_cores(delta: float) -> void:
 		_place_flying_core(id)
 		if JsonUtil.as_float(f["for"]) >= JsonUtil.as_float(f["time"]):
 			_core_flights.erase(id)
+			if f.has("spent") and state.core(id) != null:
+				_core_fx.landed(arena.hex_center(state.core(id).hex), state.core(id).kind, _word_size())
 			if not _mines_seen(id).is_empty():
 				_rebuild_tokens()
+
+
+## How big words over the table are for where the camera stands: 1 near a battle, more from far.
+func _word_size() -> float:
+	return clampf(cam.distance / 16.0, 0.9, 1.8)
+
+
+## A core was spent since the last look: its card is on its way (MatchHud), and what it does shows when it is there.
+func _note_spends() -> void:
+	var n: int = state.log.size()
+	_spent_in.clear()
+	_growing.clear()
+	_spend_wait = 0.0
+	if _quiet or _spend_log < 0 or n < _spend_log or not state.settings.spent_cores():
+		_spend_log = n
+		return
+	var last: float = 0.0
+	var last_wait: float = 0.0
+	for i: int in range(_spend_log, n):
+		var e: Dictionary = state.log[i]
+		match str(e.get("type", "")):
+			"core_spent":
+				var id: String = str(e.get("core", ""))
+				var kind: String = str(e.get("kind", ""))
+				var h: HeroState = state.hero(str(e.get("hero", "")))
+				if h == null or not _bodies.has(h.id):
+					continue
+				last = CoreHand.arrival(hud.core_in_hand(id), kind)
+				# The host throws the balls for every screen: not before the core has reached the ball on the others.
+				last_wait = maxf(last, CoreHand.arrival(false, kind)) if net_role == "host" else last
+				_spent_in[id] = last
+				_growing[h.id] = last
+				_spend_busy = maxf(_spend_busy, last + CoreFx.STAYS + 0.6)
+				var at: Vector3 = _bodies[h.id].global_position
+				at.y = 0.0
+				var slot: int = JsonUtil.as_int(e.get("player", -1), -1)
+				var side: int = clampi(state.team_of(slot), 0, 1)
+				_core_fx.spend(kind, at, _bodies[h.id].radius(), hud.hero_name(h).get_slice(",", 0), hud.local_slots.has(slot) or hud.local_slots.is_empty() and side == 0,
+					Palette.team(side), last, _word_size(), Vector3(0, 0, -1 if cam.is_flipped() else 1))
+				get_tree().create_timer(last).timeout.connect(func() -> void: cam.shake(0.25, 0.25))
+			"bochet_wave":
+				var w: HeroState = state.hero(str(e.get("hero", "")))
+				if w != null and _bodies.has(w.id):
+					_spend_wait = maxf(_spend_wait, last_wait + CoreFx.WAVE_AFTER)
+					var from: Vector3 = _bodies[w.id].global_position
+					from.y = 0.0
+					get_tree().create_timer(last_wait).timeout.connect(func() -> void:
+						_core_fx.wave(from, tuning.hex_spacing() * (MatchSettings.WAVE_REACH + 0.6))
+						cam.shake(0.6, 0.35))
+			"bochet_hand":
+				var t: HeroState = state.hero(str(e.get("target", "")))
+				if t != null and _bodies.has(t.id) and t.is_on_map():
+					_spend_wait = maxf(_spend_wait, last_wait + CoreFx.HAND_AFTER + Bochet.CARRY_TIME)
+					_spend_busy = maxf(_spend_busy, last + CoreFx.HAND_AFTER + Bochet.CARRY_TIME + 0.2)
+					_carried[t.id] = true
+					_carry_by_hand(t.id, arena.hex_center(JsonUtil.as_hex(e.get("hex", null))), last + CoreFx.HAND_AFTER)
+	_spend_log = n
+
+
+## Bochet's hand (pick T4) carries the ball of `id` to `to` once the core is in its hero's ball.
+func _carry_by_hand(id: String, to: Vector3, wait: float) -> void:
+	await get_tree().create_timer(wait).timeout
+	if not is_inside_tree() or not _carried.has(id):
+		return
+	var b: BallBody = _bodies[id]
+	var v: BallView = _views[id]
+	b.freeze = true
+	v.close_now()
+	var from := Vector3(b.global_position.x, 0, b.global_position.z)
+	var last: Array[Vector3] = [from]
+	var place: Callable = func(p: Vector3) -> void:
+		if not is_instance_valid(b) or not _carried.has(id):
+			return
+		v.roll(Vector3(p.x - last[0].x, 0, p.z - last[0].z) * 0.25)
+		last[0] = p
+		b.global_position = Vector3(p.x, b.radius() + p.y, p.z)
+	if _bochet != null:
+		await _bochet.carry_ball(from, to, b.radius(), tuning.hex_spacing(), place)
+	else:
+		var t: Tween = create_tween()
+		t.tween_method(func(k: float) -> void: place.call(from.lerp(to, smoothstep(0.0, 1.0, k)) + Vector3(0, 0.55 * sin(k * PI), 0)), 0.0, 1.0, 1.2)
+		await t.finished
+	if not is_inside_tree() or not _carried.has(id):
+		return
+	_carried.erase(id)
+	b.place(to)
+	v.settle()
+	if state != null and state.hero(id) != null:
+		_sync_hero(state.hero(id))
+
+
+## A core's card was clicked: spent at once, but Bochet's hand first asks for a ball and a space.
+func _on_core_pressed(slot: int, hero_id: String, core_id: String, kind: String) -> void:
+	if kind != "hand":
+		_apply(Move.make(Move.SPEND_CORE, slot, {"hero": hero_id, "core": core_id}))
+		return
+	if not hud.hand_aim.is_empty():
+		_leave_hand_aim(true)
+		return
+	hud.hand_aim = {"slot": slot, "hero": hero_id, "core": core_id, "target": "", "options": engine.hand_options(state, state.hero(hero_id))}
+	hud.refresh()
+	hud.focus_changed.emit()
+
+
+## A right click or Esc: the ball picked for Bochet's hand is let go, or (`all`, or with none picked) the core kept.
+func _leave_hand_aim(all: bool = false) -> void:
+	if all or str(hud.hand_aim["target"]).is_empty():
+		hud.hand_aim = {}
+	else:
+		hud.hand_aim["target"] = ""
+	hud.refresh()
+	hud.focus_changed.emit()
+
+
+## A click on the table while Bochet's hand waits: a ball, then one of the lit spaces for it.
+func _hand_aim_click() -> void:
+	var options: Dictionary = hud.hand_aim["options"]
+	var id: String = _hero_under_mouse()
+	if not id.is_empty() and options.has(id):
+		hud.hand_aim["target"] = id
+		hud.refresh()
+		hud.focus_changed.emit()
+		return
+	var target: String = hud.hand_aim["target"]
+	var g: Variant = _ground_under_mouse()
+	if target.is_empty() or g == null:
+		return
+	var gp: Vector3 = g
+	var spot: Array = Hex.to_json(arena.hex_at(gp))
+	if not JsonUtil.as_array(options[target]).has(spot):
+		hud.toast("Click one of the lit spaces", Palette.FG)
+		return
+	var slot: int = hud.hand_aim["slot"]
+	var data: Dictionary = {"hero": hud.hand_aim["hero"], "core": hud.hand_aim["core"], "target": target, "hex": spot}
+	hud.hand_aim = {}
+	_apply(Move.make(Move.SPEND_CORE, slot, data))
+
+
 
 
 ## The kinds of the mines under a core that this screen may show: the ones everybody has seen, and the ones of the
@@ -3863,6 +4043,25 @@ func _refresh_range() -> void:
 		cells.clear()
 		for cid: String in hud.choice_cores:
 			cells.append(state.core(cid).hex)
+	elif not hud.hand_aim.is_empty():
+		cells.clear()
+		marked.clear()
+		var lifted: String = hud.hand_aim["target"]
+		if not lifted.is_empty():
+			for o: Variant in JsonUtil.as_array(JsonUtil.as_dict(hud.hand_aim["options"]).get(lifted, [])):
+				cells.append(JsonUtil.as_hex(o))
+			var over_spot: Variant = _ground_under_mouse()
+			if over_spot != null:
+				var osp: Vector3 = over_spot
+				if cells.has(arena.hex_at(osp)):
+					marked.append(arena.hex_at(osp))
+		key = "hand:%s:%s" % [lifted, str(marked)]
+	elif hud.hot_core() == "wave" and state.hero(hud.focus_hero(hud.hand_slot())) != null:
+		# The mouse on the shockwave: what it would reach.
+		var wh: HeroState = state.hero(hud.focus_hero(hud.hand_slot()))
+		cells = Hex.spiral(wh.hex, MatchSettings.WAVE_REACH + (1 if wh.big else 0))
+		marked.clear()
+		key = "wave:%s" % wh.hex
 	elif not _walk_choice().is_empty():
 		# Knight Armor (pick W1): the hexes it may walk to are lit; the one picked is marked.
 		var wk: Dictionary = _walk_choice()
@@ -4411,6 +4610,8 @@ func _process(delta: float) -> void:
 	_update_cursor()
 	if _sling.is_aiming():
 		_sling.update(cam.camera, get_viewport().get_mouse_position(), get_viewport().get_visible_rect().size.y)
+	_spend_busy = maxf(0.0, _spend_busy - delta)
+	cam.side_arrows = _replay == null and not hud.can_switch_focus()
 	_refresh_range()
 	_watch_battle_marks()
 	_pulse_t += delta
@@ -4538,7 +4739,7 @@ func _table_busy() -> bool:
 	if hud.waits_for_answer():
 		# The claws wait for the answer (KoHold), and the answer is the next step.
 		return false
-	return hud.is_announcing() or not _ko_due.is_empty() or _table_moving() or (_bochet != null and _bochet.busy())
+	return hud.is_announcing() or _spend_busy > 0.0 or not _ko_due.is_empty() or _table_moving() or (_bochet != null and _bochet.busy())
 
 
 ## Shows the start of phase `i` at once, whatever the table was doing.
@@ -4946,6 +5147,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and hud.is_targeting():
 			hud.cancel_targeting()
 			return
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not hud.hand_aim.is_empty():
+			_leave_hand_aim()
+			return
 		# A right click on an Assist's figure shows its card big.
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and not _sling.is_aiming() and _assist_figs != null:
 			var fig_cid: String = _figure_under_mouse()
@@ -5035,6 +5239,8 @@ func _on_key(k: InputEventKey) -> void:
 				pass
 			elif hud.is_targeting():
 				hud.cancel_targeting()
+			elif not hud.hand_aim.is_empty():
+				_leave_hand_aim()
 			elif _sling.is_aiming():
 				_sling.cancel()
 				arena.set_grid_emphasis(false)
@@ -5050,6 +5256,10 @@ func _on_key(k: InputEventKey) -> void:
 				# Not while a band is on the screen (Marko 2026-11-13: a battle went by unplayed, most likely a
 				# Space meant for the BATTLE band): the choice comes when the band has gone.
 				_apply(Move.make(Move.PASS, state.to_act))
+		KEY_LEFT:
+			hud.step_focus(-1)
+		KEY_RIGHT:
+			hud.step_focus(1)
 		KEY_HOME:
 			cam.reset_view()
 		KEY_B:
@@ -5087,6 +5297,9 @@ func _on_left(pressed: bool) -> void:
 		hud.hide_ball_pass()
 		_press_on_empty = false
 		_press_at = get_viewport().get_mouse_position()
+		if not hud.hand_aim.is_empty():
+			_hand_aim_click()
+			return
 		var item: String = _setup_item()
 		if not item.is_empty() and _hero_under_mouse().is_empty():
 			_place_at_mouse(item)
@@ -5240,6 +5453,16 @@ func _on_hero_clicked(id: String) -> void:
 		return
 	var h: HeroState = state.hero(id)
 	if h == null:
+		return
+	# Bochet's hand asks for a ball: its hero's panel will do too.
+	if not hud.hand_aim.is_empty():
+		if JsonUtil.as_dict(hud.hand_aim["options"]).has(id):
+			hud.hand_aim["target"] = id
+			hud.refresh()
+			hud.focus_changed.emit()
+		return
+	# Several of this player's heroes in the battle: the one clicked is the one to act with.
+	if hud.set_focus(id):
 		return
 	if state.phase == GameState.PHASE_START and hud.local_slots.has(h.owner) and not state.active.has(h.owner):
 		# A click only chooses (another click changes it); CONFIRM locks it in.
@@ -5762,6 +5985,77 @@ func demo_spent_cores() -> void:
 	state.phase = GameState.PHASE_START
 	_sync()
 	hud.refresh()
+
+
+## Screenshot helper: spent cores in a battle: three heroes of player 1 against two, all with cores, an Equipment on
+## the first, seven cards in the hand.
+func demo_core_battle() -> void:
+	demo_spent_cores()
+	var mine: Array[HeroState] = state.heroes_of(0)
+	var theirs: Array[HeroState] = state.heroes_of(1)
+	var mid: Vector2i = arena.hex_at(Vector3.ZERO)
+	var ids := PackedStringArray()
+	var spots: Array[Vector2i] = [Vector2i(-2, 0), Vector2i(0, 2), Vector2i(-3, 3), Vector2i(2, -1), Vector2i(3, 1)]
+	for i: int in 5:
+		var h: HeroState = mine[i] if i < 3 else theirs[i - 3]
+		h.zone = HeroState.ZONE_MAP
+		h.hex = mid + spots[i]
+		ids.append(h.id)
+		for k: int in (1 if i == 2 else 2):
+			var c := CoreState.new()
+			c.id = "core:b%d%d" % [i, k]
+			c.kind = [["pwr", "en"], ["dmg", "kb"], ["wave"], ["dmg", "pwr"], ["kb", "en"]][i][k]
+			c.owner = -1
+			c.place = CoreState.ON_HERO
+			c.holder = h.id
+			c.face_up = true
+			state.cores.append(c)
+			h.cores.append(c.id)
+	for card: CardDef in db.catalog.of_type("Equipment"):
+		if mine[0].equipment.is_empty() or (mine[1].equipment.size() < 2 and db.thumb(card.id) != null):
+			(mine[0] if mine[0].equipment.is_empty() else mine[1]).equipment.append(card.id)
+	demo_core_hand_of(7)
+	state.turn = 3
+	state.active = {0: mine[0].id, 1: theirs[0].id}
+	state.phase = GameState.PHASE_BATTLE
+	state.to_act = 0
+	state.pending.clear()
+	state.battles = [{"heroes": ids, "resolved": false, "winner_team": -1, "tie": false}]
+	state.battle_index = 0
+	_range_key = "-"
+	_sync()
+
+
+## Screenshot helper: `n` cards in player 1's hand.
+func demo_core_hand_of(n: int) -> void:
+	var p: PlayerState = state.player(0)
+	p.energy = 5
+	p.hand = PackedStringArray()
+	var all: Array[CardDef] = db.catalog.of_type("Action")
+	for i: int in n:
+		p.hand.append(all[(i * 7 + 3) % all.size()].id)
+	hud.refresh()
+
+
+## Screenshot helper: a full hand.
+func demo_core_full_hand() -> void:
+	demo_core_hand_of(18)
+
+
+## Screenshot helper: the same heroes in Postroll, the first one active with a special core and an Equipment to use.
+func demo_core_postroll() -> void:
+	demo_core_battle()
+	state.battles.clear()
+	state.battle_index = -1
+	state.phase = GameState.PHASE_POSTROLL
+	var h: HeroState = state.heroes_of(0)[0]
+	state.core("core:b01").kind = "hand"
+	h.equipment = PackedStringArray()
+	for card: CardDef in db.catalog.of_type("Equipment"):
+		if card.effects.any(func(e: FxEffect) -> bool: return e.optional and e.when == "POSTROLL" and e.has_verb("PAY")):
+			h.equipment.append(card.id)
+			break
+	_sync()
 
 
 ## Screenshot helper: close to the first of them.
@@ -6696,6 +6990,15 @@ func _refresh_target_fx() -> void:
 	for hid: String in hud.choice_heroes + hud.damage_heroes:
 		if _bodies.has(hid):
 			_target_fx.add_child(_target_mark(_bodies[hid].global_position, hid == _hovered))
+	# Bochet's hand: any ball it may move, then only the one picked.
+	if not hud.hand_aim.is_empty():
+		for hid: String in JsonUtil.as_dict(hud.hand_aim["options"]):
+			var picked: String = hud.hand_aim["target"]
+			if _bodies.has(hid) and (picked.is_empty() or picked == hid):
+				_target_fx.add_child(_target_mark(_bodies[hid].global_position, not picked.is_empty()))
+	# Of several heroes in a battle the one whose cards stand: rings, no beam.
+	elif hud.can_switch_focus() and _bodies.has(hud.focus_hero(hud.hand_slot())):
+		_target_fx.add_child(_target_mark(_bodies[hud.focus_hero(hud.hand_slot())].global_position, true, false))
 	# A core on the field asked for: a beam on its hex.
 	for cid: String in hud.choice_cores:
 		var c: CoreState = state.core(cid)
@@ -6747,7 +7050,7 @@ func _flash_target(hid: String, hold: float = 0.35) -> void:
 	t.tween_callback(mark.queue_free)
 
 
-func _target_mark(at: Vector3, chosen: bool) -> Node3D:
+func _target_mark(at: Vector3, chosen: bool, with_beam: bool = true) -> Node3D:
 	var root := Node3D.new()
 	root.position = Vector3(at.x, 0.0, at.z)
 	var gold: Color = Color("ffd36a") if chosen else Palette.GOLD
@@ -6777,7 +7080,7 @@ func _target_mark(at: Vector3, chosen: bool) -> Node3D:
 	bm.albedo_texture = grad
 	beam.material_override = bm
 	# The beam can be switched off (Settings, key B); the rings always show.
-	if GameSettings.beams():
+	if with_beam and GameSettings.beams():
 		root.add_child(beam)
 	else:
 		beam.queue_free()
@@ -7371,6 +7674,8 @@ func _run_phase_hold(delta: float) -> void:
 		_phase_hold = 0.0 if _demo or state.turn == 0 else PHASE_HOLD
 	elif _phase_hold > 0.0:
 		_phase_hold = maxf(0.0, _phase_hold - delta)
+	# A core being spent is seen to its end before anyone goes on.
+	_phase_hold = maxf(_phase_hold, _spend_busy)
 
 
 ## Filled hexes (a claimed stage in its owner's colour), on the marks layer.
