@@ -455,6 +455,16 @@ func test_the_stronger_side_that_gives_up_did_not_win() -> void:
 	assert_eq(JsonUtil.as_int(_events(t, "battle")[0]["winner"]), -2, "nobody wins")
 
 
+func test_a_ko_says_which_cores_fell_out() -> void:
+	var s: GameState = _battle()
+	_give(s, ALPHA, "kb")
+	_give(s, ALPHA, "pwr")
+	engine.hero_damage(s, s.hero(ALPHA), 99, true)
+	assert_eq(Array(JsonUtil.as_strings(_events(s, "ko")[0]["cores"])), ["kb", "pwr"])
+	engine.hero_damage(s, s.hero(FOXTROT), 99, true)
+	assert_false(JsonUtil.as_dict(_events(s, "ko")[1]).has("cores"), "nothing held, nothing said")
+
+
 func test_a_tie_says_so_in_the_event() -> void:
 	var s: GameState = _battle()
 	var diff: int = engine.stat(s, s.hero(ALPHA), "pwr") - engine.stat(s, s.hero(FOXTROT), "pwr")

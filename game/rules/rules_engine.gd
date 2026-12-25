@@ -3024,13 +3024,22 @@ func knock_out(s: GameState, h: HeroState) -> void:
 	h.temp_until = 0
 	# Out of its evolutions it is its own size again.
 	_resize(s, h)
+	# What it held goes into the event: its cores are thrown out of it on the screen.
+	var held: Array = []
+	if s.settings.spent_cores():
+		for cid: String in h.cores:
+			if s.core(cid) != null:
+				held.append(s.core(cid).kind)
 	_drop_cores(s, h)
 	h.statuses.clear()
 	h.stun_by = ""
 	h.tie_turns = 0
 	h.locked_with = PackedStringArray()
 	_lost_active(s, h)
-	s.event("ko", {"hero": h.id})
+	var fell: Dictionary = {"hero": h.id}
+	if not held.is_empty():
+		fell["cores"] = held
+	s.event("ko", fell)
 	_release_stunned_by(s, h)
 
 

@@ -218,7 +218,7 @@ const HAND_LEAVE_RISE: float = 160.0
 ## More cards than this gone at once is not a card played (a replay jumping, a new seat).
 const HAND_LEAVE_MAX: int = 2
 ## Log events that get a banner (the rest only go to the log).
-const BANNER_EVENTS: Array[String] = ["battle", "battle_locked", "battle_tie_break", "ring_out", "ko", "stage_claimed", "triggered",
+const BANNER_EVENTS: Array[String] = ["battle", "battle_locked", "battle_tie_break", "ko", "stage_claimed", "triggered",
 	"damage", "deck_damage", "hand_damage", "stage_knocked_off", "combo"]
 ## DQ1 moments said in a toast (2026-11-23): they leave nothing on the table to see.
 const DQ1_TOASTS: Array[String] = ["burn", "saved", "card_undone", "stage_cursed", "terrain", "stage_drained", "stunned", "released",
@@ -409,6 +409,11 @@ var _band: Panel
 var _band_tween: Tween
 ## Where a core lies on the screen (the match sets it): core id -> Vector2.
 var core_spot: Callable
+## The kinds of core a fallen hero held (KO1: they fly out of its card).
+var _ko_cores: Dictionary[String, PackedStringArray] = {}
+## Ringed out and not yet in a band (RingHand's `men`); the ones not paid for yet, in a band or not.
+var _rung: Array[Dictionary] = []
+var _unpaid: Array[Dictionary] = []
 ## A battle that ended in a tie, until the event that says what comes of it.
 var _tied: Dictionary = {}
 ## How much of state.log has been looked at for banners (-1: not yet, nothing replays).
@@ -563,6 +568,7 @@ func refresh() -> void:
 		banner("%s PHASE" % _ribbon_phase(state.phase).to_upper(), Palette.PANEL_SOLID, "TURN %d" % state.turn, "", START_BANNER_TIME if state.phase == GameState.PHASE_START else PHASE_BANNER_TIME)
 	_check_ko_hold()
 	_check_core_pick()
+	_check_ring()
 	_refresh_choice()
 	_refresh_ribbon()
 	_refresh_battle_bar()
@@ -988,6 +994,8 @@ func is_announcing() -> bool:
 func waits_for_answer() -> bool:
 	if is_instance_valid(_band) and _band is BattleBand:
 		return (_band as BattleBand).waits()
+	if is_instance_valid(_band) and _band is RingHand:
+		return (_band as RingHand).waits()
 	return _ko_hold != null and _ko_hold.frozen and _ko_hold.next.is_empty()
 
 
@@ -1008,6 +1016,9 @@ func forget_shown() -> void:
 	_band = null
 	_band_tween = null
 	_now = {}
+	_rung.clear()
+	_unpaid.clear()
+	_corner.modulate.a = 1.0
 	_log_seen = -1
 	_live_key = ""
 	_called_phase = ""
@@ -1058,7 +1069,7 @@ static func gather_kos(group: Array[Dictionary]) -> Array[Dictionary]:
 static func stands_alone(b: Dictionary) -> bool:
 	var title: String = str(b.get("title", ""))
 	return title == "BATTLE!" or title.begins_with("TIE") or title.ends_with(" PHASE") or not str(b.get("card", "")).is_empty() \
-			or b.has("ko") or b.has("fight")
+			or b.has("ko") or b.has("fight") or b.has("ring")
 
 
 ## How loud a band is: the winner names the moment, a KO or a ring-out comes next, then the
@@ -1121,6 +1132,9 @@ func skip_banner() -> void:
 		return
 	if _band is BattleBand:
 		(_band as BattleBand).hurry()
+		return
+	if _band is RingHand:
+		(_band as RingHand).hurry()
 		return
 	if _band_tween != null and _band_tween.is_valid():
 		_band_tween.kill()
@@ -4724,7 +4738,7 @@ func _refresh_choice() -> void:
 	var slot: int = -1
 	var wheel: String = ""
 	var aimer: String = ""
-	if not state.pending.is_empty() and not _banner_busy:
+	if not state.pending.is_empty() and (not _banner_busy or _ring_asks()):
 		var d: Dictionary = state.pending[0]
 		var who: int = JsonUtil.as_int(d.get("player", -1), -1)
 		var kind: String = str(d.get("kind", ""))
@@ -5717,6 +5731,8 @@ func _scan_log() -> void:
 	for e: Dictionary in heard:
 		if str(e.get("type", "")) == "core_knocked_off":
 			_core_fell(str(e.get("core", "")))
+	_note_rings(heard)
+	_check_ring()
 	# The energy of the End phase is no longer the battle's.
 	_tagging = {}
 	if not banked.is_empty():
@@ -5785,23 +5801,26 @@ func _banner_for(e: Dictionary) -> void:
 		"damage":
 			# A battle's hit, said out loud: who takes how much (playtest 2026-10-30).
 			var amount: int = JsonUtil.as_int(e.get("amount", 0))
+			if str(e.get("by", "")) == "ring_out":
+				return
 			if str(e.get("phase", "")) == GameState.PHASE_BATTLE and amount > 0:
-				banner("%s TAKES %d DAMAGE" % [_hero_label(str(e.get("hero", ""))).to_upper(), amount], Palette.ACCENT_DEEP, "", "HP %d" % JsonUtil.as_int(e.get("hp", 0)), 1.6)
+				banner("%s TAKES %d DAMAGE" % [_hero_label(str(e.get("hero", ""))).to_upper(), amount], Palette.ACCENT_DEEP, "", "HP %d" % maxi(0, JsonUtil.as_int(e.get("hp", 0))), 1.6)
 		"deck_damage":
 			# Replays from before 2026-11-02 only.
 			if str(e.get("phase", "")) == GameState.PHASE_BATTLE:
 				var p: PlayerState = state.player(JsonUtil.as_int(e.get("player", 0)))
 				banner("%s DECKS %d!" % [player_name(p.slot).to_upper(), JsonUtil.as_int(e.get("amount", 0))], Palette.ACCENT_DEEP, "", "%d LEFT IN THE DECK" % p.deck.size(), 1.6)
 		"hand_damage":
+			if str(e.get("by", "")) == "ring_out":
+				return
 			var n: int = JsonUtil.as_int(e.get("amount", 0))
 			banner("%s DISCARDS %d CARD%s" % [player_name(JsonUtil.as_int(e.get("player", 0))).to_upper(), n, "" if n == 1 else "S"], Palette.ACCENT_DEEP, "",
 				", ".join(_card_names(JsonUtil.as_strings(e.get("cards", [])))).to_upper(), 1.6)
-		"ring_out":
-			banner("RING-OUT", Palette.GOLD, "", _hero_label(str(e.get("hero", ""))).to_upper())
 		"ko":
 			# The KO that ends the match is told by the end of it (Marko 2026-11-10/11: Z1, Y2).
 			if state.is_over() and state.result == "ko" and JsonUtil.as_int(e.get("turn", -1), -1) == state.turn:
 				return
+			_ko_cores[str(e.get("hero", ""))] = JsonUtil.as_strings(e.get("cores", []))
 			_ko_banner(str(e.get("hero", "")))
 		"stage_claimed":
 			var st: StageState = state.stage(str(e.get("stage", "")))
@@ -5909,6 +5928,135 @@ func _core_fell(core: String) -> void:
 				return
 
 
+## The hero whose ring-out the match waits for before anything else ("" none).
+func ring_asked() -> String:
+	if state == null or state.pending.is_empty() or state.is_over() or not JsonUtil.as_bool(state.pending[0].get("ring_out", false)):
+		return ""
+	return JsonUtil.as_strings(state.pending[0].get("targets", [""]))[0]
+
+
+func _ring_asks() -> bool:
+	return is_instance_valid(_band) and _band is RingHand and (_band as RingHand).asks()
+
+
+## The heroes ringed out since the last look, and what their ring-outs cost (RingHand tells it). One that owes nothing
+## (warded, or kept at 0 HP by its form) keeps the plain band.
+func _note_rings(heard: Array[Dictionary]) -> void:
+	if GameSettings.banners() == "off":
+		_rung.clear()
+		_unpaid.clear()
+		return
+	for e: Dictionary in heard:
+		match str(e.get("type", "")):
+			"ring_out":
+				var h: HeroState = state.hero(str(e.get("hero", "")))
+				if h == null:
+					continue
+				var mod: int = engine.fx.damage_mod(state, h)
+				var man: Dictionary = {"hero": h.id, "owner": h.owner, "hp": h.hp, "top": engine.max_hp(state, h),
+					"amount": maxi(RulesEngine.RING_OUT_DAMAGE + mod, RulesEngine.MIN_HIT if mod < 0 else 0), "how": "", "card": "", "auto": false}
+				_rung.append(man)
+				_unpaid.append(man)
+			"damage":
+				if str(e.get("by", "")) == "ring_out" and JsonUtil.as_int(e.get("amount", 0)) > 0:
+					var hid: String = str(e.get("hero", ""))
+					for man: Dictionary in _unpaid:
+						if str(man["hero"]) == hid:
+							man["how"] = "dmg"
+							man["amount"] = JsonUtil.as_int(e["amount"])
+							man["hp"] = JsonUtil.as_int(e.get("hp", 0)) + JsonUtil.as_int(e["amount"])
+							_unpaid.erase(man)
+							break
+			"hand_damage":
+				if str(e.get("by", "")) == "ring_out":
+					for man: Dictionary in _unpaid:
+						if JsonUtil.as_int(man["owner"]) == JsonUtil.as_int(e.get("player", -1), -1):
+							man["how"] = "card"
+							man["card"] = JsonUtil.as_strings(e.get("cards", [""]))[0]
+							_unpaid.erase(man)
+							break
+	var asked := PackedStringArray()
+	for d: Dictionary in state.pending:
+		if JsonUtil.as_bool(d.get("ring_out", false)):
+			asked.append_array(JsonUtil.as_strings(d.get("targets", [])))
+	for man: Dictionary in _rung.duplicate():
+		if _unpaid.has(man) and not asked.has(str(man["hero"])):
+			_unpaid.erase(man)
+			_rung.erase(man)
+			banner("RING-OUT", Palette.GOLD, "", _hero_label(str(man["hero"])).to_upper())
+		elif not _unpaid.has(man) and not man.has("seen"):
+			# Paid in the same moment it fell: nobody was asked.
+			man["auto"] = true
+		man["seen"] = true
+
+
+## Evil Bochet's hand comes for the ones whose turn it is: paid already, or the next thing the match waits for.
+func _check_ring() -> void:
+	while not _rung.is_empty():
+		var owner: int = -1
+		for man: Dictionary in _rung:
+			if not str(man["how"]).is_empty() or ring_asked() == str(man["hero"]):
+				owner = JsonUtil.as_int(man["owner"])
+				break
+		if owner < 0:
+			return
+		var fallen: Array[Dictionary] = _rung.filter(func(man: Dictionary) -> bool: return JsonUtil.as_int(man["owner"]) == owner)
+		_rung = _rung.filter(func(man: Dictionary) -> bool: return JsonUtil.as_int(man["owner"]) != owner)
+		var b: Dictionary = {"title": "RING-OUT", "color": Palette.GOLD, "left": "", "right": "", "hold": 1.0,
+			"lines": PackedStringArray(), "card": "", "parts": PackedStringArray(), "ring": fallen, "slot": owner}
+		if not _tagging.is_empty():
+			b["battle"] = _tagging
+		if _grouping:
+			_group.append(b)
+			continue
+		_banners.append(b)
+		if not _banner_busy:
+			_next_banner()
+
+
+func _ring_show(b: Dictionary) -> void:
+	var fallen: Array[Dictionary] = b["ring"]
+	var show := RingHand.new(self, JsonUtil.as_int(b["slot"]), fallen)
+	_band = show
+	_band_tween = null
+	show.asking.connect(refresh)
+	show.paid.connect(func(hero: String, card: int) -> void:
+		var hand: PackedStringArray = state.player(show.slot).hand
+		damage_pressed.emit(show.slot, hero, [hand[card]] if card >= 0 and card < hand.size() else []))
+	show.over.connect(func(left: Array) -> void:
+		show.queue_free()
+		_corner.modulate.a = 1.0
+		for man: Dictionary in left:
+			_rung.append(man)
+		if _band == show:
+			_band = null
+			_next_banner())
+	# The hand of cards stays bright above it; the corner with PASS has no part in this.
+	_corner.modulate.a = 0.0
+	add_child(show)
+	move_child(show, _damage_dim.get_index() + 1)
+
+
+func card_name(cid: String) -> String:
+	return _card_name(cid)
+
+
+## The name of the one hand card picked to go in place of damage ("" none).
+func picked_card_name() -> String:
+	var slot: int = hand_slot()
+	if slot < 0 or damage_cards.size() != 1 or damage_cards[0] >= state.player(slot).hand.size():
+		return ""
+	return _card_name(state.player(slot).hand[damage_cards[0]])
+
+
+## Where the hand card at `index` is on the screen (its middle).
+func hand_card_at(index: int) -> Vector2:
+	for n: Node in _hand.get_children():
+		if n is Control and n.has_meta("index") and not n.is_queued_for_deletion() and JsonUtil.as_int(n.get_meta("index"), -1) == index:
+			return (n as Control).get_global_rect().get_center()
+	return Vector2.INF
+
+
 ## A core to pick here and no band to pick it on (a match opened in the middle of it): the band of the last battle.
 func _check_core_pick() -> void:
 	if state == null or state.pending.is_empty() or replay or str(state.pending[0].get("type", "")) != RulesEngine.DECISION_DROP_CORE \
@@ -5950,6 +6098,9 @@ func _next_banner() -> void:
 	if b.has("fight"):
 		if not _fight_show(b):
 			_next_banner()
+		return
+	if b.has("ring"):
+		_ring_show(b)
 		return
 	if b.has("ko_hold") and _ko_hold_show(b):
 		return
@@ -6261,6 +6412,8 @@ func _ko_build(show: Panel, fallen: Array[HeroState], drag: bool) -> Tween:
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		show.add_child(line)
 		lines.append(line)
+	# How many cores have gone to each side so far: [left, right].
+	var core_rows: Array[int] = [0, 0]
 	var t: Tween = show.create_tween()
 	t.tween_property(dim, "modulate:a", 1.0, 0.15)
 	for card: Control in cards:
@@ -6270,6 +6423,7 @@ func _ko_build(show: Panel, fallen: Array[HeroState], drag: bool) -> Tween:
 	for i: int in n:
 		t.tween_property(stamps[i], "modulate:a", 1.0, 0.04)
 		t.parallel().tween_property(stamps[i], "scale", Vector2.ONE, 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		t.parallel().tween_callback(_ko_fling.bind(show, fallen[i].id, Vector2(xs[i], mid.y), (gap - 70.0) * 0.5, n, core_rows)).set_delay(0.1)
 		for off: Vector2 in [Vector2(9, -7), Vector2(-7, 6), Vector2(5, -3), Vector2(-2, 2), Vector2.ZERO]:
 			t.tween_property(show, "position", off, 0.035)
 		t.parallel().tween_property(cards[i], "scale", Vector2.ONE * 0.97, 0.05)
@@ -6297,6 +6451,37 @@ func _ko_build(show: Panel, fallen: Array[HeroState], drag: bool) -> Tween:
 			_band = null
 		_next_banner())
 	return t
+
+
+## The blow knocks a fallen hero's cores out from behind its card (KO1, Marko 2026-12-24): up and out, and falling at
+## once, smaller and smaller, under the red of the screen. Only an effect: where they lie is seen on the table after.
+func _ko_fling(show: Control, hero_id: String, hub: Vector2, half: float, among: int, rows: Array[int]) -> void:
+	if not is_instance_valid(show):
+		return
+	var kinds: PackedStringArray = _ko_cores.get(hero_id, PackedStringArray())
+	for i: int in kinds.size():
+		var right: int = i % 2 if among == 1 else 0 if hub.x < size.x * 0.5 else 1
+		var k: int = rows[right]
+		rows[right] += 1
+		var d: float = 1.0 if right == 1 else -1.0
+		var air: Vector2 = hub + Vector2(d * (half + 84.0 + 14.0 * k), -92.0 + 116.0 * k)
+		var from := Vector2(hub.x + d * (half + 8.0), air.y + 34.0)
+		var to: Vector2 = air + Vector2(d * 96.0, 270.0)
+		var pic: Control = Film.core(show, kinds[i], 78.0)
+		# Between the red and the cards.
+		show.move_child(pic, 1)
+		var move := func(s: float) -> void:
+			var out: float = 1.0 - pow(1.0 - clampf(s / 0.26, 0.0, 1.0), 3)
+			var fall: float = pow(clampf((s - 0.12) / 0.58, 0.0, 1.0), 1.7)
+			Film.at_mid(pic, from.lerp(air, out).lerp(to, fall) - Vector2(0, sin(fall * PI) * 50.0))
+			pic.scale = Vector2.ONE * lerpf(lerpf(0.75, 1.3, out), 0.5, fall)
+			pic.rotation_degrees = d * (-200.0 * (1.0 - out) + 360.0 * fall)
+			pic.modulate = Color.WHITE.lerp(Color(0.42, 0.2, 0.2), smoothstep(0.02, 0.5, fall))
+			pic.modulate.a = 1.0 - smoothstep(0.6, 1.0, fall)
+		move.call(0.0)
+		var t: Tween = pic.create_tween()
+		t.tween_method(move, 0.0, 0.7, 0.7)
+		t.tween_callback(pic.queue_free)
 
 
 ## One fallen hero's card taken by Evil Bochet's hand: up onto the card, a tug, and down with it and its stamp.

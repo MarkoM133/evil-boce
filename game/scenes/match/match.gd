@@ -7071,6 +7071,40 @@ func demo_ring_out_damage() -> void:
 	hud.refresh()
 
 
+## Screenshot helper: `many` heroes of `slot` ringed out at once, `hps` their HP; `cards` in that player's hand.
+func demo_rings(slot: int, many: int, hps: Array, cards: int) -> void:
+	_demo = true
+	bots.clear()
+	hud.local_slots = PackedInt32Array([0])
+	state.phase = GameState.PHASE_ROLL
+	state.rolled = true
+	state.turn = 4
+	state.pending.clear()
+	var p: PlayerState = state.player(slot)
+	p.hand.append_array(p.deck.slice(0, 5))
+	p.hand = p.hand.slice(0, cards)
+	for i: int in many:
+		var h: HeroState = state.heroes_of(slot)[i]
+		h.zone = HeroState.ZONE_MAP
+		h.hex = arena.hex_at(Vector3.ZERO) + Vector2i(i, i)
+		h.hp = JsonUtil.as_int(hps[i])
+	_sync()
+	for i: int in many:
+		engine.ring_out(state, state.heroes_of(slot)[i], "edge")
+	_sync()
+
+
+## Screenshot helper: `many` heroes of player 2 fall at once, two cores on each.
+func demo_ko_cores(many: int) -> void:
+	demo_fight(1, many, 0, false, 2)
+
+
+func demo_ko_cores_go(many: int) -> void:
+	for i: int in many:
+		engine.hero_damage(state, state.heroes_of(1)[i], 99, true)
+	_sync()
+
+
 ## Screenshot helper: the energy claim variant: player 1's heroes on two open stages with energy
 ## in them, a third stage contested, and the End phase box splitting 6 energy.
 func demo_energy() -> void:
