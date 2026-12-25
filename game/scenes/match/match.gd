@@ -185,6 +185,13 @@ var _carried: Dictionary[String, bool] = {}
 ## Companions a stage in the air holds where they were: those that ride it (true) and those it lands on (false).
 var _carried_comps: Dictionary[String, bool] = {}
 var _held_cores: Dictionary[String, Vector2i] = {}
+## Spent cores (GDD 10a): what the balls do to them while a roll runs (this table's physics, a replay's paths or the
+## host's ball positions); null between rolls.
+var _core_field: CoreField
+## Where every spent core was last drawn, by id: {"on": the hero that had it or "", "at": Vector3}; and the ones on
+## their way to a new hex: {"from": Vector3, "for": seconds under way (below 0: it waits), "time": seconds it takes}.
+var _core_seen: Dictionary[String, Dictionary] = {}
+var _core_flights: Dictionary[String, Dictionary] = {}
 ## P2: the hex under the mouse while a stage's new middle is picked, and the preview drawn for it.
 var _move_hover := Vector2i(9999, 9999)
 var _move_pick: Node3D
@@ -1409,6 +1416,7 @@ func _on_net_state() -> void:
 		# The roll is over: the state puts the balls where they ended.
 		_net_to.clear()
 		_net_dir.clear()
+		_core_field = null
 		if not net_client.state.awaiting_roll:
 			_kicked = PackedStringArray()
 		state = net_client.state
@@ -1478,6 +1486,11 @@ func _net_touch_cores() -> void:
 ## The ball of hero `id` is at `to`: the cores it runs over there go from the table.
 func _touch_cores(id: String, to: Vector3) -> void:
 	if not _bodies.has(id) or arena.area_at(to) != BallWorld.Area.MAP:
+		return
+	if state.settings.spent_cores():
+		if _core_field == null:
+			_open_core_field()
+		_core_field.touch(id, to, _bodies[id].radius())
 		return
 	for c: CoreState in state.cores:
 		if c.place != CoreState.ON_FIELD or not _core_tokens.has(c.id) or not _core_tokens[c.id].visible:
@@ -3154,6 +3167,7 @@ func _rebuild_tokens() -> void:
 	for c: Node in _tokens.get_children():
 		c.queue_free()
 	_core_tokens.clear()
+	_find_core_flights()
 	for st: StageState in state.stages:
 		# A stage in the air carries its own picture (_fly_stage).
 		if st.placed and st.revealed and not _flying_stages.has(st.id):
@@ -3169,6 +3183,16 @@ func _rebuild_tokens() -> void:
 		token.position = arena.hex_center(lies) + Vector3(0, 0.06, 0)
 		_tokens.add_child(token)
 		_core_tokens[c.id] = token
+		if state.settings.spent_cores():
+			var under: Array[String] = _mines_seen(c.id)
+			for kind: String in under:
+				var thing: Node3D = CoreLooks.mine(kind)
+				# Under a core on its way there is nothing to see yet; it comes back with the next redraw.
+				thing.position = arena.hex_center(c.hex) + Vector3(0, 0.02, 0)
+				thing.visible = not _core_flights.has(c.id)
+				_tokens.add_child(thing)
+				token.position.y = maxf(token.position.y, 0.06 + CoreLooks.LIFT[kind])
+			_place_flying_core(c.id)
 	# Zippers (Marko's pick C2, Sticky Fingers): silver teeth opened wide over a black hole, the pull in the
 	# colour of the player who placed them.
 	for z: Dictionary in state.zippers:
@@ -3324,9 +3348,108 @@ func _stage_art(st: StageState) -> Node3D:
 	return mi
 
 
+## Spent cores: which of them lie somewhere else than they were last drawn, and so fly or slide there.
+func _find_core_flights() -> void:
+	if not state.settings.spent_cores():
+		_core_seen.clear()
+		_core_flights.clear()
+		return
+	var stagger: int = 0
+	for c: CoreState in state.cores:
+		var was: Dictionary = _core_seen.get(c.id, {})
+		if c.place == CoreState.ON_HERO:
+			_core_flights.erase(c.id)
+			_core_seen[c.id] = {"on": c.holder, "at": Vector3.ZERO}
+			continue
+		if c.place != CoreState.ON_FIELD:
+			_core_seen.erase(c.id)
+			_core_flights.erase(c.id)
+			continue
+		var at: Vector3 = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
+		_core_seen[c.id] = {"on": "", "at": at}
+		if _quiet or (was.is_empty() and state.turn > 0):
+			_core_flights.erase(c.id)
+			continue
+		if was.is_empty():
+			# The game lays them: they drop onto the table one after another.
+			_core_flights[c.id] = {"from": at + Vector3(0, 9.0, 0), "for": -0.09 * stagger, "time": 0.45, "drop": true}
+			stagger += 1
+			continue
+		var from: Vector3 = was["at"]
+		var on: String = was["on"]
+		if not on.is_empty():
+			var h: HeroState = state.hero(on)
+			if h == null or not _bodies.has(on) or arena.area_at(_bodies[on].global_position) == BallWorld.Area.VOID:
+				# Its ball has left the table: the core comes down out of the air over the hex.
+				from = at + Vector3(0, 9.0, 0)
+			else:
+				from = _bodies[on].global_position
+		var far: float = Vector2(from.x - at.x, from.z - at.z).length()
+		if far < 0.02 and absf(from.y - at.y) < 0.02:
+			continue
+		var near_by: bool = on.is_empty() and far < tuning.hex_spacing() * 1.6
+		_core_flights[c.id] = {"from": from, "for": 0.0, "time": 0.22 if near_by else clampf(0.45 + far * 0.03, 0.5, 0.95),
+			"drop": near_by or far < 0.02}
+
+
+## Moves the token of a core that is on its way.
+func _place_flying_core(id: String) -> void:
+	if not _core_flights.has(id) or not _core_tokens.has(id):
+		return
+	var f: Dictionary = _core_flights[id]
+	var c: CoreState = state.core(id)
+	if c == null:
+		return
+	var from: Vector3 = f["from"]
+	var to: Vector3 = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
+	var k: float = clampf(JsonUtil.as_float(f["for"]) / JsonUtil.as_float(f["time"]), 0.0, 1.0)
+	var tok: Node3D = _core_tokens[id]
+	tok.visible = JsonUtil.as_float(f["for"]) >= 0.0
+	if JsonUtil.as_bool(f["drop"]):
+		tok.position = from.lerp(to, k * k if from.y > to.y + 1.0 else smoothstep(0.0, 1.0, k))
+		return
+	var flat: float = 1.0 - (1.0 - k) * (1.0 - k)
+	tok.position = from.lerp(to, flat) + Vector3(0, 4.0 * k * (1.0 - k) * clampf(from.distance_to(to) * 0.22, 1.2, 3.4), 0)
+	tok.rotation = Vector3(0, 0, 0) if k >= 1.0 else Vector3(TAU * k, 0, 0.35 * sin(PI * k))
+
+
+func _fly_cores(delta: float) -> void:
+	for id: String in _core_flights.keys():
+		var f: Dictionary = _core_flights[id]
+		f["for"] = JsonUtil.as_float(f["for"]) + delta
+		_place_flying_core(id)
+		if JsonUtil.as_float(f["for"]) >= JsonUtil.as_float(f["time"]):
+			_core_flights.erase(id)
+			if not _mines_seen(id).is_empty():
+				_rebuild_tokens()
+
+
+## The kinds of the mines under a core that this screen may show: the ones everybody has seen, and the ones of the
+## only player who sits here. With two players at one screen nobody's own are shown (the other one is looking).
+func _mines_seen(core: String) -> Array[String]:
+	var out: Array[String] = []
+	var people: Array[int] = []
+	for slot: int in hud.local_slots:
+		if not bots.has(slot):
+			people.append(slot)
+	for m: Dictionary in state.mines:
+		if str(m.get("core", "")) != core or not CoreLooks.LIFT.has(str(m.get("kind", ""))):
+			continue
+		var mine: bool = _replay != null or (people.size() == 1 and JsonUtil.as_int(m.get("owner", -1), -1) == people[0])
+		if mine or JsonUtil.as_bool(m.get("shown", false)):
+			out.append(str(m["kind"]))
+	return out
+
+
 ## A core on the table: a dark hex chip with its picture on top, the face once it is face up,
 ## else its family's back (Power, Damage, Knockback). Without pictures, a chip in its kind's colour.
 func _core_token(c: CoreState) -> Node3D:
+	if CoreLooks.NAMES.has(c.kind):
+		var chip: Node3D = CoreLooks.token(c.kind, not c.locked)
+		if c.locked:
+			for piece: Node3D in CoreLooks.crystal():
+				chip.add_child(piece)
+		return chip
 	# A special core has no card and so no picture (pick A): the same dark chip as every core, with its sign
 	# on top, the ladybug or the Arrow.
 	var sign: Texture2D = JO1Looks.core_sign(c.special) if not c.special.is_empty() else null
@@ -3871,6 +3994,7 @@ func _throw_all() -> void:
 	_pick_order = PackedStringArray()
 	_kicked = PackedStringArray()
 	_launching = false
+	_open_core_field()
 	if throws.is_empty() or not _runner.start_many(throws):
 		_on_roll_finished(RollOutcome.new())
 		return
@@ -3908,6 +4032,7 @@ func _hit_all() -> void:
 		var hexes: float = float(JsonUtil.as_int(k.get("steps", 0)))
 		hits.append({"ball": b, "dir": Vector3(d.x, 0, d.y), "power": clampf(hexes / tuning.full_power_hexes(b.wt), 0.0, 1.0)})
 	_launching = false
+	_open_core_field()
 	if hits.is_empty() or not _runner.start_many(hits):
 		_on_roll_finished(RollOutcome.new())
 
@@ -3921,6 +4046,9 @@ func _physics_process(delta: float) -> void:
 			if b.visible and b.motion == BallBody.Motion.OUT:
 				_slow_mo()
 				break
+	if _core_field != null:
+		_core_field.step(_hero_balls())
+		return
 	for c: CoreState in state.cores:
 		if c.place != CoreState.ON_FIELD or _picked.has(c.id):
 			continue
@@ -3939,6 +4067,38 @@ func _physics_process(delta: float) -> void:
 				break
 
 
+func _hero_balls() -> Array[BallBody]:
+	var out: Array[BallBody] = []
+	for id: String in _bodies:
+		out.append(_bodies[id])
+	return out
+
+
+## Spent cores: from now until the roll is over the balls push and take them as they touch them (CoreField).
+func _open_core_field() -> void:
+	_core_field = null
+	if not state.settings.spent_cores():
+		return
+	_core_field = CoreField.new(world,
+		func(core: String, ball: String, taken: int) -> Dictionary: return engine.core_touch(state, core, ball, taken),
+		func(ball: String) -> bool: return engine.blast_moves(state, state.hero(ball)),
+		func(at: Vector3) -> bool: return not world.blocked.has(arena.hex_at(at)))
+	for c: CoreState in state.cores:
+		if c.place == CoreState.ON_FIELD:
+			_core_field.put(c.id, arena.hex_center(c.hex), CoreLooks.reach(c.kind))
+	_core_field.taken.connect(func(core: String, _ball: String, _info: Dictionary) -> void: _hide_core(core))
+	_core_field.over_the_edge.connect(_hide_core)
+	_core_field.pushed.connect(func(core: String, to: Vector3) -> void:
+		if _core_tokens.has(core):
+			_core_tokens[core].position = Vector3(to.x, _core_tokens[core].position.y, to.z)
+			_core_seen[core] = {"on": "", "at": _core_tokens[core].position})
+
+
+func _hide_core(core: String) -> void:
+	if _core_tokens.has(core):
+		_core_tokens[core].visible = false
+
+
 func _on_roll_finished(o: RollOutcome) -> void:
 	if _demo_outcome:
 		_demo_outcome = false
@@ -3951,6 +4111,9 @@ func _on_roll_finished(o: RollOutcome) -> void:
 		var r: RollResult = o.result_for(_picked[cid])
 		if r != null:
 			r.cores_picked.append(cid)
+	if _core_field != null:
+		_core_field.report(o)
+		_core_field = null
 	var err: String
 	if _knocking:
 		_knocking = false
@@ -4211,6 +4374,7 @@ func _send_balls() -> void:
 
 func _process(delta: float) -> void:
 	_send_balls()
+	_fly_cores(delta)
 	_battle_music()
 	_watch_balls(delta)
 	_follow_ball_pass()
@@ -4383,6 +4547,7 @@ func _jump_replay(i: int) -> void:
 	_replay_run += 1
 	_replay_rolling = false
 	_launching = false
+	_core_field = null
 	_steps = null
 	_frame = clampi(i, 0, _replay.frame_count() - 1)
 	state = _replay.state_at(_frame)
@@ -4433,13 +4598,18 @@ func _play_roll(o: RollOutcome) -> void:
 	_launching = true
 	hud.rolling = true
 	hud.refresh()
+	_open_core_field()
 	var balls: Dictionary[String, RollResult] = {}
+	# A ball that something set in motion later than the throw starts its path then.
+	var waits: Dictionary[String, float] = {}
+	var step: float = float(tuning.path_sample_every) / float(Engine.physics_ticks_per_second)
 	var longest: int = 0
 	for r: RollResult in o.results:
 		if r.path.size() < 2 or not (_bodies.has(r.ball_id) or _comp_bodies.has(r.ball_id)):
 			continue
 		balls[r.ball_id] = r
-		longest = maxi(longest, r.path.size() - 1)
+		waits[r.ball_id] = r.start_at / step
+		longest = maxi(longest, r.path.size() - 1 + ceili(r.start_at / step))
 		if _bodies.has(r.ball_id):
 			_bodies[r.ball_id].freeze = true
 			_views[r.ball_id].close(true)
@@ -4447,7 +4617,6 @@ func _play_roll(o: RollOutcome) -> void:
 			_comp_bodies[r.ball_id].freeze = true
 	if not balls.is_empty():
 		await get_tree().create_timer(BallView.CLOSE_TIME_FAST + 0.05).timeout
-	var step: float = float(tuning.path_sample_every) / float(Engine.physics_ticks_per_second)
 	var at: float = 0.0
 	while at < float(longest):
 		await get_tree().process_frame
@@ -4456,11 +4625,14 @@ func _play_roll(o: RollOutcome) -> void:
 		at += get_process_delta_time() / step
 		for id: String in balls:
 			var path: PackedVector3Array = balls[id].path
-			var i: int = mini(int(at), path.size() - 1)
+			var gone: float = at - waits[id]
+			if gone < 0.0:
+				continue
+			var i: int = mini(int(gone), path.size() - 1)
 			var p: Vector3 = path[i]
 			# Two points far apart are the two ends of a Zipper: the ball is there at once, it does not slide across.
 			if i + 1 < path.size() and not _is_jump(p, path[i + 1]):
-				p = p.lerp(path[i + 1], at - float(i))
+				p = p.lerp(path[i + 1], gone - float(i))
 			var b: BallBody = _bodies[id] if _bodies.has(id) else _comp_bodies[id]
 			if _views.has(id):
 				_views[id].roll(p - b.global_position)
@@ -4470,6 +4642,7 @@ func _play_roll(o: RollOutcome) -> void:
 		await get_tree().create_timer(0.15).timeout
 	if run == _replay_run:
 		_launching = false
+		_core_field = null
 
 
 ## Play and pause. A pause stops the table where it is, a roll or a KO in the middle too (Marko 2026-12-15: it only
@@ -5562,6 +5735,44 @@ func demo_setup_cores() -> void:
 				engine.apply(state, Move.make(Move.PLACE_CORE, state.setup_turn, {"core": c.id, "hex": Hex.to_json(a)}))
 				break
 	_sync()
+
+## Screenshot helper: spent cores as they lie on the table, player 1's six kinds of mine under six of them, a special
+## core open and one in its crystal.
+func demo_spent_cores() -> void:
+	_demo = true
+	hud.local_slots = PackedInt32Array([0])
+	state.settings.core_rules = MatchSettings.CORES_SPENT
+	for h: HeroState in state.heroes:
+		h.cores.clear()
+	state.cores.clear()
+	state.mines.clear()
+	engine._lay_cores(state)
+	for i: int in MatchSettings.MINE_KINDS.size():
+		state.mines.append({"id": "mine:d%d" % i, "owner": 0, "kind": MatchSettings.MINE_KINDS[i], "core": state.cores[i].id})
+	for i: int in 2:
+		var c := CoreState.new()
+		c.id = "core:s%d" % i
+		c.kind = MatchSettings.BOCHET_KINDS[i + 1]
+		c.owner = -1
+		c.place = CoreState.ON_FIELD
+		c.face_up = true
+		c.locked = i == 1
+		c.hex = Hex.offset_to_axial(9 + i * 5, 11)
+		state.cores.append(c)
+	state.phase = GameState.PHASE_START
+	_sync()
+	hud.refresh()
+
+
+## Screenshot helper: close to the first of them.
+func demo_spent_close() -> void:
+	cam.focus(arena.hex_center(state.cores[0].hex), 11.0)
+
+
+## Screenshot helper: close to the special ones.
+func demo_special_close() -> void:
+	cam.focus(arena.hex_center(Hex.offset_to_axial(12, 11)), 12.0)
+
 
 ## Screenshot helper: the stage and core boxes folded; not saved.
 func demo_strip_off() -> void:

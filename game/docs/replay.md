@@ -44,7 +44,7 @@ the record, the physics never runs again), a **save** (resume from the last phas
   last digits, so a phase played again drew other cards. Older files hold the bare number; read a record with
   `JsonUtil.parse_record`, which keeps it exact.
 
-Since 2026-11-30 a roll result may also say `mirrors` (times a mirror side sent the ball back), `zips` (times it went through a Zipper: the two ends are neighbouring points of the path, far apart, and are played as a jump) and `kicked` / `kick_deg`. The state may hold `clouds`, `zippers`, `aim_peek`, `turn_snapshot` and `specials_made`, a core `special`, a hero `swap_with` / `body_card` / `body_wt`. Older records have none of these and read as before.
+Since 2026-11-30 a roll result may also say `mirrors` (times a mirror side sent the ball back), `zips` (times it went through a Zipper: the two ends are neighbouring points of the path, far apart, and are played as a jump) and `kicked` / `kick_deg`. The state may hold `clouds`, `zippers`, `aim_peek`, `turn_snapshot` and `specials_made`, a core `special`, a hero `swap_with` / `body_card` / `body_wt`. Older records have none of these and read as before. Since 2026-12-25 a roll result may say `start_at`, the seconds from the start of the roll until that ball moved (a ball another one or a mine set in motion): its path is played from then. With spent cores the outcome also has `core_touches` and `cores_moved` (docs/rules.md); the replay works out what the balls take and push from the paths again (`sim/core_field.gd`).
 
 ## Writing it (`MatchRecorder`)
 

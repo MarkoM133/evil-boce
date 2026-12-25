@@ -37,7 +37,7 @@ const COLUMNS: Array = [
 	[
 		["HEROES", [
 			["range_delta", "Hero range", "Added to every hero's printed range. Lowered, it never drops below 2.", [-2, -1, 0, 1, 2]],
-			["core_slots", "Cores per hero", "How many cores one hero can hold; 0 plays without cores.", [0, 1, 2, 3, 4, 5]],
+			["core_slots", "Cores per hero", "How many cores from the decks one hero can wear; 0 plays without cores. Spent cores have their own row under Stages & Cores.", [0, 1, 2, 3, 4, 5]],
 			["equipment_limit", "Equipment per hero", "How many equipment cards one hero can wear.", [1, 2, 3, 4, 5]],
 		]],
 		["BATTLE", [
@@ -55,6 +55,10 @@ const COLUMNS: Array = [
 			["manual_setup", "Placement", "Who puts the stages and cores on the map before the first turn.", [true, false]],
 			["stages_to_win", "Stages to win", "Stages a player must hold at once to win.", [2, 3, 4]],
 			["stage_claim", "Stage claims", "Shared ring: each stage has one ring of places for both sides. The energy left at the end of the turn goes into the stage under your hero: it fills the empty places, then takes the other side's, and the whole ring claims the stage. Separate (the rule before 2026-11-10): each side fills its own and the first to the goal claims it. In both, the other side knocking your last hero off the stage costs you half your energy there. Stay (the first rule): two turns in a row on a stage, two heroes on it, or the battle there won.", [MatchSettings.CLAIM_RING, MatchSettings.CLAIM_ENERGY, MatchSettings.CLAIM_STAY]],
+			["core_rules", "Cores", "From the decks: every player brings cores and a hero wears them. Spent: eight open cores lie on the table for everyone, +3000 Power, +3 DMG, +3 KB or +2 energy; a hero carries two and spends one when it needs it.", [MatchSettings.CORES_WORN, MatchSettings.CORES_SPENT]],
+			["core_carry", "Cores carried", "Spent cores: how many one hero can carry; 0 plays without cores.", [0, 1, 2, 3]],
+			["core_bochet", "Bochet's cores", "Spent cores: every third turn Evil Bochet throws one stronger core on the table. It opens a turn later and is used once.", [true, false]],
+			["core_mines", "Mines", "Spent cores: before the first turn every player secretly plants two mines under cores, and fills them up every third turn.", [true, false]],
 			["stage_goal", "Energy to claim", "The energy one stage needs: the places in its ring, or with Separate what each side must put in.", [8, 10, 12, 14, 16, 18, 20]],
 		]],
 		["CARDS & ENERGY", [
@@ -114,6 +118,16 @@ static func standard_value(key: String) -> Variant:
 	return MatchSettings.standard().get(key)
 
 
+## Whether a rule means anything with the cores as they are now: spent cores have their own rows.
+func applies(key: String) -> bool:
+	match key:
+		"core_slots":
+			return not settings.spent_cores()
+		"core_carry", "core_bochet", "core_mines":
+			return settings.spent_cores()
+	return true
+
+
 static func value_text(key: String, v: Variant) -> String:
 	match key:
 		"range_delta":
@@ -121,6 +135,12 @@ static func value_text(key: String, v: Variant) -> String:
 			return "AS PRINTED" if d == 0 else "%+d" % d
 		"core_slots":
 			return "NO CORES" if JsonUtil.as_int(v) <= 0 else str(JsonUtil.as_int(v))
+		"core_rules":
+			return "SPENT" if str(v) == MatchSettings.CORES_SPENT else "FROM THE DECKS"
+		"core_carry":
+			return "NO CORES" if JsonUtil.as_int(v) <= 0 else str(JsonUtil.as_int(v))
+		"core_bochet", "core_mines":
+			return "ON" if JsonUtil.as_bool(v) else "OFF"
 		"manual_setup":
 			return "BY THE PLAYERS" if JsonUtil.as_bool(v) else "AT RANDOM"
 		"series_wins":
@@ -141,7 +161,7 @@ func changes() -> PackedStringArray:
 		for section: Array in column:
 			for row: Array in section[1]:
 				var key: String = row[0]
-				if settings.get(key) != standard_value(key):
+				if applies(key) and settings.get(key) != standard_value(key):
 					out.append("%s %s" % [str(row[1]), value_text(key, settings.get(key)).to_lower()])
 	return out
 
@@ -520,7 +540,7 @@ func _fill_rules() -> void:
 	var rest: Array[String] = []
 	var rest_changed: int = 0
 	for key: String in rows:
-		if MAIN_RULES.has(key) or (HIDDEN_RULES.has(key) and settings.get(key) == standard_value(key)):
+		if MAIN_RULES.has(key) or not applies(key) or (HIDDEN_RULES.has(key) and settings.get(key) == standard_value(key)):
 			continue
 		rest.append(key)
 		if settings.get(key) != standard_value(key):

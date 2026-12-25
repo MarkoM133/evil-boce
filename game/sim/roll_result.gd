@@ -35,6 +35,8 @@ var kick_deg: float = 0.0
 var zips: int = 0
 var stages_touched: PackedStringArray = PackedStringArray()
 var duration: float = 0.0
+## Seconds from the start of the roll until this ball moved (0 for a throw): a replay starts its path then.
+var start_at: float = 0.0
 var path: PackedVector3Array = PackedVector3Array()
 
 
@@ -61,7 +63,7 @@ func to_dict() -> Dictionary:
 	var pts: Array = []
 	for p: Vector3 in path:
 		pts.append([snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)])
-	return {
+	var out: Dictionary = {
 		"ball": ball_id,
 		"thrown": thrown,
 		"power": snappedf(power, 0.001),
@@ -82,6 +84,9 @@ func to_dict() -> Dictionary:
 		"duration": snappedf(duration, 0.001),
 		"path": pts,
 	}
+	if start_at > 0.0:
+		out["start_at"] = snappedf(start_at, 0.001)
+	return out
 
 
 ## Inverse of to_dict(); tolerant of missing keys and JSON floats.
@@ -105,6 +110,7 @@ static func from_dict(d: Dictionary) -> RollResult:
 	r.kick_deg = JsonUtil.as_float(d.get("kick_deg", 0.0))
 	r.stages_touched = JsonUtil.as_strings(d.get("stages_touched", []))
 	r.duration = JsonUtil.as_float(d.get("duration", 0.0))
+	r.start_at = JsonUtil.as_float(d.get("start_at", 0.0))
 	for p: Variant in JsonUtil.as_array(d.get("path", [])):
 		var xyz: Array = JsonUtil.as_array(p)
 		if xyz.size() == 3:

@@ -46,6 +46,7 @@ func add(r: RollResult) -> void:
 	merged.ball_id = r.ball_id
 	merged.thrown = prev.thrown or r.thrown
 	merged.power = maxf(prev.power, r.power)
+	merged.start_at = prev.start_at
 	merged.start_hex = prev.start_hex
 	merged.end_hex = r.end_hex
 	merged.end_area = r.end_area

@@ -18,6 +18,7 @@ func watch(ball: BallBody) -> void:
 		return
 	_balls.append(ball)
 	ball.roll_finished.connect(_on_roll_finished)
+	ball.motion_started.connect(_on_motion_started)
 
 
 func unwatch(ball: BallBody) -> void:
@@ -26,6 +27,8 @@ func unwatch(ball: BallBody) -> void:
 	_balls.erase(ball)
 	if ball.roll_finished.is_connected(_on_roll_finished):
 		ball.roll_finished.disconnect(_on_roll_finished)
+	if ball.motion_started.is_connected(_on_motion_started):
+		ball.motion_started.disconnect(_on_motion_started)
 
 
 func unwatch_all() -> void:
@@ -85,6 +88,19 @@ func _physics_process(delta: float) -> void:
 	finished.emit(out)
 
 
-func _on_roll_finished(_ball: BallBody, result: RollResult) -> void:
+func _on_motion_started(ball: BallBody, _thrown: bool) -> void:
 	if _running:
-		_outcome.add(result)
+		ball.started_at(_elapsed)
+
+
+func _on_roll_finished(ball: BallBody, result: RollResult) -> void:
+	if not _running:
+		return
+	var before: RollResult = _outcome.result_for(result.ball_id)
+	if before != null and not before.path.is_empty():
+		# It lay still between its two moves: the path stands there as long, so a replay keeps the time.
+		var step: float = float(ball.tuning.path_sample_every) / float(Engine.physics_ticks_per_second)
+		var samples: int = int((result.start_at - before.start_at) / step)
+		while before.path.size() < samples:
+			before.path.append(before.path[before.path.size() - 1])
+	_outcome.add(result)

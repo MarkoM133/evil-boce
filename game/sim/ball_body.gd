@@ -72,6 +72,11 @@ var _ghosting: bool = false
 var _kick_due: float = NAN
 ## The ball hit a soft wall (a wall body with the meta "soft"): it stops where it is in the next physics step.
 var _stop_due: bool = false
+## A mine under a core turns the ball back or throws it (turn_back, throw_away): the velocity it has from the next
+## physics step on.
+var _turn_due: bool = false
+var _sent_due: bool = false
+var _sent: Vector3 = Vector3.ZERO
 ## Velocity one and two physics steps back: by the time a contact is reported the step that
 ## made it is already solved, so the speed before the hit is the older one.
 var _prev_velocity: Vector3 = Vector3.ZERO
@@ -147,6 +152,12 @@ func radius() -> float:
 	return tuning.radius(wt)
 
 
+## When this ball started to roll, in seconds since the roll began (whoever runs the roll says it).
+func started_at(seconds: float) -> void:
+	if _result != null:
+		_result.start_at = seconds
+
+
 func is_big() -> bool:
 	return tuning.is_big(wt)
 
@@ -196,6 +207,44 @@ func kick(deg: float) -> bool:
 	_result.kicked = true
 	_result.kick_deg = deg
 	return true
+
+
+## Glue under a core: the ball stops where it is, in the next physics step.
+func halt() -> void:
+	if motion == Motion.MOVING:
+		_stop_due = true
+
+
+## A spring under a core: the ball goes straight back the way it came, at the speed it has.
+func turn_back() -> void:
+	if motion == Motion.MOVING:
+		_turn_due = true
+
+
+## A blast: from now on the ball rolls along `dir`, as hard as takes it `hexes` hexes on open ground, whatever it was
+## doing. An open hero's ball flies like any other, as with a knockback.
+func throw_away(dir: Vector3, hexes: float) -> void:
+	if not in_play() or motion == Motion.OUT:
+		return
+	var flat := Vector3(dir.x, 0.0, dir.z).normalized()
+	if flat == Vector3.ZERO:
+		flat = Vector3.RIGHT
+	var p: float = clampf(hexes / tuning.full_power_hexes(wt), 0.0, 1.0)
+	_sent = flat * tuning.launch_speed(wt) * pow(p, tuning.power_exponent) * pace
+	planted = false
+	if motion == Motion.MOVING:
+		_sent_due = true
+		return
+	_kill_snap()
+	freeze = false
+	sleeping = false
+	_slow_frames = 0
+	_last_pos = global_position
+	if motion == Motion.SNAPPING and _result != null:
+		motion = Motion.MOVING
+	else:
+		_begin(false, 0.0)
+	linear_velocity = _sent
 
 
 func is_grounded() -> bool:
@@ -248,6 +297,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_stop_due = false
 		state.linear_velocity = Vector3(0.0, minf(v.y, 0.0), 0.0)
 		return
+	if _turn_due or _sent_due:
+		v = Vector3(_sent.x, v.y, _sent.z) if _sent_due else Vector3(-v.x, v.y, -v.z)
+		_turn_due = false
+		_sent_due = false
+		if _result != null:
+			_result.path.append(state.transform.origin)
 	if not is_nan(_kick_due):
 		var turned: Vector2 = Vector2(v.x, v.z).rotated(-deg_to_rad(_kick_due))
 		_kick_due = NAN
@@ -319,6 +374,9 @@ func _begin(thrown: bool, power: float) -> void:
 	var pos: Vector3 = global_position
 	_wake_pos = pos
 	_walls_seen = PackedStringArray()
+	_stop_due = false
+	_turn_due = false
+	_sent_due = false
 	_result = RollResult.new()
 	_result.ball_id = ball_id
 	_result.thrown = thrown

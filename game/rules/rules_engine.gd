@@ -3488,6 +3488,9 @@ func core_touch(s: GameState, cid: String, hero_id: String, taken: int = 0) -> D
 	var h: HeroState = s.hero(hero_id)
 	if c == null or h == null or c.place != CoreState.ON_FIELD or c.locked or c.fell_from == h.id:
 		return {"what": "over"}
+	if not c.special.is_empty():
+		# A Ladybug or an Arrow takes no slot: it is used at once.
+		return {"what": "take", "ball": "", "gone": true, "kinds": []}
 	if h.cores.size() + taken >= s.settings.core_cap():
 		return {"what": "push"}
 	var kinds: Array = mines_under(s, cid).map(func(m: Dictionary) -> String: return str(m.get("kind", "")))
