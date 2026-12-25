@@ -1,7 +1,7 @@
 {
   "name": "Spent cores: the winner of a battle that reaches a loser picks one core off the losing side, before the hit; it flies off and is no longer carried",
   "steps": [
-    {"setup": {"seed": 1, "settings": {"core_rules": "spent"}}},
+    {"setup": {"seed": 1, "settings": {"core_rules": "spent", "core_mines": false}}},
     {"move": {"type": "mulligan", "player": 0, "keep": true}},
     {"move": {"type": "mulligan", "player": 1, "keep": true}},
     {"set": {

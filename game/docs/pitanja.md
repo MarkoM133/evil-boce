@@ -41,3 +41,20 @@ GDD 10a je ugrađen kako piše. Gdje GDD šuti, engine je morao nešto uzeti; to
 - **Udarni val.** Sad je to običan knockback od 3 polja ravno od tebe: heroja imunog na knockback ne miče, a tko izleti plati ring-out kao i inače. Pratioce (Coco Jumbo) ne dira.
 - **Ruka.** Sad: bilo koja kugla na mapi, i tvoja, na bilo koje slobodno polje do 3 polja dalje; diže je preko zidova i kugli. Gdje je spusti, pokupi core i otkrije stage, kao pomak kartom. Kuglu u startnoj zoni ne dira.
 - **Posebni u izgubljenoj bitci.** Sad je među coreovima koje pobjednik smije izbiti; ako ga odabere, core nestane bez leta.
+
+### Mine pod coreovima (u engineu od 25. 12. 2026, prekidač `core_mines`)
+
+Ovo sam pretpostavio da bih mogao napisati kod. Svaka točka je jedna rečenica za potvrdu ili veto.
+
+- **Dvije mine istog igrača pod istim coreom.** Sad ne može: tvoje dvije mine leže pod dva različita corea. Protivnikova smije biti pod istim kao tvoja.
+- **Gdje mina smije.** Sad samo pod jedan od osam običnih coreova koji leži na stolu. Ne pod Bochetov posebni i ne pod core koji heroj nosi. Core koji je potrošen i opet leži na stolu smije se minirati.
+- **Tko okine minu.** Sad: heroj koji core stvarno uzme. Heroj s dva corea ga samo gurne i ništa se ne okine. Isto vrijedi za heroja kojem je core tek ispao u toj bitci.
+- **Bomba i udar: otkud se mjeri i kad.** Sad: 2 polja od polja na kojem je core ležao, i to kad sve kugle tog bacanja stanu. Kugla koja je core dotaknula dobije svoje gdje god stala. Druga mogućnost je mjeriti u trenutku dodira; to bi stol morao javiti.
+- **Udar (blast).** Sad je to običan knockback od 3 polja ravno od corea, najdalja kugla prva. Heroja imunog na knockback ne miče, a tko izleti plati ring-out kao i inače. Kugla točno na polju corea leti u slučajnom smjeru.
+- **Čija je šteta od mine.** Sad se broji vlasniku mine (kao šteta od njegovog Assista), i kad pogodi njegovog heroja. Važno je samo za karte koje gledaju tko je nanio štetu ili KO.
+- **Gulp s još jednom minom pod istim coreom.** Sad se okinu obje: heroj primi štetu druge mine, a core svejedno nestane i iskoči drugdje bez mina.
+- **Nova mina.** Sad je vlasnik postavlja na početku idućeg turna, prije biranja heroja; tko ima inicijativu, prvi. Vrsta je slobodna, samo različita od njegove druge mine. Ako nema kamo (svi coreovi su kod heroja), ostaje dužan do turna kad ima.
+- **Istek vremena kod postavljanja.** Sad igra postavi slučajnu dopuštenu minu.
+- **Otkrivena mina.** Sad karta koja kaže „Reveal a Core" pogleda pod bilo koji core na stolu i mine pod njim pokaže svima, do okidanja. Koje karte to stvarno rade (Observation Haki) ostaje za prolaz kroz karte.
+- **Ljepilo i opruga u knockbacku po poljima.** Zaustavljanje i odbijanje radi stol (fizika). Motor za to ima odgovor (`core_touch_effect`), ali stol ga još ne pita, a knockback koji motor sam računa polje po polje ne staje i ne odbija se.
+- **Brza partija bez ručnog postavljanja.** Sad igra sama postavi prve mine nasumce, kao što sama slaže i coreove.

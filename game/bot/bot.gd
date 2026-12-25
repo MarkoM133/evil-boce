@@ -58,6 +58,9 @@ func next_move(engine: RulesEngine, s: GameState, slot: int, positions: Dictiona
 		GameState.PHASE_SETUP_STAGES, GameState.PHASE_SETUP_CORES:
 			if s.setup_turn == slot:
 				return _place(engine, s, slot)
+		GameState.PHASE_SETUP_MINES:
+			if engine.next_to_plant(s) == slot:
+				return _plant(engine, s, slot)
 		GameState.PHASE_MULLIGAN:
 			if not s.player(slot).mulligan_done:
 				return Move.make(Move.MULLIGAN, slot, {"keep": _keeps_hand(engine, s, slot)})
@@ -232,8 +235,18 @@ func _try_through(engine: RulesEngine, s: GameState, m: Move, slot: int) -> Game
 # Decisions
 # =====================================================================================
 
+## Any mine it may plant, under any core: the bot does not plan its mines.
+func _plant(engine: RulesEngine, s: GameState, slot: int) -> Move:
+	var options: Array[Dictionary] = engine.mine_choices(s, slot)
+	if options.is_empty():
+		return null
+	return Move.make(Move.PLANT_MINE, slot, options[rng.randi_range(0, options.size() - 1)].duplicate())
+
+
 func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Move:
 	match str(d.get("type", "")):
+		RulesEngine.DECISION_PLANT_MINE:
+			return _plant(engine, s, slot)
 		RulesEngine.DECISION_ROLL_OFFER:
 			# Hard tries each offered option and keeps one that helps; Easy lets them be.
 			if hard():

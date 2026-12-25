@@ -23,6 +23,8 @@ func _settings(map: int = 17) -> MatchSettings:
 	var settings := MatchSettings.new()
 	settings.manual_setup = false
 	settings.core_rules = MatchSettings.CORES_SPENT
+	# The mines have their own tests (test_core_mines.gd).
+	settings.core_mines = false
 	settings.map_size = map
 	return settings
 

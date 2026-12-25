@@ -26,6 +26,9 @@ const RETURN_CORE: String = "return_core"
 ## {"hero": id, "core": id}; counts as an action in the card round. Bochet's hand also names the ball it moves and
 ## where to: {"target": hero id, "hex": [q, r]}. "Another throw" is spent as the answer to the roll offer.
 const SPEND_CORE: String = "spend_core"
+## Mines (spent cores): a mine of that kind under that core: {"core": id, "kind": MatchSettings.MINE_KINDS}. In the
+## setup_mines phase by `setup_turn`, later as the answer to a plant_mine decision.
+const PLANT_MINE: String = "plant_mine"
 ## An optional ability of a card in play: {"hero": id, "card": id, "index": n} (index among
 ## that card's effects); counts as an action in the card round.
 const USE_ABILITY: String = "use_ability"

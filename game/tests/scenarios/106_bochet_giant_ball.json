@@ -1,7 +1,7 @@
 {
   "name": "Bochet's core, the giant ball: spent in Preroll by the hero that Rolls, its ball covers seven hexes for that throw and is its own size as it stops; the core is used once and gone",
   "steps": [
-    {"setup": {"seed": 1, "settings": {"core_rules": "spent"}}},
+    {"setup": {"seed": 1, "settings": {"core_rules": "spent", "core_mines": false}}},
     {"move": {"type": "mulligan", "player": 0, "keep": true}},
     {"move": {"type": "mulligan", "player": 1, "keep": true}},
     {"set": {

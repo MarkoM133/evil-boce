@@ -1,0 +1,27 @@
+{
+  "name": "Mines (spent cores): after the cores lie, the players plant two mines each, in turn and one by one; a player's two differ, lie under two cores and one at most is large; both may mine the same core; then the hands are dealt",
+  "steps": [
+    {"setup": {"seed": 3, "settings": {"core_rules": "spent", "core_bochet": false, "manual_setup": true, "first_initiative": 0}, "decks": [
+      {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},
+      {"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []}
+    ]}},
+    {"expect": {"phase": "setup_mines", "setup_turn": 0, "mines": {"$size": 0}, "players.p0.hand": {"$size": 0}}},
+    {"move": {"type": "plant_mine", "player": 1, "core": "core:1", "kind": "spikes"}, "error": "not your turn to plant"},
+    {"move": {"type": "plant_mine", "player": 0, "core": "core:1", "kind": "bomb"}},
+    {"move": {"type": "plant_mine", "player": 1, "core": "core:1", "kind": "spring"}},
+    {"move": {"type": "plant_mine", "player": 0, "core": "core:1", "kind": "glue"}, "error": "your other mine lies under that core"},
+    {"move": {"type": "plant_mine", "player": 0, "core": "core:2", "kind": "blast"}, "error": "one large mine at a time"},
+    {"move": {"type": "plant_mine", "player": 0, "core": "core:2", "kind": "glue"}},
+    {"move": {"type": "plant_mine", "player": 1, "core": "core:4", "kind": "spring"}, "error": "your mines must differ"},
+    {"expect": {"phase": "setup_mines", "mines": {"$size": 3}}},
+    {"move": {"type": "plant_mine", "player": 1, "core": "core:4", "kind": "gulp"}},
+    {"expect": {
+      "phase": "mulligan",
+      "mines": {"$size": 4},
+      "mines.0.kind": "bomb", "mines.0.owner": 0, "mines.0.core": "core:1",
+      "mines.1.kind": "spring", "mines.1.owner": 1, "mines.1.core": "core:1",
+      "mines.3.kind": "gulp", "mines.3.shown": false,
+      "log": {"$has": {"type": "mine_planted", "player": 1}}
+    }}
+  ]
+}

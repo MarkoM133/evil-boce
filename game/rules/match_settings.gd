@@ -17,6 +17,8 @@ var core_rules: String = CORES_WORN
 var core_carry: int = 2
 ## With CORES_SPENT: Bochet throws a special core onto the table every BOCHET_EVERY turns (docs/rules.md).
 var core_bochet: bool = true
+## With CORES_SPENT: each player keeps MINES_EACH hidden mines under the cores on the table (docs/rules.md).
+var core_mines: bool = true
 var equipment_limit: int = 3
 var assist_limit: int = 3
 ## "physics" (the game, 2026-10-26: a real hit) or "grid" (hex by hex: the engine on its
@@ -62,6 +64,16 @@ const CORE_KINDS: Array[String] = ["pwr", "dmg", "kb", "en"]
 const CORE_GIVES: Dictionary[String, int] = {"pwr": 3000, "dmg": 3, "kb": 3, "en": 2}
 ## With CORES_SPENT: rows in front of each start zone the game leaves empty, and the fewest empty hexes between
 ## a core and a stage (the stages' own gap of 3 leaves no room for eight cores).
+## Mines: 2 DMG to whoever takes the core; the ball stops; the ball bounces back; the core vanishes and comes up
+## elsewhere, taken by nobody. The large ones: 2 DMG to every ball near the core; every ball near it flies away.
+const MINE_KINDS: Array[String] = ["spikes", "glue", "spring", "gulp", "bomb", "blast"]
+const BIG_MINES: Array[String] = ["bomb", "blast"]
+## Mines a player keeps on the table; they differ in kind, and one of them at most is a large one.
+const MINES_EACH: int = 2
+const MINE_DAMAGE: int = 2
+## A large mine reaches the balls within MINE_REACH hexes of the core; the blast throws them MINE_PUSH hexes.
+const MINE_REACH: int = 2
+const MINE_PUSH: int = 3
 ## Bochet's cores: another throw, a giant ball for one throw, a shockwave, Bochet's hand.
 const BOCHET_KINDS: Array[String] = ["again", "giant", "wave", "hand"]
 ## One flies out as turn 3, 6, 9 ... begins and lies locked until the next turn begins.
@@ -87,6 +99,11 @@ const CLAIM_RING: String = "ring"
 ## True when cores are spent, not worn (CORES_SPENT).
 func spent_cores() -> bool:
 	return core_rules == CORES_SPENT
+
+
+## True when the players mine the cores (spent cores, the switch on, cores in the match).
+func mines_on() -> bool:
+	return spent_cores() and core_mines and core_cap() > 0
 
 
 ## Cores one hero holds: the slots it wears them in, or how many it carries to spend. 0: a match without cores.
@@ -204,6 +221,7 @@ func to_dict() -> Dictionary:
 		"core_rules": core_rules,
 		"core_carry": core_carry,
 		"core_bochet": core_bochet,
+		"core_mines": core_mines,
 		"equipment_limit": equipment_limit,
 		"assist_limit": assist_limit,
 		"knockback": knockback,
@@ -236,6 +254,7 @@ static func from_dict(d: Dictionary) -> MatchSettings:
 	s.core_rules = str(d.get("core_rules", s.core_rules))
 	s.core_carry = JsonUtil.as_int(d.get("core_carry", s.core_carry), s.core_carry)
 	s.core_bochet = JsonUtil.as_bool(d.get("core_bochet", s.core_bochet), s.core_bochet)
+	s.core_mines = JsonUtil.as_bool(d.get("core_mines", s.core_mines), s.core_mines)
 	s.equipment_limit = JsonUtil.as_int(d.get("equipment_limit", s.equipment_limit), s.equipment_limit)
 	s.assist_limit = JsonUtil.as_int(d.get("assist_limit", s.assist_limit), s.assist_limit)
 	s.knockback = str(d.get("knockback", s.knockback))

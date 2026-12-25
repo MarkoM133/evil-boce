@@ -24,6 +24,8 @@ const DECISION_COMBO: String = "combo_offer"
 ## Spent cores (GDD 10a): the winner of a battle says which core falls off the losing side:
 ## {"battle": index, "options": [core ids]}; answered with `choose {value: core id}`.
 const DECISION_DROP_CORE: String = "drop_core"
+## Mines: a mine of the player went off last turn; it plants a new one now: answered with `plant_mine {core, kind}`.
+const DECISION_PLANT_MINE: String = "plant_mine"
 
 var catalog: CardCatalog
 ## Card effects (docs/fx-keywords.md).
@@ -34,6 +36,10 @@ var fx: FxRuntime
 var _moving: Dictionary[String, int] = {}
 ## What the setup look-ahead worked out for a layout (_setup_plan), by the layout's key.
 var _setup_plans: Dictionary[String, SetupPlan] = {}
+## Mines set off while the results of one roll or knockback are being applied wait here until every ball lies where
+## it stopped (_resolve_mines): {"hero", "hex", "mines": [...], "touched"}. Never outlives one call of the engine.
+var _fired: Array[Dictionary] = []
+var _mine_hold: int = 0
 
 
 func _init(catalog_: CardCatalog) -> void:
@@ -472,6 +478,8 @@ func apply(s: GameState, m: Move) -> String:
 			err = _apply_setup_stage(s, m)
 		GameState.PHASE_SETUP_CORES:
 			err = _apply_setup_core(s, m)
+		GameState.PHASE_SETUP_MINES:
+			err = _apply_setup_mine(s, m)
 		GameState.PHASE_MULLIGAN:
 			err = _apply_mulligan(s, m)
 		GameState.PHASE_START:
@@ -705,8 +713,12 @@ func _apply_card_round_move(s: GameState, m: Move) -> String:
 ## marked private: Scry, a search)? Such a look changes nothing `slot` could see or act on.
 func only_looks_of_others(s: GameState, slot: int) -> bool:
 	for d: Dictionary in s.pending:
-		if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or not JsonUtil.as_bool(d.get("private", false)) \
-				or JsonUtil.as_int(d.get("player", -1), -1) == slot:
+		if JsonUtil.as_int(d.get("player", -1), -1) == slot:
+			return false
+		# Another player planting its new mine holds nobody's hero pick either: where it goes is its secret.
+		if str(d.get("type", "")) == DECISION_PLANT_MINE:
+			continue
+		if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or not JsonUtil.as_bool(d.get("private", false)):
 			return false
 	return not s.pending.is_empty()
 
@@ -793,6 +805,14 @@ func _apply_decision(s: GameState, m: Move) -> String:
 			var err: String = _answer_roll_offer(s, offer, m)
 			if not err.is_empty():
 				return err
+		DECISION_PLANT_MINE:
+			if m.type != Move.PLANT_MINE:
+				return "plant your new mine"
+			var err: String = plant_mine_error(s, who, m.str_arg("core"), m.str_arg("kind"))
+			if not err.is_empty():
+				return err
+			s.pending.pop_front()
+			_plant_mine(s, who, m.str_arg("core"), m.str_arg("kind"))
 		DECISION_DROP_CORE:
 			if m.type != Move.CHOOSE:
 				return "choose the core that falls off"
@@ -1036,6 +1056,7 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 	s.pending_knockbacks.clear()
 	var causes: Dictionary[String, int] = _causes(s, o, movers)
 	var landed: Dictionary[String, bool] = {}
+	_mine_hold += 1
 	for r: RollResult in o.results:
 		_apply_companion_result(s, r)
 		var h: HeroState = s.hero(r.ball_id)
@@ -1050,6 +1071,8 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 			s.event("knockback", {"hero": h.id, "from": Hex.to_json(from), "to": Hex.to_json(h.hex),
 				"steps": asked[h.id], "physics": true, "hits": r.collisions.size() + r.walls_hit})
 		end_move(s, h, was, by_team)
+	_mine_hold -= 1
+	_resolve_mines(s)
 	# A knocked hero the table did not report at all (it never stirred) has still been knocked: a Virus Cloud it
 	# stands in hurts it.
 	for id: Variant in asked:
@@ -1084,6 +1107,8 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 	# A thrown ball that passes through everything this turn (GHOST) is put down last, when the others lie where
 	# they stopped: on a taken hex or in a wall it sits on the nearest free hex (Marko 2026-12-09).
 	var ghosts: Array[RollResult] = []
+	# Mines the balls set off wait until every ball lies where it stopped.
+	_mine_hold += 1
 	for r: RollResult in o.results:
 		_apply_companion_result(s, r)
 		var h: HeroState = s.hero(r.ball_id)
@@ -1109,6 +1134,8 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 		_apply_result(s, h, lands, ghost_team)
 		if not h.is_ko() and has_status(s, h, "brittle"):
 			remove_evolution(s, h, true)
+	_mine_hold -= 1
+	_resolve_mines(s)
 	_unstack_companions(s)
 	# A thrown hero that never left its start strip (too weak a throw) throws again, as if
 	# nothing happened (Marko 2026-10-26): it may not stay there. The others keep where they
@@ -1281,12 +1308,14 @@ func land_on_cores(s: GameState, h: HeroState) -> void:
 	_push_cores_from_under(s, h)
 
 
-func pick_core(s: GameState, h: HeroState, c: CoreState) -> void:
+## `touched`: the hero's ball lies on the core or rolled over it; false when it takes it from afar (a card): the mines
+## that work on the ball then do nothing, and a large one goes off round the core, not round the hero.
+func pick_core(s: GameState, h: HeroState, c: CoreState, touched: bool = true) -> void:
 	if not c.special.is_empty():
 		_use_special_core(s, h, c)
 		return
 	if s.settings.spent_cores():
-		_carry_core(s, h, c)
+		_carry_core(s, h, c, touched)
 		return
 	var p: PlayerState = s.player(h.owner)
 	if h.cores.size() < s.settings.core_slots:
@@ -2005,6 +2034,19 @@ func _continue(s: GameState) -> void:
 					_lay_cores(s)
 				if not _all_cores_placed(s):
 					return
+				# The cores lie: with mines the players plant theirs before the hands are dealt.
+				if s.settings.mines_on() and not s.cores.is_empty():
+					s.setup_turn = s.initiative
+					_set_phase(s, GameState.PHASE_SETUP_MINES)
+					if not s.settings.manual_setup:
+						_auto_mines(s)
+					continue
+				for p: PlayerState in s.players:
+					draw(s, p, s.settings.start_hand)
+				_set_phase(s, GameState.PHASE_MULLIGAN)
+			GameState.PHASE_SETUP_MINES:
+				if next_to_plant(s) >= 0:
+					return
 				for p: PlayerState in s.players:
 					draw(s, p, s.settings.start_hand)
 				_set_phase(s, GameState.PHASE_MULLIGAN)
@@ -2101,6 +2143,7 @@ func _continue(s: GameState) -> void:
 func _begin_turn(s: GameState) -> void:
 	_draw_phase(s)
 	_bochet_turn(s)
+	_mines_turn(s)
 	_set_phase(s, GameState.PHASE_START)
 
 
@@ -2307,7 +2350,7 @@ func other_slot(s: GameState, slot: int) -> int:
 ## Zoro's core waited for the Battle phase), after the effect's own choices. One asking per core.
 func _queue_core_returns(s: GameState) -> void:
 	if s.phase == GameState.PHASE_SETUP_STAGES or s.phase == GameState.PHASE_SETUP_CORES \
-			or s.phase == GameState.PHASE_MULLIGAN:
+			or s.phase == GameState.PHASE_SETUP_MINES or s.phase == GameState.PHASE_MULLIGAN:
 		return
 	for p: PlayerState in s.players:
 		# Spent cores: a core an ability took off goes back within its hero's range by hand, as ever; with that
@@ -3097,8 +3140,11 @@ func _drop_cores(s: GameState, h: HeroState) -> void:
 ## A hero that touches a core carries it, up to MatchSettings.core_carry; everyone sees what it carries. A hero that
 ## carries all it can leaves the core on the table (the ball pushes it, _push_cores_from_under), and so does the hero
 ## the core was just knocked off, while that battle's knockbacks fly.
-func _carry_core(s: GameState, h: HeroState, c: CoreState) -> void:
+func _carry_core(s: GameState, h: HeroState, c: CoreState, touched: bool = true) -> void:
 	if c.place != CoreState.ON_FIELD or c.locked or h.cores.size() >= s.settings.core_cap() or c.fell_from == h.id:
+		return
+	# The mines under it go off for whoever takes it, its own too; the hero still has the core, unless it vanished.
+	if _set_off(s, h, c, touched):
 		return
 	h.cores.append(c.id)
 	c.place = CoreState.ON_HERO
@@ -3303,6 +3349,206 @@ func _spend_core(s: GameState, h: HeroState, c: CoreState, data: Dictionary = {}
 		_remove_core(s, c, "spent")
 	else:
 		fling_core(s, c, "spent")
+
+
+# --- Mines (GDD 10a) ----------------------------------------------------------------------
+
+func mines_of(s: GameState, slot: int) -> Array[Dictionary]:
+	return s.mines.filter(func(m: Dictionary) -> bool: return JsonUtil.as_int(m.get("owner", -1), -1) == slot)
+
+
+func mines_under(s: GameState, cid: String) -> Array[Dictionary]:
+	return s.mines.filter(func(m: Dictionary) -> bool: return str(m.get("core", "")) == cid)
+
+
+## Why `slot` may not plant a mine of `kind` under core `cid`; "" when it may. A mine goes under one of the eight
+## cores lying on the table; a player's mines lie under different cores, differ in kind, and one at most is large.
+## Both players may mine the same core.
+func plant_mine_error(s: GameState, slot: int, cid: String, kind: String) -> String:
+	if not s.settings.mines_on():
+		return "no mines in this match"
+	if not MatchSettings.MINE_KINDS.has(kind):
+		return "no such mine"
+	var mine: Array[Dictionary] = mines_of(s, slot)
+	if mine.size() >= MatchSettings.MINES_EACH:
+		return "your mines are all planted"
+	var c: CoreState = s.core(cid)
+	if c == null or c.place != CoreState.ON_FIELD or c.is_bochet() or not MatchSettings.CORE_KINDS.has(c.kind):
+		return "a mine goes under one of the eight cores on the table"
+	for m: Dictionary in mine:
+		if str(m.get("core", "")) == cid:
+			return "your other mine lies under that core"
+		if str(m.get("kind", "")) == kind:
+			return "your mines must differ"
+		if MatchSettings.BIG_MINES.has(kind) and MatchSettings.BIG_MINES.has(str(m.get("kind", ""))):
+			return "one large mine at a time"
+	return ""
+
+
+## Every mine `slot` may plant now: [{"core": id, "kind": kind}].
+func mine_choices(s: GameState, slot: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not s.settings.mines_on() or mines_of(s, slot).size() >= MatchSettings.MINES_EACH:
+		return out
+	for c: CoreState in s.cores:
+		for kind: String in MatchSettings.MINE_KINDS:
+			if plant_mine_error(s, slot, c.id, kind).is_empty():
+				out.append({"core": c.id, "kind": kind})
+	return out
+
+
+## The log says only that the player planted: where and what stays its secret (the log goes to every seat).
+func _plant_mine(s: GameState, slot: int, cid: String, kind: String) -> void:
+	s.mines_made += 1
+	s.mines.append({"id": "mine:%d" % s.mines_made, "owner": slot, "kind": kind, "core": cid, "shown": false})
+	s.event("mine_planted", {"player": slot})
+
+
+## The seat that plants the next of the first mines: from `setup_turn` on, the first that still has one to plant
+## and somewhere to plant it; -1 when all lie.
+func next_to_plant(s: GameState) -> int:
+	var slot: int = s.setup_turn
+	for _i: int in s.players.size():
+		if not s.player(slot).surrendered and not mine_choices(s, slot).is_empty():
+			return slot
+		slot = _next_slot(s, slot)
+	return -1
+
+
+func _apply_setup_mine(s: GameState, m: Move) -> String:
+	if m.type != Move.PLANT_MINE:
+		return "plant a mine"
+	if m.player != next_to_plant(s):
+		return "not your turn to plant"
+	var err: String = plant_mine_error(s, m.player, m.str_arg("core"), m.str_arg("kind"))
+	if not err.is_empty():
+		return err
+	_plant_mine(s, m.player, m.str_arg("core"), m.str_arg("kind"))
+	s.setup_turn = _next_slot(s, m.player)
+	return ""
+
+
+## Without a manual setup the game plants everyone's first mines at random.
+func _auto_mines(s: GameState) -> void:
+	var slot: int = next_to_plant(s)
+	while slot >= 0:
+		var options: Array[Dictionary] = mine_choices(s, slot)
+		var pick: Dictionary = options[s.random_int(options.size())]
+		_plant_mine(s, slot, str(pick["core"]), str(pick["kind"]))
+		s.setup_turn = _next_slot(s, slot)
+		slot = next_to_plant(s)
+
+
+## As a turn begins: whoever lost a mine last turn plants a new one, the player with the initiative first. One that
+## has nowhere to plant now stays owed.
+func _mines_turn(s: GameState) -> void:
+	if not s.settings.mines_on() or s.mines_owed.is_empty():
+		return
+	var left := PackedInt32Array()
+	var asked: Dictionary[int, int] = {}
+	var slot: int = s.initiative
+	for _i: int in s.players.size():
+		for owed: int in s.mines_owed:
+			if owed != slot:
+				continue
+			var room: int = MatchSettings.MINES_EACH - mines_of(s, slot).size() - asked.get(slot, 0)
+			if s.player(slot).surrendered or room <= 0 or mine_choices(s, slot).is_empty():
+				left.append(slot)
+				continue
+			asked[slot] = asked.get(slot, 0) + 1
+			s.pending.append({"type": DECISION_PLANT_MINE, "player": slot})
+		slot = _next_slot(s, slot)
+	s.mines_owed = left
+
+
+## What the table does to the ball of `hero_id` as it touches core `cid`: "bounce" (a spring under it), "stop" (glue;
+## the spring is the stronger of the two) or "" (nothing: no such mine, or the hero would not take the core). For
+## whoever runs the physics; the rules do the rest when the result is applied.
+func core_touch_effect(s: GameState, cid: String, hero_id: String) -> String:
+	var c: CoreState = s.core(cid)
+	var h: HeroState = s.hero(hero_id)
+	if c == null or h == null or c.place != CoreState.ON_FIELD or c.locked or c.fell_from == h.id \
+			or h.cores.size() >= s.settings.core_cap():
+		return ""
+	var kinds: Array = mines_under(s, cid).map(func(m: Dictionary) -> String: return str(m.get("kind", "")))
+	return "bounce" if kinds.has("spring") else ("stop" if kinds.has("glue") else "")
+
+
+## Hero `h` takes core `c`: every mine under it goes off, whoever planted it, and its owner plants a new one next
+## turn. True when the core vanished (gulp): it comes up on a random hex and nobody has it. What the mines do to the
+## balls waits until every ball of the roll lies where it stopped (_resolve_mines).
+func _set_off(s: GameState, h: HeroState, c: CoreState, touched: bool) -> bool:
+	var under: Array[Dictionary] = mines_under(s, c.id)
+	if under.is_empty():
+		return false
+	var said: Array = []
+	var kinds: Array = []
+	for m: Dictionary in under:
+		s.mines.erase(m)
+		s.mines_owed.append(JsonUtil.as_int(m.get("owner", -1), -1))
+		said.append({"id": m.get("id", ""), "owner": m.get("owner", -1), "kind": m.get("kind", "")})
+		kinds.append(str(m.get("kind", "")))
+	var touch: String = ""
+	if touched:
+		touch = "bounce" if kinds.has("spring") else ("stop" if kinds.has("glue") else "")
+	s.event("mines_set_off", {"core": c.id, "hex": Hex.to_json(c.hex), "hero": h.id, "mines": said, "touch": touch})
+	_fired.append({"hero": h.id, "hex": c.hex, "mines": said, "touched": touched})
+	var gone: bool = kinds.has("gulp")
+	if gone:
+		fling_core(s, c, "gulp")
+	if _mine_hold <= 0:
+		_resolve_mines(s)
+	return gone
+
+
+## The mines that went off do their damage, in the order they went off: spikes hurt the hero that took the core; a
+## bomb hurts, and a blast throws straight away from the core (the farthest first), every ball within MINE_REACH hexes
+## of where the core lay, and the hero that touched it wherever it has stopped since. Glue and a spring work on the rolling ball: that
+## is the table's (core_touch_effect).
+func _resolve_mines(s: GameState) -> void:
+	while not _fired.is_empty():
+		var f: Dictionary = _fired.pop_front()
+		var taker: HeroState = s.hero(str(f["hero"]))
+		var at: Vector2i = f["hex"]
+		for m: Variant in JsonUtil.as_array(f["mines"]):
+			var mine: Dictionary = JsonUtil.as_dict(m)
+			var kind: String = str(mine.get("kind", ""))
+			var team: int = s.team_of(JsonUtil.as_int(mine.get("owner", -1), -1))
+			if kind == "spikes":
+				hero_damage(s, taker, MatchSettings.MINE_DAMAGE, false, "mine", "", team)
+				continue
+			if not MatchSettings.BIG_MINES.has(kind):
+				continue
+			var near: Array[HeroState] = []
+			for o: HeroState in s.heroes:
+				if not o.is_on_map():
+					continue
+				if (o == taker and JsonUtil.as_bool(f["touched"])) or Hex.distance(o.hex, at) - (1 if o.big else 0) <= MatchSettings.MINE_REACH:
+					near.append(o)
+			# The farthest first, so a blast leaves the near ones room to fly.
+			near.sort_custom(func(a: HeroState, b: HeroState) -> bool:
+				var da: int = Hex.distance(a.hex, at)
+				var db: int = Hex.distance(b.hex, at)
+				return da > db or (da == db and a.id < b.id))
+			var ids: Array = []
+			for o: HeroState in near:
+				ids.append(o.id)
+			s.event("mine_blast", {"kind": kind, "hex": Hex.to_json(at), "hit": ids})
+			for o: HeroState in near:
+				if kind == "bomb":
+					hero_damage(s, o, MatchSettings.MINE_DAMAGE, false, "mine", "", team)
+				elif o.is_on_map():
+					var dir: int = Hex.direction_towards(at, o.hex) if o.hex != at else s.random_int(6)
+					knockback(s, o, dir, MatchSettings.MINE_PUSH, team)
+
+
+## The mines under core `c` are shown to everyone ("reveal a Core" with spent cores, where every core lies open).
+func reveal_mines(s: GameState, c: CoreState) -> void:
+	var said: Array = []
+	for m: Dictionary in mines_under(s, c.id):
+		m["shown"] = true
+		said.append({"id": m.get("id", ""), "owner": m.get("owner", -1), "kind": m.get("kind", "")})
+	s.event("core_revealed", {"core": c.id, "mines": said})
 
 
 # --- Bochet's cores (GDD 10a) -------------------------------------------------------------

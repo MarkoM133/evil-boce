@@ -1,7 +1,7 @@
 {
   "name": "Bochet's core (spent cores): none in turns 1 and 2; one falls as turn 3 begins, locked in its crystal near the middle; as turn 4 begins it is unlocked",
   "steps": [
-    {"setup": {"seed": 1, "settings": {"core_rules": "spent"}, "decks": [
+    {"setup": {"seed": 1, "settings": {"core_rules": "spent", "core_mines": false}, "decks": [
       {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},
       {"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []}
     ]}},

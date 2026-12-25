@@ -2842,10 +2842,14 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if c == null:
 				return "no such core"
 			if verb == "REVEAL_CORE":
-				c.face_up = true
-				s.event("core_revealed", {"core": c.id})
+				if s.settings.spent_cores():
+					engine.reveal_mines(s, c)
+				else:
+					c.face_up = true
+					s.event("core_revealed", {"core": c.id})
 			elif me != null:
-				engine.pick_core(s, me, c)
+				# From afar, unless its ball lies on the core: a mine that works on the ball has nothing to do.
+				engine.pick_core(s, me, c, s.footprint(me).has(c.hex) if me.is_on_map() else false)
 		"DEACTIVATE_CORE":
 			if me == null:
 				return "no hero"
@@ -3447,7 +3451,8 @@ func _core_options(s: GameState, ctx: Dictionary, e: FxEffect, face_down_only: b
 	var out: Array = []
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
 	for c: CoreState in s.cores:
-		if c.place != CoreState.ON_FIELD or (face_down_only and c.face_up):
+		# With spent cores every core lies open: "reveal a Core" looks under one for mines, so any core will do.
+		if c.place != CoreState.ON_FIELD or (face_down_only and c.face_up and not s.settings.spent_cores()):
 			continue
 		if e.range and (me == null or not engine.reaches_hex(s, me, c.hex)):
 			continue

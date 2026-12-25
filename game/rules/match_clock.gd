@@ -42,6 +42,8 @@ static func wait_key(engine: RulesEngine, s: GameState, slot: int) -> String:
 	match s.phase:
 		GameState.PHASE_SETUP_STAGES, GameState.PHASE_SETUP_CORES:
 			return "setup|%s|%d" % [s.phase, s.log.size()] if s.setup_turn == slot else ""
+		GameState.PHASE_SETUP_MINES:
+			return "setup|%s|%d" % [s.phase, s.log.size()] if engine.next_to_plant(s) == slot else ""
 		GameState.PHASE_MULLIGAN:
 			return "mulligan" if not p.mulligan_done else ""
 		GameState.PHASE_START:
@@ -92,6 +94,8 @@ static func _select(engine: RulesEngine, s: GameState, slot: int, rng: RandomNum
 
 ## The next stage or core of the player on a random hex it may take.
 static func _place(engine: RulesEngine, s: GameState, slot: int, rng: RandomNumberGenerator) -> Move:
+	if s.phase == GameState.PHASE_SETUP_MINES:
+		return _plant(engine, s, slot, rng)
 	var cells: Array[Vector2i] = s.map().cells()
 	if s.phase == GameState.PHASE_SETUP_STAGES:
 		for st: StageState in s.stages:
@@ -110,6 +114,14 @@ static func _place(engine: RulesEngine, s: GameState, slot: int, rng: RandomNumb
 			return null
 		return Move.make(Move.PLACE_CORE, slot, {"core": c.id, "hex": Hex.to_json(legal[rng.randi_range(0, legal.size() - 1)])})
 	return null
+
+
+## A random mine the player may plant now.
+static func _plant(engine: RulesEngine, s: GameState, slot: int, rng: RandomNumberGenerator) -> Move:
+	var options: Array[Dictionary] = engine.mine_choices(s, slot)
+	if options.is_empty():
+		return null
+	return Move.make(Move.PLANT_MINE, slot, options[rng.randi_range(0, options.size() - 1)].duplicate())
 
 
 ## The gentlest answer to the pending decision: all the damage on the first hero offered, a core back on a random
@@ -141,6 +153,8 @@ static func _decide(engine: RulesEngine, s: GameState, slot: int, rng: RandomNum
 			if legal.is_empty():
 				return null
 			return Move.make(Move.RETURN_CORE, slot, {"core": c.id, "hex": Hex.to_json(legal[rng.randi_range(0, legal.size() - 1)])})
+		RulesEngine.DECISION_PLANT_MINE:
+			return _plant(engine, s, slot, rng)
 		RulesEngine.DECISION_DROP_CORE:
 			# Out of time on the pick: the game takes a random one.
 			var cores: Array = JsonUtil.as_array(d.get("options", []))

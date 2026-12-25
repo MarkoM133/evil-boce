@@ -26,6 +26,7 @@ engine is shaped and which gaps it had to fill on its own (see **Assumptions**).
 |---|---|---|
 | `setup_stages` | `place_stage` by `setup_turn` | all stages placed |
 | `setup_cores` | `place_core` by `setup_turn` (spent cores: none, the game lays them) | all cores placed (hands dealt) |
+| `setup_mines` | `plant_mine {core, kind}` by `next_to_plant` (spent cores with mines only) | every player's two mines lie (hands dealt) |
 | `mulligan` | `mulligan {keep}` | both decided → turn 1 |
 | `start` | `select {hero, roll}` (`hero ""` only when none can be activated; `roll` false = Stay, refused for a hero in the start zone) | all selected; draw 1 and energy = min(turn, 8) happened on entering |
 | `preroll` | `pass`, (`play_card`) | round passed |
@@ -582,7 +583,47 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
    the roll offer and only for a hero that rolled, the giant ball only for the hero about to be thrown, the hand
    lifting a ball over anything in between, companions left alone by the wave.
 7. Not built yet: the sim's facts for a pushed core (the engine alone moves it only from under a ball at rest)
-   and for a ball rolling over a locked core, the bot, the table and its MATCH RULES switches.
+   and for a ball rolling over a locked core, the bot's use of cores, the table and its MATCH RULES switches.
+
+### Mines (`MatchSettings.core_mines`, on by default with spent cores)
+
+- **State**: `GameState.mines`, a list of `{id: "mine:<n>", owner, kind, core, shown}`. A mine belongs to a core, not
+  to a hex: it goes wherever its core is pushed. Kinds (`MatchSettings.MINE_KINDS`): `spikes`, `glue`, `spring`,
+  `gulp`, and the large `bomb` and `blast` (`BIG_MINES`). `MINES_EACH = 2`, `MINE_DAMAGE = 2`, `MINE_REACH = 2`,
+  `MINE_PUSH = 3`.
+- **Planting** (`plant_mine {core, kind}`, `plant_mine_error`, `mine_choices`): under one of the eight cores lying
+  on the table (never Bochet's, never one a hero carries). A player's two mines differ in kind, lie under two cores
+  and one at most is large; both players may mine the same core. The first two are planted in the `setup_mines`
+  phase, after the cores lie and before the hands are dealt, in turn and one by one from the initiative
+  (`next_to_plant`); without `manual_setup` the game plants them at random. The log says only `mine_planted
+  {player}`.
+- **Going off** (`_set_off`, from `_carry_core`): when a hero takes the core, every mine under it goes off, whoever
+  planted it, for whoever took it (event `mines_set_off {core, hex, hero, mines: [{id, owner, kind}], touch}`).
+  The hero still has the core, except with a `gulp`: the core comes up on a random free hex (`fling_core`, why
+  `gulp`) and nobody has it. A hero that cannot take the core (two already, or it fell from that hero this
+  battle) sets nothing off.
+  - `spikes`: `MINE_DAMAGE` to the hero that took the core.
+  - `bomb` / `blast` (event `mine_blast {kind, hex, hit}`): every ball within `MINE_REACH` hexes of where the core
+    lay, and the ball that touched it wherever it stopped: `MINE_DAMAGE` each, or a knockback of `MINE_PUSH` hexes
+    straight away from that hex, the farthest first.
+  - `glue` / `spring` work on the rolling ball, so they are the table's: `core_touch_effect(s, core, hero)` says
+    `"stop"`, `"bounce"` (a spring beats glue) or `""`, and the event carries the same in `touch`.
+  - While the results of one roll or one knockback are applied the mines wait (`_mine_hold`, `_fired`) and go off
+    when every ball lies where it stopped (`_resolve_mines`), in the order they were set off.
+  - Taken from afar (`pick_core(s, h, c, false)`, a card that activates a core): spikes and gulp work, glue and
+    spring do nothing, a large mine goes off round the core and not round the hero.
+- **A new one**: the owner of a mine that went off is in `mines_owed`; as the next turn begins (`_mines_turn`) it
+  gets the decision `plant_mine {player}`, the initiative first, answered with the `plant_mine` move. It blocks only
+  its own hero pick (`only_looks_of_others`). With nowhere to plant it stays owed. Out of time: a random legal
+  mine (`MatchClock`), in the setup phase too.
+- **Hidden**: `NetProtocol.redact` leaves a seat the others' mines as `{id, owner, shown: false}` until `shown`.
+  With spent cores "reveal a Core" (`REVEAL_CORE`) looks under any core on the table: `reveal_mines` marks the
+  mines under it `shown` for everyone (event `core_revealed {core, mines}`).
+- Scenarios 107 and 108, `tests/test_core_mines.gd`.
+- Assumed (in `pitanja.md`): a player's two mines under two different cores; what a bomb or blast measures from
+  and when; whose the damage of a mine is; a revealed mine shown to everyone; a new mine planted before the hero
+  picks. Not built yet: the table stopping or bouncing the ball (`core_touch_effect` is there for it; the
+  engine's own hex-by-hex knockback does neither), the hot-seat hiding of the marks, a bot that plans its mines.
 
 ## Assumptions
 

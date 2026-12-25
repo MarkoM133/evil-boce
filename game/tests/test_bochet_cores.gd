@@ -32,6 +32,7 @@ func _match(seed: int = 3, heroes_a: Array = ["TA-001", "TA-002", "TA-003"]) -> 
 	var settings := MatchSettings.new()
 	settings.manual_setup = false
 	settings.core_rules = MatchSettings.CORES_SPENT
+	settings.core_mines = false
 	var decks: Array = [
 		{"name": "A", "heroes": heroes_a, "cards": {"TX-010": 40}, "stages": [], "cores": []},
 		{"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},

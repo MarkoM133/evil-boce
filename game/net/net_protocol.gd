@@ -117,6 +117,14 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 			c["card"] = PLACEHOLDER_CARD + (card.core_family() if card != null else "")
 			cores[key] = c
 	d["cores"] = cores
+	# A mine is its owner's secret until it is shown: the others learn only that it lies somewhere (its id and whose
+	# it is), not under which core nor of what kind.
+	var mines: Array = JsonUtil.as_array(d.get("mines", []))
+	for i: int in mines.size():
+		var mine: Dictionary = JsonUtil.as_dict(mines[i])
+		if JsonUtil.as_int(mine.get("owner", -1), -1) != slot and not JsonUtil.as_bool(mine.get("shown", false)):
+			mines[i] = {"id": mine.get("id", ""), "owner": mine.get("owner", -1), "shown": false}
+	d["mines"] = mines
 	# Decisions of the others may list their hand (a discard): keep only that one is pending.
 	var pending: Array = JsonUtil.as_array(d.get("pending", []))
 	for i: int in pending.size():

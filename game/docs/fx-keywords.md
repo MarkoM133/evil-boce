@@ -120,7 +120,7 @@ moves into or out of range gains or loses the effect at once. A card whose first
 | `DAMAGE_MOD <t> <n> [TURN]` | | "takes ±n DMG from all sources"; passive or this turn. Applied to every hit on its own (battle hits, walls, traps, cards, a damage cost); a reduction never brings a hit under 1 (Marko 2026-11-08); on a battle hit only to the part that lands on the hero, not to cards paid from the hand. `DAMAGE … TRUE` skips it |
 | `REMOVE_EVO <t>` | | takes the top evolution off |
 | `WALL [n]` | | the player picks a free hex (not on a stage) for a 1-hex wall |
-| `REVEAL_CORE` / `ACTIVATE_CORE` | | pick a core on the field: turn it face up / put it on SELF |
+| `REVEAL_CORE` / `ACTIVATE_CORE` | | pick a core on the field: turn it face up (spent cores: show the mines under it) / put it on SELF |
 | `DEACTIVATE_CORE SELF [n]` | | pick n cores on SELF; they go to the inventory to be put back within SELF's range |
 | `CHARGE <p> <n>` / `DISCHARGE <p> <n>` | | energy ±n (0 … max) |
 | `DRAW <p> <n>` / `DISCARD <p> <n>` | | draw; the discarding player picks the card (a token is never discarded) |
