@@ -80,6 +80,9 @@ var turn_mods: Array[Dictionary] = []
 var specials_made: int = 0
 ## With spent cores (MatchSettings.CORES_SPENT): the game has laid its cores, once, after the stages.
 var cores_laid: bool = false
+## Bochet's cores made so far (their ids: "bochet:1", ...) and the kind of the last one: never the same twice running.
+var bochet_made: int = 0
+var bochet_last: String = ""
 ## Where every hero was as this turn began: hero id -> {"zone", "hex"} (Rewind, GDD 10, JO1).
 var turn_snapshot: Dictionary[String, Dictionary] = {}
 ## Players who played "you see where your Opponent's Heroes aim" this turn (GDD 10, JO1); RulesEngine.sees_aims says
@@ -405,6 +408,8 @@ func to_dict() -> Dictionary:
 		"turn_mods": turn_mods.duplicate(true),
 		"specials_made": specials_made,
 		"cores_laid": cores_laid,
+		"bochet_made": bochet_made,
+		"bochet_last": bochet_last,
 		"turn_snapshot": turn_snapshot.duplicate(true),
 		"clouds": clouds.duplicate(true),
 		"zippers": zippers.duplicate(true),
@@ -504,6 +509,8 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.stage_buffs.append(JsonUtil.as_dict(x))
 	s.specials_made = JsonUtil.as_int(d.get("specials_made", 0))
 	s.cores_laid = JsonUtil.as_bool(d.get("cores_laid", false))
+	s.bochet_made = JsonUtil.as_int(d.get("bochet_made", 0))
+	s.bochet_last = str(d.get("bochet_last", ""))
 	var began: Dictionary = JsonUtil.as_dict(d.get("turn_snapshot", {}))
 	for k: Variant in began:
 		s.turn_snapshot[str(k)] = JsonUtil.as_dict(began[k])

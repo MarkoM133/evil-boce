@@ -1,0 +1,40 @@
+{
+  "name": "Bochet's core (spent cores): none in turns 1 and 2; one falls as turn 3 begins, locked in its crystal near the middle; as turn 4 begins it is unlocked",
+  "steps": [
+    {"setup": {"seed": 1, "settings": {"core_rules": "spent"}, "decks": [
+      {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []},
+      {"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40}, "stages": [], "cores": []}
+    ]}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "initiative": 0,
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 14],
+      "heroes.p1:TB-001.zone": "map", "heroes.p1:TB-001.hex": [6, 2]
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {"turn": 2, "phase": "start", "cores.bochet:1": null, "bochet_made": 0}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {
+      "turn": 3, "phase": "start", "bochet_made": 1,
+      "cores.bochet:1.place": "field", "cores.bochet:1.locked": true, "cores.bochet:1.face_up": true,
+      "cores.bochet:1.owner": -1, "cores.bochet:2": null,
+      "log": {"$has": {"type": "bochet_core", "core": "bochet:1", "turn": 3}}
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {
+      "turn": 4,
+      "cores.bochet:1.place": "field", "cores.bochet:1.locked": null,
+      "log": {"$has": {"type": "bochet_core_unlocked", "core": "bochet:1", "hero": "", "turn": 4}}
+    }}
+  ]
+}

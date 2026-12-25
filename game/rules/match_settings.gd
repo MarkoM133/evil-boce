@@ -15,6 +15,8 @@ var core_slots: int = 3
 var core_rules: String = CORES_WORN
 ## Cores one hero carries with CORES_SPENT; 0 plays without cores.
 var core_carry: int = 2
+## With CORES_SPENT: Bochet throws a special core onto the table every BOCHET_EVERY turns (docs/rules.md).
+var core_bochet: bool = true
 var equipment_limit: int = 3
 var assist_limit: int = 3
 ## "physics" (the game, 2026-10-26: a real hit) or "grid" (hex by hex: the engine on its
@@ -60,6 +62,16 @@ const CORE_KINDS: Array[String] = ["pwr", "dmg", "kb", "en"]
 const CORE_GIVES: Dictionary[String, int] = {"pwr": 3000, "dmg": 3, "kb": 3, "en": 2}
 ## With CORES_SPENT: rows in front of each start zone the game leaves empty, and the fewest empty hexes between
 ## a core and a stage (the stages' own gap of 3 leaves no room for eight cores).
+## Bochet's cores: another throw, a giant ball for one throw, a shockwave, Bochet's hand.
+const BOCHET_KINDS: Array[String] = ["again", "giant", "wave", "hand"]
+## One flies out as turn 3, 6, 9 ... begins and lies locked until the next turn begins.
+const BOCHET_EVERY: int = 3
+## It lands within this many hexes of the middle of the table (farther only when nothing there is free).
+const BOCHET_SPREAD: int = 3
+## The shockwave: every other ball within WAVE_REACH hexes flies WAVE_PUSH hexes away. The hand: up to HAND_REACH.
+const WAVE_REACH: int = 2
+const WAVE_PUSH: int = 3
+const HAND_REACH: int = 3
 const CORE_FREE_ROWS: int = 4
 const CORE_STAGE_GAP: int = 2
 
@@ -191,6 +203,7 @@ func to_dict() -> Dictionary:
 		"core_slots": core_slots,
 		"core_rules": core_rules,
 		"core_carry": core_carry,
+		"core_bochet": core_bochet,
 		"equipment_limit": equipment_limit,
 		"assist_limit": assist_limit,
 		"knockback": knockback,
@@ -222,6 +235,7 @@ static func from_dict(d: Dictionary) -> MatchSettings:
 	s.core_slots = JsonUtil.as_int(d.get("core_slots", s.core_slots), s.core_slots)
 	s.core_rules = str(d.get("core_rules", s.core_rules))
 	s.core_carry = JsonUtil.as_int(d.get("core_carry", s.core_carry), s.core_carry)
+	s.core_bochet = JsonUtil.as_bool(d.get("core_bochet", s.core_bochet), s.core_bochet)
 	s.equipment_limit = JsonUtil.as_int(d.get("equipment_limit", s.equipment_limit), s.equipment_limit)
 	s.assist_limit = JsonUtil.as_int(d.get("assist_limit", s.assist_limit), s.assist_limit)
 	s.knockback = str(d.get("knockback", s.knockback))

@@ -23,7 +23,8 @@ const DAMAGE_TO: String = "damage_to"
 ## {"core": id, "hex": [q, r]} for a core from the inventory.
 const RETURN_CORE: String = "return_core"
 ## Spent cores (MatchSettings.CORES_SPENT): the hero spends a core it carries, in place of a card:
-## {"hero": id, "core": id}; counts as an action in the card round.
+## {"hero": id, "core": id}; counts as an action in the card round. Bochet's hand also names the ball it moves and
+## where to: {"target": hero id, "hex": [q, r]}. "Another throw" is spent as the answer to the roll offer.
 const SPEND_CORE: String = "spend_core"
 ## An optional ability of a card in play: {"hero": id, "card": id, "index": n} (index among
 ## that card's effects); counts as an action in the card round.

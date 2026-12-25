@@ -691,10 +691,10 @@ func _apply_card_round_move(s: GameState, m: Move) -> String:
 		s.to_act = _next_slot(s, s.to_act)
 		return ""
 	if m.type == Move.SPEND_CORE:
-		var err: String = spend_core_error(s, m.player, m.str_arg("hero"), m.str_arg("core"))
+		var err: String = spend_core_error(s, m.player, m.str_arg("hero"), m.str_arg("core"), m.data)
 		if not err.is_empty():
 			return err
-		_spend_core(s, s.hero(m.str_arg("hero")), s.core(m.str_arg("core")))
+		_spend_core(s, s.hero(m.str_arg("hero")), s.core(m.str_arg("core")), m.data)
 		s.passed = PackedInt32Array()
 		s.to_act = _next_slot(s, s.to_act)
 		return ""
@@ -898,7 +898,23 @@ func _answer_roll_offer(s: GameState, index: int, m: Move) -> String:
 		else:
 			_decisions_first(s, trial.size() - 1)
 		return err
-	return "use a Roll Phase card or ability, or pass"
+	if m.type == Move.SPEND_CORE:
+		var c: CoreState = s.core(m.str_arg("core"))
+		var h: HeroState = s.hero(str(d.get("hero", "")))
+		if c == null or h == null or m.str_arg("hero") != h.id or not h.cores.has(c.id) \
+				or not JsonUtil.as_strings(d.get("cores", [])).has(c.id):
+			return "that core is not on offer"
+		var trial: Array[Dictionary] = s.pending.duplicate()
+		s.pending.remove_at(index)
+		var err: String = roll_again(s, m.player)
+		if not err.is_empty():
+			s.pending = trial
+			return err
+		h.cores.remove_at(h.cores.find(c.id))
+		s.event("core_spent", {"core": c.id, "kind": c.kind, "hero": h.id, "player": h.owner, "amount": 0})
+		_remove_core(s, c, "spent")
+		return ""
+	return "use a Roll Phase card or ability, or pass, or spend the core for another throw"
 
 
 ## The decisions an answered offer added (past the `kept` older ones) go to the front, so the
@@ -940,8 +956,14 @@ func _offer_roll_effects(s: GameState) -> void:
 					continue
 				if card_cost(s, p, card, h) <= p.energy:
 					cards.append(cid)
+			# "Another throw", one of Bochet's cores, is spent now, when the ball has stopped.
+			var again: Array = []
+			for cid: String in h.cores:
+				var core: CoreState = s.core(cid)
+				if core != null and core.kind == "again":
+					again.append(cid)
 			s.pending.append({"type": DECISION_ROLL_OFFER, "player": slot, "hero": h.id, "at": s.log.size(),
-				"abilities": Array(abilities), "cards": Array(cards)})
+				"abilities": Array(abilities), "cards": Array(cards), "cores": again})
 		slot = _next_slot(s, slot)
 
 
@@ -1111,6 +1133,8 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 	s.rolled = true
 	s.pending_rolls = PackedStringArray()
 	s.roll_offered = false
+	# The giant ball was for this throw: it is its own size again as it stops.
+	_end_giants(s)
 	s.event("rolled", {"moved": Array(o.moved_ids())})
 	_continue(s)
 	return ""
@@ -2076,6 +2100,7 @@ func _continue(s: GameState) -> void:
 ## Phase:" effects fire before anyone picks.
 func _begin_turn(s: GameState) -> void:
 	_draw_phase(s)
+	_bochet_turn(s)
 	_set_phase(s, GameState.PHASE_START)
 
 
@@ -2100,6 +2125,9 @@ func _set_phase(s: GameState, phase: String) -> void:
 		s.roll_snapshot.clear()
 		for h: HeroState in s.heroes:
 			s.roll_snapshot[h.id] = {"zone": h.zone, "hex": Hex.to_json(h.hex)}
+	# No throw came after all (it walked, or may not roll): the giant ball does not outlast the Roll phase.
+	if phase == GameState.PHASE_POSTROLL:
+		_end_giants(s)
 	if phase == GameState.PHASE_END:
 		_burn(s)
 		_infection(s)
@@ -2923,6 +2951,7 @@ func knock_out(s: GameState, h: HeroState) -> void:
 	if ko_draw > 0:
 		draw(s, s.player(h.owner), ko_draw)
 	h.zone = HeroState.ZONE_KO
+	h.statuses.erase(GIANT)
 	# The body it wore is gone with it; the hero it swapped with is back in its own numbers.
 	end_swap(s, h, "ko")
 	_drop_zippers_of(s, h)
@@ -2964,6 +2993,7 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 		_check_win(s)
 		return
 	h.zone = HeroState.ZONE_STRIP
+	h.statuses.erase(GIANT)
 	var p: PlayerState = s.player(h.owner)
 	# "… is not removed when X is ringed out" (PERMANENT RING_OUT, DQ2): that Equipment stays on.
 	var stays_on: PackedStringArray = PackedStringArray()
@@ -3068,7 +3098,7 @@ func _drop_cores(s: GameState, h: HeroState) -> void:
 ## carries all it can leaves the core on the table (the ball pushes it, _push_cores_from_under), and so does the hero
 ## the core was just knocked off, while that battle's knockbacks fly.
 func _carry_core(s: GameState, h: HeroState, c: CoreState) -> void:
-	if c.place != CoreState.ON_FIELD or h.cores.size() >= s.settings.core_cap() or c.fell_from == h.id:
+	if c.place != CoreState.ON_FIELD or c.locked or h.cores.size() >= s.settings.core_cap() or c.fell_from == h.id:
 		return
 	h.cores.append(c.id)
 	c.place = CoreState.ON_HERO
@@ -3086,7 +3116,8 @@ func _push_cores_from_under(s: GameState, h: HeroState) -> void:
 		return
 	for a: Vector2i in s.footprint(h):
 		var c: CoreState = s.core_at(a)
-		if c == null or not c.special.is_empty():
+		# A core in its crystal stays where it is: the ball lies over it.
+		if c == null or not c.special.is_empty() or c.locked:
 			continue
 		var from: Vector2i = c.hex
 		var to: Vector2i = _farthest(_core_spots_near(s, c, from), h.hex, from)
@@ -3122,6 +3153,10 @@ func fling_core(s: GameState, c: CoreState, why: String) -> void:
 	c.holder = ""
 	c.picked_by = ""
 	c.place = CoreState.UNPLACED
+	# One of Bochet's cores is gone when its hero loses it, whatever way.
+	if c.is_bochet():
+		_remove_core(s, c, why)
+		return
 	var options: Array[Vector2i] = []
 	var beside: Array[Vector2i] = []
 	for a: Vector2i in s.map().cells():
@@ -3156,7 +3191,7 @@ func _shed_cores(s: GameState, h: HeroState, why: String) -> void:
 ## Why `slot` may not spend core `cid` of hero `hero_id` now; "" when it may. A core is spent in a card round, when
 ## it is the player's turn to act, in place of a card: by the hero cards go to (the activated hero; in a battle, a
 ## hero of the player in it), and in a battle by one hero a side.
-func spend_core_error(s: GameState, slot: int, hero_id: String, cid: String) -> String:
+func spend_core_error(s: GameState, slot: int, hero_id: String, cid: String, data: Variant = null) -> String:
 	if not s.settings.spent_cores():
 		return "cores are not spent in this match"
 	if not [GameState.PHASE_PREROLL, GameState.PHASE_POSTROLL, GameState.PHASE_BATTLE].has(s.phase) or s.round_over:
@@ -3172,6 +3207,9 @@ func spend_core_error(s: GameState, slot: int, hero_id: String, cid: String) -> 
 	if not card_context_heroes(s, slot).has(h):
 		return "only the hero your cards go to now may spend a core"
 	var err: String = _core_use_error(s, h, c)
+	# `data`: the move's own fields, when a move is being checked (null: only whether the core may be spent now).
+	if err.is_empty() and data != null:
+		err = _core_target_error(s, h, c, JsonUtil.as_dict(data))
 	if not err.is_empty():
 		return err
 	if s.phase == GameState.PHASE_BATTLE:
@@ -3183,8 +3221,47 @@ func spend_core_error(s: GameState, slot: int, hero_id: String, cid: String) -> 
 
 ## Why core `c` cannot be used by `h` at this point of the turn ("" when it can): the kinds that have their own
 ## moment say so here.
-func _core_use_error(_s: GameState, _h: HeroState, _c: CoreState) -> String:
+func _core_use_error(s: GameState, h: HeroState, c: CoreState) -> String:
+	match c.kind:
+		"again":
+			return "another throw is spent when the balls have stopped"
+		"giant":
+			if s.phase != GameState.PHASE_PREROLL or not _rollers(s).has(h):
+				return "the giant ball is spent before your hero's throw"
+		"wave", "hand":
+			if s.phase == GameState.PHASE_BATTLE:
+				return "not in a battle"
+			if not h.is_on_map():
+				return "your hero is not on the map"
 	return ""
+
+
+## What a core still needs to be told: Bochet's hand moves the ball `target` to `hex`. "" when the move says it all.
+func _core_target_error(s: GameState, h: HeroState, c: CoreState, data: Dictionary) -> String:
+	if c.kind != "hand":
+		return ""
+	var target: HeroState = s.hero(str(data.get("target", "")))
+	if target == null or not hand_options(s, h).has(target.id):
+		return "pick a ball on the map for Bochet's hand"
+	if not data.has("hex") or not JsonUtil.as_array(hand_options(s, h)[target.id]).has(Hex.to_json(JsonUtil.as_hex(data["hex"]))):
+		return "Bochet's hand puts the ball on a free hex up to %d away" % MatchSettings.HAND_REACH
+	return ""
+
+
+## Where Bochet's hand, spent by `h`, may put each ball: hero id -> [[q, r], ...]. Any ball on the map, its own
+## too, onto a hex up to HAND_REACH away where it has room; not a ball warded from the other side.
+func hand_options(s: GameState, h: HeroState) -> Dictionary:
+	var out: Dictionary = {}
+	for o: HeroState in s.heroes:
+		if not o.is_on_map() or warded_from(s, o, s.team_of(h.owner)):
+			continue
+		var spots: Array = []
+		for a: Vector2i in Hex.spiral(o.hex, MatchSettings.HAND_REACH):
+			if a != o.hex and s.is_free(a, o.big, o):
+				spots.append(Hex.to_json(a))
+		if not spots.is_empty():
+			out[o.id] = spots
+	return out
 
 
 ## The cores `slot` may spend now: [{"hero": id, "core": id, "kind": kind}], for whoever shows or picks them.
@@ -3201,7 +3278,7 @@ func spendable_cores(s: GameState, slot: int) -> Array[Dictionary]:
 
 ## The core does its one thing and flies back onto the table. A stat core lasts as a card without a duration does:
 ## to the end of the phase, which in a battle is the battle. Energy from a core may go over the turn's most.
-func _spend_core(s: GameState, h: HeroState, c: CoreState) -> void:
+func _spend_core(s: GameState, h: HeroState, c: CoreState, data: Dictionary = {}) -> void:
 	h.cores.remove_at(h.cores.find(c.id))
 	c.holder = ""
 	var amount: int = MatchSettings.CORE_GIVES.get(c.kind, 0)
@@ -3215,7 +3292,134 @@ func _spend_core(s: GameState, h: HeroState, c: CoreState) -> void:
 			s.player(h.owner).energy += amount
 		"pwr", "dmg", "kb":
 			h.add_bonus(h.phase_bonus, c.kind, amount)
-	fling_core(s, c, "spent")
+		"giant":
+			h.statuses[GIANT] = 1
+			_resize(s, h)
+		"wave":
+			_shockwave(s, h)
+		"hand":
+			_hand_moves(s, h, s.hero(str(data.get("target", ""))), JsonUtil.as_hex(data.get("hex", null)))
+	if c.is_bochet():
+		_remove_core(s, c, "spent")
+	else:
+		fling_core(s, c, "spent")
+
+
+# --- Bochet's cores (GDD 10a) -------------------------------------------------------------
+
+## The status of a hero whose ball is giant for its throw.
+const GIANT: String = "giant"
+
+
+## A core leaves the match for good: one of Bochet's that was used, lost or replaced.
+func _remove_core(s: GameState, c: CoreState, why: String) -> void:
+	c.holder = ""
+	c.place = CoreState.UNPLACED
+	c.locked = false
+	s.cores.erase(c)
+	s.event("core_gone", {"core": c.id, "kind": c.kind, "why": why})
+
+
+## As a turn begins: the core that fell last turn comes out of its crystal, and whoever lies on it has it at once
+## (two balls: the nearer one, then turn order); then, on turn 3, 6, 9 ..., Bochet throws a new one, and takes back
+## the old one if it still lies there.
+func _bochet_turn(s: GameState) -> void:
+	if not s.settings.spent_cores() or not s.settings.core_bochet or s.settings.core_cap() <= 0:
+		return
+	for c: CoreState in s.cores.duplicate():
+		if not c.locked:
+			continue
+		c.locked = false
+		var taker: HeroState = null
+		var on_it: Array[HeroState] = []
+		for h: HeroState in s.heroes:
+			if not h.is_on_map() or Hex.distance(h.hex, c.hex) > (1 if h.big else 0):
+				continue
+			on_it.append(h)
+			if h.cores.size() >= s.settings.core_cap():
+				continue
+			if taker == null or Hex.distance(h.hex, c.hex) < Hex.distance(taker.hex, c.hex) \
+					or (Hex.distance(h.hex, c.hex) == Hex.distance(taker.hex, c.hex) and _turn_rank(s, h.owner) < _turn_rank(s, taker.owner)):
+				taker = h
+		s.event("bochet_core_unlocked", {"core": c.id, "kind": c.kind, "hex": Hex.to_json(c.hex), "hero": taker.id if taker != null else ""})
+		if taker != null:
+			_carry_core(s, taker, c)
+		else:
+			for h: HeroState in on_it:
+				_push_cores_from_under(s, h)
+	if s.turn <= 0 or s.turn % MatchSettings.BOCHET_EVERY != 0:
+		return
+	for c: CoreState in s.cores.duplicate():
+		if c.is_bochet() and c.place == CoreState.ON_FIELD:
+			_remove_core(s, c, "replaced")
+	var kinds: Array[String] = MatchSettings.BOCHET_KINDS.filter(func(k: String) -> bool: return k != s.bochet_last)
+	var spots: Array[Vector2i] = []
+	var middle: Vector2i = s.map().center_cell()
+	for r: int in range(MatchSettings.BOCHET_SPREAD, s.settings.map_size * 2 + 1):
+		for a: Vector2i in Hex.spiral(middle, r):
+			if s.map().contains(a) and _core_spot_error(s, null, a, -1).is_empty():
+				spots.append(a)
+		if not spots.is_empty():
+			break
+	if spots.is_empty():
+		return
+	s.bochet_made += 1
+	var c := CoreState.new()
+	c.id = "bochet:%d" % s.bochet_made
+	c.kind = kinds[s.random_int(kinds.size())]
+	c.owner = -1
+	c.hex = spots[s.random_int(spots.size())]
+	c.place = CoreState.ON_FIELD
+	c.face_up = true
+	c.locked = true
+	s.bochet_last = c.kind
+	s.cores.append(c)
+	s.event("bochet_core", {"core": c.id, "kind": c.kind, "hex": Hex.to_json(c.hex)})
+
+
+## The giant balls are their own size again (the throw is over, or never came).
+func _end_giants(s: GameState) -> void:
+	for h: HeroState in s.heroes:
+		if h.statuses.has(GIANT):
+			h.statuses.erase(GIANT)
+			_resize(s, h)
+			s.event("giant_over", {"hero": h.id})
+
+
+## The shockwave: every other ball within WAVE_REACH hexes of `h` flies WAVE_PUSH hexes straight away from it, its
+## own side's too; the farthest first, so the near ones have room. A knockback like any other: what cannot be
+## knocked back is not, and in the game the sim moves the balls.
+func _shockwave(s: GameState, h: HeroState) -> void:
+	var hit: Array[HeroState] = []
+	for o: HeroState in s.heroes:
+		if o != h and o.is_on_map() and Hex.distance(o.hex, h.hex) - (1 if o.big else 0) - (1 if h.big else 0) <= MatchSettings.WAVE_REACH:
+			hit.append(o)
+	hit.sort_custom(func(a: HeroState, b: HeroState) -> bool:
+		var da: int = Hex.distance(a.hex, h.hex)
+		var db: int = Hex.distance(b.hex, h.hex)
+		return da > db or (da == db and a.id < b.id))
+	var ids: Array = []
+	for o: HeroState in hit:
+		ids.append(o.id)
+	s.event("bochet_wave", {"hero": h.id, "hit": ids})
+	for o: HeroState in hit:
+		if o.is_on_map():
+			knockback(s, o, Hex.direction_towards(h.hex, o.hex), MatchSettings.WAVE_PUSH, s.team_of(h.owner))
+
+
+## Bochet's hand, spent by `h`, lifts the ball `target` and puts it down on `hex`: a move like a card's, so it
+## turns a stage face up and takes the core lying there.
+func _hand_moves(s: GameState, h: HeroState, target: HeroState, hex: Vector2i) -> void:
+	if target == null or not target.is_on_map():
+		return
+	var from: Vector2i = target.hex
+	var was: StageState = begin_move(s, target)
+	target.hex = hex
+	s.event("bochet_hand", {"hero": h.id, "target": target.id, "from": Hex.to_json(from), "hex": Hex.to_json(hex)})
+	s.event("moved", {"hero": target.id, "hex": Hex.to_json(hex), "by": "hand"})
+	arrive(s, target)
+	land_on_cores(s, target)
+	end_move(s, target, was, s.team_of(h.owner))
 
 
 ## A battle is won and a winner reaches a loser: one core falls off the losing side, the winner's pick (asked when
@@ -3252,9 +3456,15 @@ func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 	h.cores.remove_at(h.cores.find(cid))
 	c.holder = ""
 	c.place = CoreState.UNPLACED
-	c.fell_from = h.id
 	if index >= 0 and index < s.battles.size():
 		s.battles[index]["core_dropped"] = c.id
+	# One of Bochet's cores does not fly: it is gone.
+	if c.is_bochet():
+		s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
+			"dir": -1, "steps": 0})
+		_remove_core(s, c, "knocked")
+		return
+	c.fell_from = h.id
 	var dir: int = s.random_int(6)
 	var steps: int = 2 + s.random_int(3)
 	s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
@@ -3850,10 +4060,12 @@ const BIG_WT: int = 4
 ## one, a temporary evolution first, then the evolutions from the top down; else its own card's. The ball's size,
 ## its mass and how far a throw carries follow it (the match scene, the bot).
 func weight(h: HeroState) -> int:
+	var own: int = card_weight(h) + _worn_weight(h)
 	# In a swapped body it weighs what that body weighs.
 	if not h.swap_with.is_empty() and h.body_wt > 0:
-		return h.body_wt
-	return card_weight(h) + _worn_weight(h)
+		own = h.body_wt
+	# The giant ball (one of Bochet's cores): a ball of seven hexes for its throw, unless it is heavier already.
+	return maxi(own, BIG_WT) if h.has_status(GIANT) else own
 
 
 ## The weight the hero's own cards say: that of the top card over it that names one, else its own card's.
@@ -5270,6 +5482,11 @@ func deactivate_core(s: GameState, h: HeroState, cid: String) -> void:
 	var c: CoreState = s.core(cid)
 	h.cores.remove_at(h.cores.find(cid))
 	if c == null:
+		return
+	# One of Bochet's cores is lost for good, not put back.
+	if c.is_bochet():
+		s.event("core_deactivated", {"core": c.id, "hero": h.id})
+		_remove_core(s, c, "deactivated")
 		return
 	c.place = CoreState.IN_INVENTORY
 	c.holder = ""

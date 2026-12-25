@@ -28,9 +28,13 @@ var holder: String = ""
 var picked_by: String = ""
 ## LADYBUG or ARROW for a special core; "" for a core from a card.
 var special: String = ""
-## With MatchSettings.CORES_SPENT: what the core gives when it is spent ("pwr", "dmg", "kb", "en"). Such a core is
-## the game's own: it has no card and no owner (-1), and lies face up. "" for a core from a card.
+## With MatchSettings.CORES_SPENT: what the core gives when it is spent ("pwr", "dmg", "kb", "en"), or which of
+## Bochet's cores it is (MatchSettings.BOCHET_KINDS). Such a core is the game's own: it has no card and no owner
+## (-1), and lies face up. "" for a core from a card.
 var kind: String = ""
+## One of Bochet's cores in its crystal: it lies on its hex, balls roll over it and nobody can take it, until the
+## turn after the one it fell in begins.
+var locked: bool = false
 ## The hero this core fell from in the battle being fought (it lost and the winner knocked the core off): that hero
 ## does not pick it up again while the battle's knockbacks fly. "" otherwise.
 var fell_from: String = ""
@@ -44,7 +48,14 @@ func to_dict() -> Dictionary:
 		d["kind"] = kind
 	if not fell_from.is_empty():
 		d["fell_from"] = fell_from
+	if locked:
+		d["locked"] = true
 	return d
+
+
+## One of Bochet's cores (used once and gone; lost for good when its hero loses it).
+func is_bochet() -> bool:
+	return MatchSettings.BOCHET_KINDS.has(kind)
 
 
 func _plain_dict() -> Dictionary:
@@ -73,4 +84,5 @@ static func from_dict(d: Dictionary) -> CoreState:
 	c.special = str(d.get("special", ""))
 	c.kind = str(d.get("kind", ""))
 	c.fell_from = str(d.get("fell_from", ""))
+	c.locked = JsonUtil.as_bool(d.get("locked", false))
 	return c

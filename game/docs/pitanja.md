@@ -29,3 +29,15 @@ GDD 10a je ugrađen kako piše. Gdje GDD šuti, engine je morao nešto uzeti; to
 - **Deaktiviran core čijeg heroja više nema na mapi.** Sad ga igra baci kao potrošen, jer nema dometa u koji bi se vratio.
 - **Karte koje govore o coreovima.** „Activate a Core" sad znači da ga heroj uzme (nosi), zamka Life Givera okida pri uzimanju, a „for each activated Core" broji nošene. Core karte iz deckova u ovim pravilima ne ulaze u partiju. Karte ionako revidiramo kasnije; ovo je samo da znaš što sad rade.
 - **Dva ring-outa.** Pitanja za ring-out sad uvijek idu redom inicijative, i u starim pravilima.
+
+### Bochetov posebni core (u engineu od 25. 12. 2026, prekidač `core_bochet`)
+
+- **Gdje padne.** Sad: nasumično slobodno polje izvan stageova do 3 polja od sredine stola; dalje samo ako tamo nema slobodnog.
+- **Zauzima li mjesto.** Sad da: posebni je jedan od dva corea koja heroj nosi.
+- **Novi dok je stari kod heroja.** Sad novi padne svejedno; Bochet uzme natrag samo onaj koji još leži na stolu.
+- **„Dotiče ga" kad se otključa.** Sad: kugla leži na njegovom polju (kod kugle od sedam polja i na polju do središta). Dvije takve: bliže središte, pa redoslijed turna. Heroj s dva corea ga ne dobije.
+- **Još jedno bacanje.** Sad se troši samo kad kugle stanu, u istom trenutku kad i Roll Phase karte, i samo heroj koji je taj turn bacao. Kasnije u Postrollu više ne.
+- **Golema kugla.** Sad: samo u Prerollu i samo heroj koji će bacati. Naraste tamo gdje stoji i odgurne susjede, kao evolucija na WT 4. Heroju koji je već WT 4 ne daje ništa.
+- **Udarni val.** Sad je to običan knockback od 3 polja ravno od tebe: heroja imunog na knockback ne miče, a tko izleti plati ring-out kao i inače. Pratioce (Coco Jumbo) ne dira.
+- **Ruka.** Sad: bilo koja kugla na mapi, i tvoja, na bilo koje slobodno polje do 3 polja dalje; diže je preko zidova i kugli. Gdje je spusti, pokupi core i otkrije stage, kao pomak kartom. Kuglu u startnoj zoni ne dira.
+- **Posebni u izgubljenoj bitci.** Sad je među coreovima koje pobjednik smije izbiti; ako ga odabere, core nestane bez leta.

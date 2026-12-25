@@ -535,6 +535,39 @@ still the rule of `MatchSettings.new()` and of Standard: the table cannot show t
 - Ring-outs that wait together (`pending` damage decisions marked `ring_out`) are asked in turn order, the
   player with the initiative first. This holds for the worn cores too.
 
+### Bochet's cores (`MatchSettings.core_bochet`, on by default with spent cores)
+
+- **When.** `_bochet_turn` runs as every turn begins, after the draw and before the Start phase. On turn 3, 6,
+  9 ... (`BOCHET_EVERY`) a core `bochet:<n>` falls on a random free hex off the stages within `BOCHET_SPREAD` (3)
+  of the middle of the table (wider only when nothing there is free), `locked`; event
+  `bochet_core {core, kind, hex}`. Its kind is one of `BOCHET_KINDS` (`again`, `giant`, `wave`, `hand`), never
+  the one before it (`GameState.bochet_last`). One still lying from before is removed first
+  (`core_gone {core, kind, why: "replaced"}`); one a hero carries is left alone.
+- **Locked.** While `CoreState.locked` nobody takes it and a ball may lie over it. As the next turn begins it is
+  unlocked (`bochet_core_unlocked {core, kind, hex, hero}`): a hero whose ball covers its hex and that has room
+  carries it at once; of two, the one whose centre is nearer, then the earlier in turn order. With nobody to take
+  it, it is a core on the table like any other (a ball at rest on it pushes it out).
+- **Carried** like any core: it takes one of the hero's two places and shows to everyone.
+- **Used once and gone** (`core_spent`, then `core_gone {why: "spent"}`), each kind at its own moment
+  (`_core_use_error`):
+  - `giant`: in Preroll, by a hero that Rolls. The hero gets the status `giant`, `weight()` is 4 at least and it
+    covers seven hexes (`_resize`: growing on the map pushes its neighbours out, as an evolution to WT 4 does).
+    When the throw's result is applied, or when Postroll starts without a throw, it is its own size again
+    (`_end_giants`, event `giant_over`); a KO or a ring-out ends it too.
+  - `again`: when the balls have stopped. The roll offer of a hero that rolled lists it (`cores`), and
+    `spend_core` answers the offer: `roll_again`, as the cards that say so.
+  - `wave`: in Preroll or Postroll, by a hero on the map. Every other hero within `WAVE_REACH` (2) hexes of it,
+    its own side's too, is knocked back `WAVE_PUSH` (3) straight away from it, the farthest first
+    (`bochet_wave {hero, hit}`). A knockback like any other, the doing of the spender's team: the sim moves the
+    balls in the game, a hero that cannot be knocked back stays, a ring-out costs what it costs.
+  - `hand`: in Preroll or Postroll, by a hero on the map; `spend_core` also carries `target` and `hex`.
+    `hand_options(s, hero)` lists them: any hero on the map (its own too, not one warded from the other side),
+    onto any hex up to `HAND_REACH` (3) away where its ball has room. The move
+    (`bochet_hand {hero, target, from, hex}`, then `moved {by: "hand"}`) turns a stage face up and takes the core
+    lying there, as a card's move does.
+- **Lost for good.** A ring-out, a KO, an ability that deactivates it, or the winner of a battle picking it
+  (`core_knocked_off` with `steps: 0`): the core is removed (`core_gone`), it never flies back onto the table.
+
 Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`):
 
 1. A stat core lasts like a card without a duration, and may be spent in any card round, also where it does nothing.
@@ -544,8 +577,12 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
 4. The flight is a straight line of hexes; walls do not stop it; a hero in its way that carries all it can stops
    it, and it lies on the last hex before that hero.
 5. "Touching a ball" is the ball's hex or one beside it.
-6. Not built yet: the sim's facts for a pushed core (the engine alone moves it only from under a ball at rest),
-   the bot, the table and its MATCH RULES switch.
+6. Bochet's cores: the landing hexes (within 3 of the middle), a place taken among the two, a new one falling
+   while an older one is carried, "touching" at the unlock being the ball's own hexes, "another throw" only at
+   the roll offer and only for a hero that rolled, the giant ball only for the hero about to be thrown, the hand
+   lifting a ball over anything in between, companions left alone by the wave.
+7. Not built yet: the sim's facts for a pushed core (the engine alone moves it only from under a ball at rest)
+   and for a ball rolling over a locked core, the bot, the table and its MATCH RULES switches.
 
 ## Assumptions
 
