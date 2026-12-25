@@ -21,6 +21,9 @@ const DECISION_STAGE_ENERGY: String = "stage_energy"
 ## Combo (2026-11-07; on top of the two cards since 2026-11-21): the second card of a pair was played in a battle; its
 ## player may pay more to add the combo to them.
 const DECISION_COMBO: String = "combo_offer"
+## Spent cores (GDD 10a): the winner of a battle says which core falls off the losing side:
+## {"battle": index, "options": [core ids]}; answered with `choose {value: core id}`.
+const DECISION_DROP_CORE: String = "drop_core"
 
 var catalog: CardCatalog
 ## Card effects (docs/fx-keywords.md).
@@ -85,8 +88,9 @@ func start_match(settings: MatchSettings, decks: Array, seed: int) -> GameState:
 			st.owner = i
 			s.stages.append(st)
 		n = 0
-		# 0 cores per hero is a match without cores: none go on the table (Marko 2026-10-30).
-		for cid: String in (p.core_cards if s.settings.core_slots > 0 else PackedStringArray()):
+		# 0 cores per hero is a match without cores: none go on the table (Marko 2026-10-30). Spent cores are the
+		# game's own (_lay_cores): the core cards a deck brings stay out of the match.
+		for cid: String in (p.core_cards if s.settings.core_slots > 0 and not s.settings.spent_cores() else PackedStringArray()):
 			n += 1
 			var c := CoreState.new()
 			c.id = "core:p%d:%d" % [i, n]
@@ -157,6 +161,97 @@ func _auto_place(s: GameState) -> void:
 			c.place = CoreState.ON_FIELD
 			c.face_up = false
 			break
+
+
+## Spent cores (GDD 10a): the game lays two cores of each kind, face up, one of each in either half, the far half
+## the mirror image of the near one across the middle row. The rows in front of the start zones stay empty
+## (MatchSettings.CORE_FREE_ROWS), no core lies on the middle row (it would be its own image), and cores keep the
+## core gap from each other and CORE_STAGE_GAP from a stage. A random pick can box itself in, so each pair of gaps
+## gets a few fresh tries; where the map has no such layout (the small maps, docs/pitanja.md) both gaps shrink by one
+## and the log says so.
+func _lay_cores(s: GameState) -> void:
+	s.cores_laid = true
+	if s.settings.core_cap() <= 0:
+		return
+	var near: Array[Vector2i] = []
+	for a: Vector2i in s.map().cells():
+		if s.in_half_of_team(a, 0) and s.row_of(a) < s.settings.map_size - MatchSettings.CORE_FREE_ROWS:
+			near.append(a)
+	var kinds: Array[String] = MatchSettings.CORE_KINDS
+	var spots: Array[Vector2i] = []
+	for less: int in range(0, maxi(s.settings.effective_core_gap(), MatchSettings.CORE_STAGE_GAP) + 2):
+		var gap: int = maxi(s.settings.effective_core_gap() - less, -1)
+		var stage_gap: int = maxi(MatchSettings.CORE_STAGE_GAP - less, -1)
+		for _attempt: int in CORE_LAYOUT_TRIES:
+			spots = core_layout(s, near, kinds.size(), gap, stage_gap)
+			if spots.size() == kinds.size():
+				break
+		if spots.size() == kinds.size():
+			if less > 0:
+				s.event("setup_gap_relaxed", {"cores": true, "gap": gap, "stage_gap": stage_gap})
+			break
+	var laid: Array = []
+	for i: int in spots.size():
+		for spot: Vector2i in [spots[i], mirror_hex(s, spots[i])]:
+			var c := CoreState.new()
+			c.id = "core:%d" % (s.cores.size() + 1)
+			c.kind = kinds[i]
+			c.owner = -1
+			c.hex = spot
+			c.place = CoreState.ON_FIELD
+			c.face_up = true
+			s.cores.append(c)
+			laid.append({"core": c.id, "kind": c.kind, "hex": Hex.to_json(c.hex)})
+	s.event("cores_laid", {"cores": laid})
+
+
+## Random fresh tries at a core layout before the gaps shrink.
+const CORE_LAYOUT_TRIES: int = 24
+
+
+## One random try at `pairs` core spots in the near half (`near`: the hexes allowed there), each with its image
+## across the middle row, at those gaps. As many as it found: fewer than `pairs` when it boxed itself in.
+func core_layout(s: GameState, near: Array[Vector2i], pairs: int, gap: int, stage_gap: int) -> Array[Vector2i]:
+	var open: Array[Vector2i] = []
+	for a: Vector2i in near:
+		var b: Vector2i = mirror_hex(s, a)
+		if gap >= 0 and Hex.distance(a, b) <= gap:
+			continue
+		if _laid_core_error(s, a, stage_gap).is_empty() and _laid_core_error(s, b, stage_gap).is_empty():
+			open.append(a)
+	var out: Array[Vector2i] = []
+	while out.size() < pairs and not open.is_empty():
+		var at: Vector2i = open[s.random_int(open.size())]
+		out.append(at)
+		var twin: Vector2i = mirror_hex(s, at)
+		open = open.filter(func(a: Vector2i) -> bool:
+			var b: Vector2i = mirror_hex(s, a)
+			for taken: Vector2i in [at, twin]:
+				if Hex.distance(a, taken) <= maxi(gap, 0) or Hex.distance(b, taken) <= maxi(gap, 0):
+					return false
+			return true)
+	return out
+
+
+## The hex across the middle row from `a`: same column, row N-1-row.
+func mirror_hex(s: GameState, a: Vector2i) -> Vector2i:
+	var o: Vector2i = Hex.axial_to_offset(a)
+	return Hex.offset_to_axial(o.x, s.settings.map_size - 1 - o.y)
+
+
+## "" when a core of the game's own layout may lie on `a`: on the map, on nothing, and `stage_gap` empty hexes or
+## more from every stage (-1: only off them).
+func _laid_core_error(s: GameState, a: Vector2i, stage_gap: int) -> String:
+	if not s.map().contains(a):
+		return "not on the map"
+	var err: String = _core_spot_error(s, null, a, -1)
+	if not err.is_empty():
+		return err
+	if stage_gap >= 0:
+		for st: StageState in s.stages:
+			if st.placed and Hex.distance(a, st.center) <= stage_gap + 1:
+				return "too close to a stage"
+	return ""
 
 
 ## One random pass over all stages at the full gap; on a dead end it clears them and says false.
@@ -595,6 +690,14 @@ func _apply_card_round_move(s: GameState, m: Move) -> String:
 		s.passed = PackedInt32Array()
 		s.to_act = _next_slot(s, s.to_act)
 		return ""
+	if m.type == Move.SPEND_CORE:
+		var err: String = spend_core_error(s, m.player, m.str_arg("hero"), m.str_arg("core"))
+		if not err.is_empty():
+			return err
+		_spend_core(s, s.hero(m.str_arg("hero")), s.core(m.str_arg("core")))
+		s.passed = PackedInt32Array()
+		s.to_act = _next_slot(s, s.to_act)
+		return ""
 	return "pass, play a card or use an ability"
 
 
@@ -690,6 +793,14 @@ func _apply_decision(s: GameState, m: Move) -> String:
 			var err: String = _answer_roll_offer(s, offer, m)
 			if not err.is_empty():
 				return err
+		DECISION_DROP_CORE:
+			if m.type != Move.CHOOSE:
+				return "choose the core that falls off"
+			var cid: String = str(m.data.get("value", ""))
+			if not JsonUtil.as_strings(d.get("options", [])).has(cid):
+				return "pick one of the cores the losing side carries"
+			s.pending.pop_front()
+			_knock_core_off(s, JsonUtil.as_int(d.get("battle", s.battle_index)), cid, who)
 		DECISION_COMBO:
 			var picked: String = ""
 			if m.type == Move.CHOOSE:
@@ -1124,6 +1235,8 @@ func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = fa
 		h.hex = r.end_hex
 		s.event("moved", {"hero": h.id, "hex": Hex.to_json(h.hex)})
 		arrive(s, h, moved)
+		# Spent cores: a core it could not take (two carried already) does not stay under the ball.
+		_push_cores_from_under(s, h)
 	# end_area STRIP without entering the map: a weak throw, the hero stays in its zone.
 
 
@@ -1141,11 +1254,15 @@ func land_on_cores(s: GameState, h: HeroState) -> void:
 				_queue_core_returns(s)
 		if h.is_ko() or not h.is_on_map():
 			return
+	_push_cores_from_under(s, h)
 
 
 func pick_core(s: GameState, h: HeroState, c: CoreState) -> void:
 	if not c.special.is_empty():
 		_use_special_core(s, h, c)
+		return
+	if s.settings.spent_cores():
+		_carry_core(s, h, c)
 		return
 	var p: PlayerState = s.player(h.owner)
 	if h.cores.size() < s.settings.core_slots:
@@ -1859,6 +1976,9 @@ func _continue(s: GameState) -> void:
 					return
 				_set_phase(s, GameState.PHASE_SETUP_CORES)
 			GameState.PHASE_SETUP_CORES:
+				# Spent cores: the stages lie, so the game lays its eight cores now; nobody places any.
+				if s.settings.spent_cores() and not s.cores_laid:
+					_lay_cores(s)
 				if not _all_cores_placed(s):
 					return
 				for p: PlayerState in s.players:
@@ -2162,6 +2282,14 @@ func _queue_core_returns(s: GameState) -> void:
 			or s.phase == GameState.PHASE_MULLIGAN:
 		return
 	for p: PlayerState in s.players:
+		# Spent cores: a core an ability took off goes back within its hero's range by hand, as ever; with that
+		# hero off the map there is no range, and the game throws it like a spent one.
+		for cid: String in p.inventory.duplicate():
+			var loose: CoreState = s.core(cid)
+			var picker: HeroState = s.hero(loose.picked_by) if loose != null else null
+			if loose != null and s.settings.spent_cores() and (picker == null or not picker.is_on_map()):
+				p.inventory.remove_at(p.inventory.find(cid))
+				fling_core(s, loose, "loose")
 		for cid: String in p.inventory:
 			if _return_pending(s, cid) or not _has_free_return_spot(s, s.core(cid)):
 				continue
@@ -2306,6 +2434,9 @@ func _joiners(s: GameState, against: Array[HeroState], taken: PackedStringArray,
 
 
 func _next_battle(s: GameState) -> void:
+	# The battle before this one is over, its knockbacks have landed: a core knocked off in it is anyone's again.
+	for c: CoreState in s.cores:
+		c.fell_from = ""
 	s.battle_index += 1
 	if s.battle_index < s.battles.size():
 		_start_card_round(s)
@@ -2422,6 +2553,9 @@ func _resolve_battle(s: GameState, index: int) -> void:
 			winners.append(h)
 		else:
 			losers.append(h)
+	# Spent cores: a win that reaches someone knocks one core off the losing side, before the hits.
+	if s.settings.spent_cores():
+		_offer_core_drop(s, index, winners, losers)
 	# Each winner that reaches a loser hits with its own DMG; the loser picks the target.
 	for w: HeroState in winners:
 		var targets: Array = []
@@ -2861,13 +2995,34 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 	if s.player(h.owner).hand.is_empty() or warded_from(s, h, by_team):
 		hero_damage(s, h, RING_OUT_DAMAGE, false, "ring_out")
 	else:
-		s.pending.append({"type": DECISION_DAMAGE, "player": h.owner, "winner": "", "by": "ring_out",
+		# Ring-outs waiting together are paid one by one, the player with the initiative first (Marko 2026-12-25).
+		var at: int = s.pending.size()
+		for i: int in s.pending.size():
+			var q: Dictionary = s.pending[i]
+			if JsonUtil.as_bool(q.get("ring_out", false)) \
+					and _turn_rank(s, JsonUtil.as_int(q.get("player", -1), -1)) > _turn_rank(s, h.owner):
+				at = i
+				break
+		s.pending.insert(at, {"type": DECISION_DAMAGE, "player": h.owner, "winner": "", "by": "ring_out",
 			"amount": RING_OUT_DAMAGE, "targets": [h.id], "min_hero": 0, "ring_out": true})
+
+
+## How many seats after the one with the initiative `slot` comes this turn (0: it has the initiative).
+func _turn_rank(s: GameState, slot: int) -> int:
+	var at: int = s.initiative
+	for i: int in s.players.size():
+		if at == slot:
+			return i
+		at = _next_slot(s, at)
+	return s.players.size()
 
 
 ## Cores fall off a ringed-out hero and the game throws them onto random free hexes
 ## (not on a stage); each keeps its face state.
 func _scatter_cores(s: GameState, h: HeroState) -> void:
+	if s.settings.spent_cores():
+		_shed_cores(s, h, "ring_out")
+		return
 	for cid: String in h.cores:
 		var c: CoreState = s.core(cid)
 		if c == null:
@@ -2891,6 +3046,9 @@ func _scatter_cores(s: GameState, h: HeroState) -> void:
 ## Cores fall off a KO'd hero and go back to their owners, who put them anywhere in their
 ## own half.
 func _drop_cores(s: GameState, h: HeroState) -> void:
+	if s.settings.spent_cores():
+		_shed_cores(s, h, "ko")
+		return
 	for cid: String in h.cores:
 		var c: CoreState = s.core(cid)
 		if c == null:
@@ -2900,6 +3058,230 @@ func _drop_cores(s: GameState, h: HeroState) -> void:
 		c.picked_by = ""
 		s.player(c.owner).inventory.append(c.id)
 	h.cores = PackedStringArray()
+
+
+# =====================================================================================
+# Spent cores (GDD 10a, MatchSettings.CORES_SPENT)
+# =====================================================================================
+
+## A hero that touches a core carries it, up to MatchSettings.core_carry; everyone sees what it carries. A hero that
+## carries all it can leaves the core on the table (the ball pushes it, _push_cores_from_under), and so does the hero
+## the core was just knocked off, while that battle's knockbacks fly.
+func _carry_core(s: GameState, h: HeroState, c: CoreState) -> void:
+	if c.place != CoreState.ON_FIELD or h.cores.size() >= s.settings.core_cap() or c.fell_from == h.id:
+		return
+	h.cores.append(c.id)
+	c.place = CoreState.ON_HERO
+	c.holder = h.id
+	c.face_up = true
+	c.fell_from = ""
+	s.event("core_activated", {"core": c.id, "hero": h.id, "kind": c.kind})
+	_spring_core_traps(s, h, c)
+
+
+## Spent cores: a core lying under hero `h` (it could not take it) is pushed to the nearest free hex, the one
+## farthest from the ball's centre.
+func _push_cores_from_under(s: GameState, h: HeroState) -> void:
+	if not s.settings.spent_cores() or h == null or not h.is_on_map():
+		return
+	for a: Vector2i in s.footprint(h):
+		var c: CoreState = s.core_at(a)
+		if c == null or not c.special.is_empty():
+			continue
+		var from: Vector2i = c.hex
+		var to: Vector2i = _farthest(_core_spots_near(s, c, from), h.hex, from)
+		if to == from:
+			continue
+		c.hex = to
+		s.event("core_pushed", {"core": c.id, "from": Hex.to_json(from), "hex": Hex.to_json(to), "hero": h.id})
+
+
+## The free hexes nearest to `center` a core may lie on (the hex itself when it is free), all at one distance.
+func _core_spots_near(s: GameState, c: CoreState, center: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for r: int in range(0, s.settings.map_size * 2 + 1):
+		for a: Vector2i in Hex.ring(center, r):
+			if s.map().contains(a) and _core_spot_error(s, c, a, -1).is_empty():
+				out.append(a)
+		if not out.is_empty():
+			return out
+	return out
+
+
+## Whether a core on `a` would touch a ball: a hero's ball lies on that hex or on one beside it.
+func touches_a_ball(s: GameState, a: Vector2i) -> bool:
+	for h: HeroState in s.heroes:
+		if h.is_on_map() and Hex.distance(a, h.hex) <= (2 if h.big else 1):
+			return true
+	return false
+
+
+## A core nobody holds goes back on the table: a random free hex off the stages, never where it would touch a
+## ball. `why`: spent | ring_out | ko | edge | loose.
+func fling_core(s: GameState, c: CoreState, why: String) -> void:
+	c.holder = ""
+	c.picked_by = ""
+	c.place = CoreState.UNPLACED
+	var options: Array[Vector2i] = []
+	var beside: Array[Vector2i] = []
+	for a: Vector2i in s.map().cells():
+		if not _core_spot_error(s, c, a, -1).is_empty():
+			continue
+		beside.append(a)
+		if not touches_a_ball(s, a):
+			options.append(a)
+	# A table with no hex clear of the balls: beside a ball rather than nowhere.
+	if options.is_empty():
+		options = beside
+	if options.is_empty():
+		s.cores.erase(c)
+		s.event("core_lost", {"core": c.id, "why": why})
+		return
+	c.hex = options[s.random_int(options.size())]
+	c.place = CoreState.ON_FIELD
+	c.face_up = true
+	s.event("core_scattered", {"core": c.id, "hex": Hex.to_json(c.hex), "why": why})
+
+
+## Every core hero `h` carries flies off it (ring-out, KO): each to a random hex, as a spent one.
+func _shed_cores(s: GameState, h: HeroState, why: String) -> void:
+	var ids: PackedStringArray = h.cores.duplicate()
+	h.cores = PackedStringArray()
+	for cid: String in ids:
+		var c: CoreState = s.core(cid)
+		if c != null:
+			fling_core(s, c, why)
+
+
+## Why `slot` may not spend core `cid` of hero `hero_id` now; "" when it may. A core is spent in a card round, when
+## it is the player's turn to act, in place of a card: by the hero cards go to (the activated hero; in a battle, a
+## hero of the player in it), and in a battle by one hero a side.
+func spend_core_error(s: GameState, slot: int, hero_id: String, cid: String) -> String:
+	if not s.settings.spent_cores():
+		return "cores are not spent in this match"
+	if not [GameState.PHASE_PREROLL, GameState.PHASE_POSTROLL, GameState.PHASE_BATTLE].has(s.phase) or s.round_over:
+		return "a core is spent in a card round"
+	if s.to_act != slot or not s.pending.is_empty():
+		return "not your turn"
+	if pass_only(s, slot):
+		return PASS_ONLY_WHY
+	var h: HeroState = s.hero(hero_id)
+	var c: CoreState = s.core(cid)
+	if h == null or c == null or h.owner != slot or not h.cores.has(cid):
+		return "that hero does not carry that core"
+	if not card_context_heroes(s, slot).has(h):
+		return "only the hero your cards go to now may spend a core"
+	var err: String = _core_use_error(s, h, c)
+	if not err.is_empty():
+		return err
+	if s.phase == GameState.PHASE_BATTLE:
+		var spent: Dictionary = JsonUtil.as_dict(s.battles[s.battle_index].get("cores_spent", {}))
+		if spent.has(str(s.team_of(slot))):
+			return "your side has spent a core in this battle"
+	return ""
+
+
+## Why core `c` cannot be used by `h` at this point of the turn ("" when it can): the kinds that have their own
+## moment say so here.
+func _core_use_error(_s: GameState, _h: HeroState, _c: CoreState) -> String:
+	return ""
+
+
+## The cores `slot` may spend now: [{"hero": id, "core": id, "kind": kind}], for whoever shows or picks them.
+func spendable_cores(s: GameState, slot: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not s.settings.spent_cores():
+		return out
+	for h: HeroState in s.heroes_of(slot):
+		for cid: String in h.cores:
+			if spend_core_error(s, slot, h.id, cid).is_empty():
+				out.append({"hero": h.id, "core": cid, "kind": s.core(cid).kind})
+	return out
+
+
+## The core does its one thing and flies back onto the table. A stat core lasts as a card without a duration does:
+## to the end of the phase, which in a battle is the battle. Energy from a core may go over the turn's most.
+func _spend_core(s: GameState, h: HeroState, c: CoreState) -> void:
+	h.cores.remove_at(h.cores.find(c.id))
+	c.holder = ""
+	var amount: int = MatchSettings.CORE_GIVES.get(c.kind, 0)
+	if s.phase == GameState.PHASE_BATTLE and s.battle_index >= 0 and s.battle_index < s.battles.size():
+		var spent: Dictionary = JsonUtil.as_dict(s.battles[s.battle_index].get("cores_spent", {}))
+		spent[str(s.team_of(h.owner))] = c.kind
+		s.battles[s.battle_index]["cores_spent"] = spent
+	s.event("core_spent", {"core": c.id, "kind": c.kind, "hero": h.id, "player": h.owner, "amount": amount})
+	match c.kind:
+		"en":
+			s.player(h.owner).energy += amount
+		"pwr", "dmg", "kb":
+			h.add_bonus(h.phase_bonus, c.kind, amount)
+	fling_core(s, c, "spent")
+
+
+## A battle is won and a winner reaches a loser: one core falls off the losing side, the winner's pick (asked when
+## the losers carry more than one; the player of the winner with the most Power picks). No reach, no hit, no core.
+func _offer_core_drop(s: GameState, index: int, winners: Array[HeroState], losers: Array[HeroState]) -> void:
+	var picker: HeroState = null
+	for w: HeroState in winners:
+		for l: HeroState in losers:
+			if in_range(s, w, l) and not l.has_status("flee") and (picker == null or stat(s, w, "pwr") > stat(s, picker, "pwr")):
+				picker = w
+	if picker == null:
+		return
+	var options: Array = []
+	for l: HeroState in losers:
+		for cid: String in l.cores:
+			options.append(cid)
+	if options.is_empty():
+		return
+	if options.size() == 1:
+		_knock_core_off(s, index, str(options[0]), picker.owner)
+		return
+	s.pending.append({"type": DECISION_DROP_CORE, "player": picker.owner, "battle": index, "options": options})
+
+
+## The core flies off its hero in a random direction, 2 to 4 hexes, whatever the hero is immune to. The first hero in
+## its way takes it (one that carries all it can stops it: it drops beside that hero); off the table it comes back on
+## a random hex; on a stage, a wall or another core it lies on the nearest free hex. The hero it fell from does not
+## pick it up again while this battle's knockbacks fly (CoreState.fell_from).
+func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
+	var c: CoreState = s.core(cid)
+	var h: HeroState = s.hero(c.holder) if c != null else null
+	if h == null or not h.cores.has(cid):
+		return
+	h.cores.remove_at(h.cores.find(cid))
+	c.holder = ""
+	c.place = CoreState.UNPLACED
+	c.fell_from = h.id
+	if index >= 0 and index < s.battles.size():
+		s.battles[index]["core_dropped"] = c.id
+	var dir: int = s.random_int(6)
+	var steps: int = 2 + s.random_int(3)
+	s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
+		"dir": dir, "steps": steps})
+	var at: Vector2i = h.hex
+	for _i: int in steps:
+		var next: Vector2i = Hex.neighbor(at, dir)
+		if not s.map().contains(next):
+			fling_core(s, c, "edge")
+			return
+		var hit: HeroState = s.hero_at(next, h)
+		if hit != null:
+			if hit.cores.size() < s.settings.core_cap():
+				c.hex = next
+				c.place = CoreState.ON_FIELD
+				_carry_core(s, hit, c)
+				return
+			break
+		at = next
+	var spots: Array[Vector2i] = _core_spots_near(s, c, at)
+	if spots.is_empty():
+		fling_core(s, c, "edge")
+		return
+	c.hex = spots[s.random_int(spots.size())]
+	c.place = CoreState.ON_FIELD
+	c.face_up = true
+	s.event("core_scattered", {"core": c.id, "hex": Hex.to_json(c.hex), "why": "knocked"})
 
 
 ## The activated hero leaving the map mid-turn leaves its player with Pass or an Assist (pass_only); in a battle,

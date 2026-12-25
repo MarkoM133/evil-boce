@@ -1,0 +1,18 @@
+{
+  "name": "Spent cores (GDD 10a): the game lays its own eight cores, two of each kind, face up; the decks' core cards stay out and nobody places a core",
+  "steps": [
+    {"setup": {"seed": 1, "settings": {"core_rules": "spent", "map_size": 23}}},
+    {"expect": {
+      "phase": "mulligan", "cores_laid": true,
+      "cores.core:1.kind": "pwr", "cores.core:2.kind": "pwr",
+      "cores.core:3.kind": "dmg", "cores.core:4.kind": "dmg",
+      "cores.core:5.kind": "kb", "cores.core:6.kind": "kb",
+      "cores.core:7.kind": "en", "cores.core:8.kind": "en",
+      "cores.core:1.place": "field", "cores.core:8.place": "field",
+      "cores.core:1.face_up": true, "cores.core:1.card": "", "cores.core:1.owner": -1,
+      "cores.core:9": null, "cores.core:p0:1": null,
+      "log": {"$has": {"type": "cores_laid"}}
+    }},
+    {"move": {"type": "place_core", "player": 0, "core": "core:1", "hex": [4, 8]}, "error": "mulligan"}
+  ]
+}

@@ -8,6 +8,13 @@ var deck_size: int = 40
 var start_hand: int = 5
 var max_energy: int = 8
 var core_slots: int = 3
+## How cores work. CORES_WORN (GDD 7.4, the game so far): the players bring core cards, a hero wears up to
+## `core_slots` of them and has their bonus while it does. CORES_SPENT (GDD 10a, 2026-12-25): the game lays its
+## own eight cores, a hero carries up to `core_carry` and each is spent once, in place of a card (docs/rules.md).
+## `new()` and Standard keep the worn cores until the table can show the new ones.
+var core_rules: String = CORES_WORN
+## Cores one hero carries with CORES_SPENT; 0 plays without cores.
+var core_carry: int = 2
 var equipment_limit: int = 3
 var assist_limit: int = 3
 ## "physics" (the game, 2026-10-26: a real hit) or "grid" (hex by hex: the engine on its
@@ -46,6 +53,16 @@ var stage_claim: String = CLAIM_STAY
 ## Energy that claims a stage with CLAIM_ENERGY.
 var stage_goal: int = 14
 
+const CORES_WORN: String = "worn"
+const CORES_SPENT: String = "spent"
+## With CORES_SPENT: what one core of each kind gives when it is spent.
+const CORE_KINDS: Array[String] = ["pwr", "dmg", "kb", "en"]
+const CORE_GIVES: Dictionary[String, int] = {"pwr": 3000, "dmg": 3, "kb": 3, "en": 2}
+## With CORES_SPENT: rows in front of each start zone the game leaves empty, and the fewest empty hexes between
+## a core and a stage (the stages' own gap of 3 leaves no room for eight cores).
+const CORE_FREE_ROWS: int = 4
+const CORE_STAGE_GAP: int = 2
+
 const CLAIM_STAY: String = "stay"
 const CLAIM_ENERGY: String = "energy"
 ## The shared ring (Marko 2026-11-10; Standard's rule since that day, until they have
@@ -53,6 +70,16 @@ const CLAIM_ENERGY: String = "energy"
 ## both sides. Energy fills the empty places first; once none is left, each
 ## energy turns one of the other side's places into yours. The whole ring claims the stage.
 const CLAIM_RING: String = "ring"
+
+
+## True when cores are spent, not worn (CORES_SPENT).
+func spent_cores() -> bool:
+	return core_rules == CORES_SPENT
+
+
+## Cores one hero holds: the slots it wears them in, or how many it carries to spend. 0: a match without cores.
+func core_cap() -> int:
+	return core_carry if spent_cores() else core_slots
 
 
 ## True with the energy variant of stage claims.
@@ -162,6 +189,8 @@ func to_dict() -> Dictionary:
 		"start_hand": start_hand,
 		"max_energy": max_energy,
 		"core_slots": core_slots,
+		"core_rules": core_rules,
+		"core_carry": core_carry,
 		"equipment_limit": equipment_limit,
 		"assist_limit": assist_limit,
 		"knockback": knockback,
@@ -191,6 +220,8 @@ static func from_dict(d: Dictionary) -> MatchSettings:
 	s.start_hand = JsonUtil.as_int(d.get("start_hand", s.start_hand), s.start_hand)
 	s.max_energy = JsonUtil.as_int(d.get("max_energy", s.max_energy), s.max_energy)
 	s.core_slots = JsonUtil.as_int(d.get("core_slots", s.core_slots), s.core_slots)
+	s.core_rules = str(d.get("core_rules", s.core_rules))
+	s.core_carry = JsonUtil.as_int(d.get("core_carry", s.core_carry), s.core_carry)
 	s.equipment_limit = JsonUtil.as_int(d.get("equipment_limit", s.equipment_limit), s.equipment_limit)
 	s.assist_limit = JsonUtil.as_int(d.get("assist_limit", s.assist_limit), s.assist_limit)
 	s.knockback = str(d.get("knockback", s.knockback))

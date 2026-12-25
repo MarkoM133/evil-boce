@@ -28,12 +28,22 @@ var holder: String = ""
 var picked_by: String = ""
 ## LADYBUG or ARROW for a special core; "" for a core from a card.
 var special: String = ""
+## With MatchSettings.CORES_SPENT: what the core gives when it is spent ("pwr", "dmg", "kb", "en"). Such a core is
+## the game's own: it has no card and no owner (-1), and lies face up. "" for a core from a card.
+var kind: String = ""
+## The hero this core fell from in the battle being fought (it lost and the winner knocked the core off): that hero
+## does not pick it up again while the battle's knockbacks fly. "" otherwise.
+var fell_from: String = ""
 
 
 func to_dict() -> Dictionary:
 	var d: Dictionary = _plain_dict()
 	if not special.is_empty():
 		d["special"] = special
+	if not kind.is_empty():
+		d["kind"] = kind
+	if not fell_from.is_empty():
+		d["fell_from"] = fell_from
 	return d
 
 
@@ -61,4 +71,6 @@ static func from_dict(d: Dictionary) -> CoreState:
 	c.holder = str(d.get("holder", ""))
 	c.picked_by = str(d.get("picked_by", ""))
 	c.special = str(d.get("special", ""))
+	c.kind = str(d.get("kind", ""))
+	c.fell_from = str(d.get("fell_from", ""))
 	return c

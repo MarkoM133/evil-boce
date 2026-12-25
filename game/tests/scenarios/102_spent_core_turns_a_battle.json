@@ -1,0 +1,46 @@
+{
+  "name": "Spent cores: a hero carries a core without its bonus and spends it in the battle in place of a card; one core a side a battle; the spent core flies back onto the table",
+  "steps": [
+    {"setup": {"seed": 1, "settings": {"core_rules": "spent"}}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "initiative": 0,
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p1:TB-002.zone": "map", "heroes.p1:TB-002.hex": [6, 8],
+      "heroes.p0:TA-001.cores": ["core:1", "core:3"],
+      "cores.core:1.place": "hero", "cores.core:1.holder": "p0:TA-001",
+      "cores.core:3.place": "hero", "cores.core:3.holder": "p0:TA-001"
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {"phase": "battle", "battles": {"$size": 1}, "to_act": 0}},
+    {"move": {"type": "spend_core", "player": 1, "hero": "p0:TA-001", "core": "core:1"}, "error": "not your turn"},
+    {"move": {"type": "spend_core", "player": 0, "hero": "p0:TA-001", "core": "core:5"}, "error": "does not carry"},
+    {"move": {"type": "spend_core", "player": 0, "hero": "p0:TA-001", "core": "core:1"}},
+    {"expect": {
+      "heroes.p0:TA-001.cores": ["core:3"],
+      "heroes.p0:TA-001.phase_bonus.pwr": 3000,
+      "cores.core:1.place": "field", "cores.core:1.holder": "",
+      "battles.0.cores_spent.0": "pwr",
+      "to_act": 1,
+      "log": {"$has": {"type": "core_spent", "core": "core:1", "kind": "pwr", "hero": "p0:TA-001", "player": 0, "amount": 3000}}
+    }},
+    {"move": {"type": "pass", "player": 1}},
+    {"move": {"type": "spend_core", "player": 0, "hero": "p0:TA-001", "core": "core:3"}, "error": "has spent a core in this battle"},
+    {"pass_round": true},
+    {"expect": {
+      "battles.0.winner_team": 0,
+      "pending": {"$size": 1},
+      "pending.0.type": "damage", "pending.0.player": 1, "pending.0.amount": 3
+    }},
+    {"move": {"type": "damage_to", "player": 1, "target": "p1:TB-002"}},
+    {"expect": {
+      "heroes.p1:TB-002.hp": 7, "turn": 2,
+      "heroes.p0:TA-001.cores": ["core:3"],
+      "heroes.p0:TA-001.phase_bonus.pwr": null
+    }}
+  ]
+}

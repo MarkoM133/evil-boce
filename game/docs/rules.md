@@ -25,7 +25,7 @@ engine is shaped and which gaps it had to fill on its own (see **Assumptions**).
 | Phase | Accepted moves | Ends when |
 |---|---|---|
 | `setup_stages` | `place_stage` by `setup_turn` | all stages placed |
-| `setup_cores` | `place_core` by `setup_turn` | all cores placed (hands dealt) |
+| `setup_cores` | `place_core` by `setup_turn` (spent cores: none, the game lays them) | all cores placed (hands dealt) |
 | `mulligan` | `mulligan {keep}` | both decided → turn 1 |
 | `start` | `select {hero, roll}` (`hero ""` only when none can be activated; `roll` false = Stay, refused for a hero in the start zone) | all selected; draw 1 and energy = min(turn, 8) happened on entering |
 | `preroll` | `pass`, (`play_card`) | round passed |
@@ -488,6 +488,64 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   from anywhere else is safe too.
 - **Not built**: a
   mark on the table for a locked stage, a copied ability or a walk on offer (the log says them).
+
+## Spent cores (`MatchSettings.core_rules = "spent"`; decided 2026-12-23/25, rules built 2026-12-25, an option)
+
+The cores as they were (core cards the players bring, worn in slots for a lasting bonus) are `core_rules = "worn"`,
+still the rule of `MatchSettings.new()` and of Standard: the table cannot show the new ones yet. With
+`core_rules = "spent"`:
+
+- **The game's own cores.** No core card enters the match (`PlayerState.core_cards` is kept but unused) and nobody
+  places a core: when the stages lie, `_lay_cores` puts eight on the table and the `setup_cores` phase passes by
+  itself (`GameState.cores_laid`, event `cores_laid {cores: [{core, kind, hex}]}`). A core has a `kind`
+  (`pwr`, `dmg`, `kb`, `en`), no card, owner -1, id `core:<n>`, and always lies face up. Two of each kind:
+  one in the near half and its image across the middle row (same column, row N-1-row, same kind). The
+  `CORE_FREE_ROWS` (4) rows in front of each start zone stay empty, none lies on the middle row, cores keep the
+  core gap from each other and `CORE_STAGE_GAP` (2) empty hexes from a stage. Each pair of gaps gets
+  `CORE_LAYOUT_TRIES` random tries; then both gaps shrink by one (`setup_gap_relaxed {cores, gap, stage_gap}`).
+  From 23×23 up the eight always fit at the full gaps; 15×15 and 17×17 never do (`pitanja.md`).
+- **Carrying.** `pick_core` → `_carry_core`: a hero carries up to `core_carry` (2; `core_cap()` gives the number
+  for either rule, 0 plays without cores). Event `core_activated {core, hero, kind}`, as for a worn core, so the
+  cards that speak of activating a core (ACTIVATE_CORE, TRAP_CORE, the `CORES` counter) work on carried ones. A
+  carried core adds nothing to `stat()`. A hero that carries all it can leaves the core on the table; one that
+  comes to rest on it pushes it to a free hex beside the ball (`_push_cores_from_under`, event
+  `core_pushed {core, from, hex, hero}`). Nothing goes to an inventory.
+- **Spending** (`spend_core {hero, core}`, `spend_core_error`, `spendable_cores`): in a card round, when it is the
+  player's turn to act, in place of a card; it resets the passes and hands the turn on like a card. Only the hero
+  the player's cards go to may spend (`card_context_heroes`: the activated hero; in a battle, a hero of the
+  player in it), not a player left with Pass or an Assist, and in a battle one core a side
+  (`battles[i].cores_spent {team: kind}`). `pwr` +3000, `dmg` +3, `kb` +3 go into `phase_bonus` (to the end of
+  the phase; in the Battle phase that is the hero's battle), `en` gives 2 energy with no cap. Event
+  `core_spent {core, kind, hero, player, amount}`. A core spent in a battle that ties is spent.
+- **Back onto the table** (`fling_core`): a spent core, and every core off a ringed-out or knocked-out hero
+  (`_shed_cores`), lands on a random free hex off the stages that touches no ball (`touches_a_ball`: no ball on
+  the hex or beside it; 2 hexes from the centre of a seven-hex ball). Event
+  `core_scattered {core, hex, why}`, `why`: `spent` | `ring_out` | `ko` | `edge` | `knocked` | `loose`.
+- **A lost battle** (`_offer_core_drop`, `_knock_core_off`): when the battle has a winner and a winner reaches a
+  loser, one core falls off the losing side, before the hits. With more than one core among the losers the winner
+  picks: decision `drop_core {player, battle, options}`, answered with `choose {value: core id}`; the clock's
+  safe move is a random one. The core flies from its hero in a random hex direction, 2 to 4 hexes (event
+  `core_knocked_off {core, kind, hero, by, from, dir, steps}`): the first other hero in its way takes it; off the
+  table it comes back like a spent core (`why: "edge"`); else it lies where the flight ends, or on the nearest
+  free hex when that is a stage, a wall or another core (`why: "knocked"`). `CoreState.fell_from` names the hero
+  it fell from until the next battle starts: that hero cannot pick it up while this battle's knockbacks land.
+- **Ability cores.** `deactivate_core` is unchanged: the core goes to the inventory of the hero's player, who puts
+  it back within that hero's range (`return_core`). With the hero off the map there is no range, and the core is
+  thrown like a spent one (`why: "loose"`).
+- Ring-outs that wait together (`pending` damage decisions marked `ring_out`) are asked in turn order, the
+  player with the initiative first. This holds for the worn cores too.
+
+Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`):
+
+1. A stat core lasts like a card without a duration, and may be spent in any card round, also where it does nothing.
+2. Any core a loser of the battle carries may be picked, also off a loser out of the winners' reach or one that gave
+   the battle up. With winners of two players, the one whose reaching hero has the most Power picks.
+3. A single core among the losers falls without a question.
+4. The flight is a straight line of hexes; walls do not stop it; a hero in its way that carries all it can stops
+   it, and it lies on the last hex before that hero.
+5. "Touching a ball" is the ball's hex or one beside it.
+6. Not built yet: the sim's facts for a pushed core (the engine alone moves it only from under a ball at rest),
+   the bot, the table and its MATCH RULES switch.
 
 ## Assumptions
 

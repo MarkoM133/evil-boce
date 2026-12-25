@@ -78,6 +78,8 @@ var deferred: Array[Dictionary] = []
 var turn_mods: Array[Dictionary] = []
 ## Special cores made so far (their ids: "special:1", ...).
 var specials_made: int = 0
+## With spent cores (MatchSettings.CORES_SPENT): the game has laid its cores, once, after the stages.
+var cores_laid: bool = false
 ## Where every hero was as this turn began: hero id -> {"zone", "hex"} (Rewind, GDD 10, JO1).
 var turn_snapshot: Dictionary[String, Dictionary] = {}
 ## Players who played "you see where your Opponent's Heroes aim" this turn (GDD 10, JO1); RulesEngine.sees_aims says
@@ -402,6 +404,7 @@ func to_dict() -> Dictionary:
 		"deferred": deferred.duplicate(true),
 		"turn_mods": turn_mods.duplicate(true),
 		"specials_made": specials_made,
+		"cores_laid": cores_laid,
 		"turn_snapshot": turn_snapshot.duplicate(true),
 		"clouds": clouds.duplicate(true),
 		"zippers": zippers.duplicate(true),
@@ -500,6 +503,7 @@ static func from_dict(d: Dictionary) -> GameState:
 	for x: Variant in JsonUtil.as_array(d.get("stage_buffs", [])):
 		s.stage_buffs.append(JsonUtil.as_dict(x))
 	s.specials_made = JsonUtil.as_int(d.get("specials_made", 0))
+	s.cores_laid = JsonUtil.as_bool(d.get("cores_laid", false))
 	var began: Dictionary = JsonUtil.as_dict(d.get("turn_snapshot", {}))
 	for k: Variant in began:
 		s.turn_snapshot[str(k)] = JsonUtil.as_dict(began[k])

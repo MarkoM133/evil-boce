@@ -22,6 +22,9 @@ const PLAY_CARD: String = "play_card"
 const DAMAGE_TO: String = "damage_to"
 ## {"core": id, "hex": [q, r]} for a core from the inventory.
 const RETURN_CORE: String = "return_core"
+## Spent cores (MatchSettings.CORES_SPENT): the hero spends a core it carries, in place of a card:
+## {"hero": id, "core": id}; counts as an action in the card round.
+const SPEND_CORE: String = "spend_core"
 ## An optional ability of a card in play: {"hero": id, "card": id, "index": n} (index among
 ## that card's effects); counts as an action in the card round.
 const USE_ABILITY: String = "use_ability"

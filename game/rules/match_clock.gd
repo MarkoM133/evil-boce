@@ -141,6 +141,12 @@ static func _decide(engine: RulesEngine, s: GameState, slot: int, rng: RandomNum
 			if legal.is_empty():
 				return null
 			return Move.make(Move.RETURN_CORE, slot, {"core": c.id, "hex": Hex.to_json(legal[rng.randi_range(0, legal.size() - 1)])})
+		RulesEngine.DECISION_DROP_CORE:
+			# Out of time on the pick: the game takes a random one.
+			var cores: Array = JsonUtil.as_array(d.get("options", []))
+			if cores.is_empty():
+				return null
+			return Move.make(Move.CHOOSE, slot, {"value": cores[rng.randi_range(0, cores.size() - 1)]})
 		FxRuntime.DECISION_CHOOSE:
 			var options: Array = JsonUtil.as_array(d.get("options", []))
 			if str(d.get("kind", "")) == "option":

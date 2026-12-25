@@ -1,0 +1,43 @@
+{
+  "name": "Spent cores: the winner of a battle that reaches a loser picks one core off the losing side, before the hit; it flies off and is no longer carried",
+  "steps": [
+    {"setup": {"seed": 1, "settings": {"core_rules": "spent"}}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "initiative": 0,
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p1:TB-002.zone": "map", "heroes.p1:TB-002.hex": [6, 8],
+      "heroes.p0:TA-001.cores": ["core:1", "core:7"],
+      "cores.core:1.place": "hero", "cores.core:1.holder": "p0:TA-001",
+      "cores.core:7.place": "hero", "cores.core:7.holder": "p0:TA-001"
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {
+      "battles.0.winner_team": 1,
+      "pending": {"$size": 2},
+      "pending.0.type": "drop_core", "pending.0.player": 1, "pending.0.options": ["core:1", "core:7"],
+      "pending.1.type": "damage", "pending.1.player": 0
+    }},
+    {"move": {"type": "damage_to", "player": 0, "target": "p0:TA-001"}, "error": "waiting for player 1"},
+    {"move": {"type": "choose", "player": 1, "value": "core:3"}, "error": "pick one of the cores"},
+    {"move": {"type": "choose", "player": 1, "value": "core:7"}},
+    {"expect": {
+      "heroes.p0:TA-001.cores": ["core:1"],
+      "cores.core:7.place": "field", "cores.core:7.fell_from": "p0:TA-001",
+      "battles.0.core_dropped": "core:7",
+      "pending": {"$size": 1}, "pending.0.type": "damage",
+      "log": {"$has": {"type": "core_knocked_off", "core": "core:7", "hero": "p0:TA-001", "by": 1}}
+    }},
+    {"move": {"type": "damage_to", "player": 0, "target": "p0:TA-001"}},
+    {"expect": {
+      "heroes.p0:TA-001.hp": 7, "turn": 2,
+      "heroes.p0:TA-001.cores": ["core:1"],
+      "cores.core:7.fell_from": null
+    }}
+  ]
+}
