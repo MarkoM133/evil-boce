@@ -26,7 +26,3 @@ Marko je 25. 12. odgovorio na sve osim zadnje stavke; odluke su u GDD-u 10a i u 
 - Bez ručnog postavljanja igra sama postavi prve mine nasumce.
 
 **Karte vezane uz coreove (26. 12.):** „Reveal a Core” gleda ispod svih coreova u dometu, vidi samo igrač koji ju je odigrao; Life Giver i mina se zbrajaju. Kartu koja diže broj coreova za ability i stage koji broji coreove Marko pregledava uz reviziju karata.
-
-## Staklo na Mirror stageu
-
-- Heroj koji ignorira teren: u raspravi (26. 12.). Engine zasad: ne uzima staklo, ono čeka idućeg heroja, a njegova kugla udari zaštićenog heroja normalno. Ostale sitnice Marko je potvrdio.

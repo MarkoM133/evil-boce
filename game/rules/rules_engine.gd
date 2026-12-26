@@ -4349,18 +4349,23 @@ func whole_glass(st: StageState) -> bool:
 
 
 ## A hero stopped somewhere: on a Mirror stage nobody stands on the glass of yet, it is the one that does. It holds
-## until the End phase of the next turn. A hero that ignores terrain has nothing from the glass and leaves it whole.
+## until the End phase of the next turn. Under a hero that ignores terrain it breaks at once, for nobody (Marko
+## 2026-12-26): the hero has nothing from it, and an opponent who comes later does not get it either.
 func _step_on_glass(s: GameState, h: HeroState) -> void:
 	var st: StageState = stage_under(s, h)
-	if st == null or not whole_glass(st) or not st.glass_hero.is_empty() or ignores_terrain(s, h):
+	if st == null or not whole_glass(st) or not st.glass_hero.is_empty():
 		return
 	st.glass_hero = h.id
+	if ignores_terrain(s, h):
+		break_glass(s, st, "ignored")
+		return
 	st.glass_until = s.turn + 1
 	s.event("glass", {"stage": st.id, "hero": h.id, "until": st.glass_until})
 
 
 ## The glass breaks before its time and the energy in it is lost. `why`: hit (`by` is the ball that rolled into the hero),
-## lost (a battle, to `by`), left (the hero is not on the stage any more), terrain (a card put another terrain there).
+## lost (a battle, to `by`), left (the hero is not on the stage any more), terrain (a card put another terrain there), ignored (the
+## first hero on it ignores terrain).
 func break_glass(s: GameState, st: StageState, why: String, by: String = "") -> void:
 	if glass_holder(s, st) == null:
 		return

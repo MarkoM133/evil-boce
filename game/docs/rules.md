@@ -364,7 +364,7 @@ what it adds to the state; an older record or save simply has none of it.
 - **Mirror** (`Terrain.Type.MIRROR`; decided 2026-12-26, in place of the side that sent balls back): the whole
   stage is a sheet of glass.
   - The first hero to stop on it (as a rule the one that reveals it) stands on the glass: `StageState.glass_hero`
-    (`_step_on_glass`, from `arrive`). A hero that ignores terrain does not take it; the glass waits for the next one.
+    (`_step_on_glass`, from `arrive`). Under a hero that ignores terrain it breaks at once, for nobody (`why`: `ignored`).
   - A ball that rolls into that hero in the Roll goes straight back the way it came, as fast as it came, and the
     hero stays where it is (`BallBody.glass`, `BallWorld.glass_ahead`). That breaks the glass, so a second ball in
     the same roll hits as usual. Any ball counts, one of the hero's own side too; one that ignores terrain does not

@@ -161,17 +161,26 @@ func test_a_ko_breaks_it() -> void:
 	assert_eq(JsonUtil.as_int(_last("glass_broken")["by_team"]), 1)
 
 
-func test_a_hero_that_ignores_terrain_leaves_the_glass_whole() -> void:
+func test_the_glass_breaks_at_once_under_a_hero_that_ignores_terrain() -> void:
 	state.hero(A).statuses["ignore_terrain"] = -1
 	if not engine.ignores_terrain(state, state.hero(A)):
 		pending("no status that ignores terrain")
 		return
 	_stop(A, stage.center)
 	assert_eq(engine.glass_heroes(state), PackedStringArray())
+	assert_eq(str(_last("glass_broken")["why"]), "ignored")
+	assert_false(engine.terrain(state).has(Terrain.Type.MIRROR), "plain ground")
 	_bank(5, 3)
 	assert_eq(stage.progress_of(0), 5, "its energy goes straight into the stage")
 	_stop(A2, stage.center + Hex.DIRECTIONS[0])
-	assert_eq(engine.glass_heroes(state), PackedStringArray([A2]))
+	assert_eq(engine.glass_heroes(state), PackedStringArray(), "nobody gets it any more")
+
+
+func test_a_hero_that_ignores_terrain_leaves_a_glass_somebody_stands_on() -> void:
+	state.hero(A2).statuses["ignore_terrain"] = -1
+	_stop(A, stage.center)
+	_stop(A2, stage.center + Hex.DIRECTIONS[0])
+	assert_eq(engine.glass_heroes(state), PackedStringArray([A]))
 
 
 func test_a_locked_stage_keeps_the_glass() -> void:

@@ -188,6 +188,7 @@ var _flying_stages: Dictionary[String, bool] = {}
 ## edge (seconds left).
 var _glass: Dictionary[String, GlassFloor] = {}
 var _glass_waits: Dictionary[String, bool] = {}
+var _glass_log: int = 0
 var _glass_struck: Dictionary[String, bool] = {}
 var _glass_pours: Dictionary[String, float] = {}
 var _carried: Dictionary[String, bool] = {}
@@ -3307,8 +3308,22 @@ func _update_held_core(delta: float) -> void:
 ## A sheet of glass (GlassFloor) lies over every Mirror stage whose glass is whole, as the state has it. One that broke
 ## shows it with its words (MatchHud.glass_due), or has shown it already, as a ball ran into the hero on it.
 func _sync_glass() -> void:
+	# A glass that broke as its stage was revealed (its first hero ignores terrain) was never drawn: it lies there
+	# until its words come.
+	var unseen: Dictionary[String, bool] = {}
+	if not _quiet:
+		for i: int in range(_glass_log, state.log.size()):
+			if str(state.log[i].get("type", "")) == "glass_broken" and str(state.log[i].get("why", "")) == "ignored":
+				unseen[str(state.log[i].get("stage", ""))] = true
+	_glass_log = state.log.size()
 	for st: StageState in state.stages:
 		var g: GlassFloor = _glass.get(st.id)
+		if g == null and unseen.has(st.id) and st.glass_broken and not _flying_stages.has(st.id):
+			g = GlassFloor.new()
+			g.setup(st.center, arena.map.to_world(st.center), tuning.hex_size, _balls_in_glass)
+			add_child(g)
+			_glass[st.id] = g
+			g.appear()
 		if engine.whole_glass(st) and not _flying_stages.has(st.id):
 			if _glass_struck.has(st.id) and not _quiet:
 				continue

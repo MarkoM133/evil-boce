@@ -4477,7 +4477,7 @@ func _describe_glass(e: Dictionary) -> String:
 		"glass_gone":
 			return "The glass of %s is gone%s" % [name, ": %s into the stage" % ", ".join(parts) if not parts.is_empty() else ""]
 	var why: String = {"hit": "%s rolls into %s" % [_hero_label(str(e.get("by", ""))), hero], "lost": "%s loses the battle" % hero,
-		"left": "%s is off it" % hero, "terrain": "the terrain changes"}.get(str(e.get("why", "")), "")
+		"left": "%s is off it" % hero, "terrain": "the terrain changes", "ignored": "%s ignores terrain" % hero}.get(str(e.get("why", "")), "")
 	return "The glass of %s breaks%s%s" % [name, " (%s)" % why if not why.is_empty() else "", ": %s" % ", ".join(parts) if not parts.is_empty() else ""]
 
 
@@ -5861,7 +5861,10 @@ func _glass_banner(e: Dictionary) -> void:
 		if n > 0:
 			var who: String = player_name(str(slot).to_int()).to_upper()
 			lines.append(("%s PUTS %d ENERGY INTO THE STAGE" if gone else "%s LOSES %d ENERGY") % [who, n])
-	var b: Dictionary = {"title": "GLASS GONE" if gone else "GLASS BROKEN", "color": Palette.FG if gone else Film.HURT, "left": "", "right": "",
+	var ignored: bool = str(e.get("why", "")) == "ignored"
+	if ignored:
+		lines.append("%s IGNORES TERRAIN" % hero_name(state.hero(str(e.get("hero", "")))).to_upper())
+	var b: Dictionary = {"title": "GLASS GONE" if gone else "GLASS BROKEN", "color": Palette.FG if gone or ignored else Film.HURT, "left": "", "right": "",
 		"hold": GLASS_TIME, "lines": lines, "card": "", "parts": PackedStringArray(), "glass": str(e.get("stage", ""))}
 	if _grouping:
 		_group.append(b)
