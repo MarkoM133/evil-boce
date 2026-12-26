@@ -2043,9 +2043,12 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 				return {"error": "no room for a wall"}
 			return {"player": player, "kind": "hex", "options": hexes, "prompt": "Place the wall"}
 		"REVEAL_CORE", "ACTIVATE_CORE":
-			var cores: Array = _core_options(s, ctx, e, verb == "REVEAL_CORE")
+			var cores: Array = _core_options(s, ctx, e, verb == "REVEAL_CORE", verb == "ACTIVATE_CORE")
 			if cores.is_empty():
 				return {"error": "no core in reach"}
+			# With spent cores it looks under all of them at once.
+			if verb == "REVEAL_CORE" and s.settings.spent_cores():
+				return {}
 			if cores.size() == 1:
 				return {}
 			return {"player": player, "kind": "core", "options": cores, "prompt": "Choose a core"}
@@ -2924,16 +2927,17 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			s.walls.append(w)
 			s.event("wall", {"id": w.id, "hex": Hex.to_json(w.hexes[0])})
 		"REVEAL_CORE", "ACTIVATE_CORE":
-			var cid: String = str(answer) if answer != null else str(_core_options(s, ctx, e, verb == "REVEAL_CORE")[0])
+			var within: Array = _core_options(s, ctx, e, verb == "REVEAL_CORE", verb == "ACTIVATE_CORE")
+			if verb == "REVEAL_CORE" and s.settings.spent_cores():
+				engine.look_for_mines(s, player, within)
+				return ""
+			var cid: String = str(answer) if answer != null else str(within[0])
 			var c: CoreState = s.core(cid)
 			if c == null:
 				return "no such core"
 			if verb == "REVEAL_CORE":
-				if s.settings.spent_cores():
-					engine.reveal_mines(s, c)
-				else:
-					c.face_up = true
-					s.event("core_revealed", {"core": c.id})
+				c.face_up = true
+				s.event("core_revealed", {"core": c.id})
 			elif me != null:
 				# From afar, unless its ball lies on the core: a mine that works on the ball has nothing to do.
 				engine.pick_core(s, me, c, s.footprint(me).has(c.hex) if me.is_on_map() else false)
@@ -3534,12 +3538,24 @@ func _wall_options(s: GameState, ctx: Dictionary, e: FxEffect) -> Array:
 	return out
 
 
-func _core_options(s: GameState, ctx: Dictionary, e: FxEffect, face_down_only: bool) -> Array:
+## `reveal`: for "reveal a Core"; `take`: for a hero that takes it.
+func _core_options(s: GameState, ctx: Dictionary, e: FxEffect, reveal: bool, take: bool = false) -> Array:
 	var out: Array = []
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
 	for c: CoreState in s.cores:
-		# With spent cores every core lies open: "reveal a Core" looks under one for mines, so any core will do.
-		if c.place != CoreState.ON_FIELD or (face_down_only and c.face_up and not s.settings.spent_cores()):
+		if c.place != CoreState.ON_FIELD:
+			continue
+		if not s.settings.spent_cores():
+			if reveal and c.face_up:
+				continue
+		elif c.locked:
+			# In its crystal nothing reaches it.
+			continue
+		elif reveal and (c.is_bochet() or not c.special.is_empty()):
+			# Every core lies open: "reveal a Core" looks under them for mines, and those have none.
+			continue
+		elif take and c.special.is_empty() and me != null and (me.cores.size() >= s.settings.core_cap() or c.fell_from == me.id):
+			# A hero that carries all it can takes no other (Luffy's ability is not offered then).
 			continue
 		if e.range and (me == null or not engine.reaches_hex(s, me, c.hex)):
 			continue

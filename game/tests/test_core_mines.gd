@@ -189,11 +189,12 @@ func test_a_seat_sees_its_own_mines_and_only_that_the_others_lie() -> void:
 	for m: Variant in watcher:
 		assert_false(JsonUtil.as_dict(m).has("kind"), "a spectator sees none")
 	assert_false(JSON.stringify(NetProtocol.redact(s.to_dict(), 0, catalog)).contains("bomb"), "nowhere in the state it gets")
-	# Shown (a card looked under the core): now everyone knows.
-	engine.reveal_mines(s, s.cores[1])
+	# A card looked under the core: now that player knows, a spectator still does not.
+	engine.look_for_mines(s, 0, [s.cores[1].id])
 	var after: Array = JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["mines"])
 	assert_eq(str(JsonUtil.as_dict(after[1])["kind"]), "bomb")
-	assert_eq(JsonUtil.as_array(_events(s, "core_revealed")[0]["mines"]).size(), 1)
+	assert_false(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), -1, catalog)["mines"])[1]).has("kind"))
+	assert_false(JSON.stringify(_events(s, "mines_looked")[0]).contains("bomb"), "the log everyone gets does not say what was found")
 
 
 func test_mines_survive_a_save() -> void:
@@ -393,18 +394,36 @@ func _postroll(s: GameState, at: Vector2i, card: String) -> void:
 	s.player(0).hand = PackedStringArray([card])
 
 
-func test_a_card_that_reveals_a_core_shows_the_mines_under_it() -> void:
+func test_a_card_that_reveals_a_core_looks_under_all_of_them() -> void:
 	var s: GameState = _match()
 	var c: CoreState = _core(s)
 	_mine(s, 1, c, "gulp")
+	_mine(s, 0, s.cores[3] if s.cores[3] != c else s.cores[4], "glue")
 	_postroll(s, c.hex + Hex.DIRECTIONS[0] * 5, "TM-001")
 	assert_eq(engine.apply(s, Move.make(Move.PLAY_CARD, 0, {"card": "TM-001", "hero": ALPHA})), "")
-	assert_eq(s.pending.size(), 1, "every core lies open: it picks the one to look under")
-	assert_eq(JsonUtil.as_array(s.pending[0]["options"]).size(), 8)
-	assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 0, {"value": c.id})), "")
-	assert_true(JsonUtil.as_bool(s.mines[0]["shown"]))
+	assert_eq(s.pending.size(), 0, "nothing to pick")
+	assert_eq(JsonUtil.as_array(_events(s, "mines_looked")[0]["cores"]).size(), 8)
 	assert_eq(str(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["mines"])[0])["kind"]), "gulp")
-	assert_eq(s.mines.size(), 1, "looking sets nothing off")
+	assert_false(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 1, catalog)["mines"])[1]).has("kind"), "the other player learns nothing of the mines of the one who looked")
+	assert_eq(s.mines.size(), 2, "looking sets nothing off")
+	var back: GameState = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	assert_true(RulesEngine.mine_known(back.mines[0], 0), "kept in a save")
+
+
+func test_a_full_hero_and_a_crystal_are_no_use_to_a_card_that_takes_a_core() -> void:
+	var s: GameState = _match()
+	var c: CoreState = _core(s)
+	_postroll(s, c.hex + Hex.DIRECTIONS[0] * 5, "TM-002")
+	for x: CoreState in s.cores:
+		x.locked = x != c
+	var full: GameState = GameState.from_dict(s.to_dict())
+	assert_eq(engine.apply(s, Move.make(Move.PLAY_CARD, 0, {"card": "TM-002", "hero": ALPHA})), "")
+	assert_eq(Array(s.hero(ALPHA).cores), [c.id], "the only one out of its crystal")
+	for id: String in [full.cores[1].id, full.cores[2].id]:
+		full.core(id).place = CoreState.ON_HERO
+		full.core(id).holder = ALPHA
+		full.hero(ALPHA).cores.append(id)
+	assert_eq(engine.apply(full, Move.make(Move.PLAY_CARD, 0, {"card": "TM-002", "hero": ALPHA})), "no core in reach")
 
 
 func test_a_card_that_activates_a_core_takes_it_from_afar() -> void:

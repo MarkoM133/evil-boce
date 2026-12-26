@@ -4447,6 +4447,19 @@ func glass_tip(st: StageState) -> String:
 	return out
 
 
+## What a look under the cores found, for the player who looked; the other one only learns that it was done.
+func _mines_found(e: Dictionary) -> String:
+	var who: int = JsonUtil.as_int(e.get("player", -1), -1)
+	if not local_slots.has(who):
+		return _describe(e)
+	var cores: PackedStringArray = JsonUtil.as_strings(e.get("cores", []))
+	var n: int = 0
+	for m: Dictionary in state.mines:
+		if cores.has(str(m.get("core", ""))) and JsonUtil.as_int(m.get("owner", -1), -1) != who:
+			n += 1
+	return "No enemy mines under the cores in Range" if n == 0 else "%d enemy mine%s found" % [n, "" if n == 1 else "s"]
+
+
 func _describe_glass(e: Dictionary) -> String:
 	var st: StageState = state.stage(str(e.get("stage", "")))
 	var name: String = _card_name(st.card_id if st != null else "")
@@ -5786,6 +5799,8 @@ func _scan_log() -> void:
 			if card != null:
 				var terrain: String = Terrain.name_of(card.terrain) if card.terrain != Terrain.Type.NONE else ""
 				toast("Stage revealed · %s%s" % [card.name, (" · " + terrain) if not terrain.is_empty() else ""])
+		elif t == "mines_looked":
+			toast(_mines_found(e), Palette.FG)
 		elif t == "roll_retry":
 			toast(_describe(e))
 		elif t == "stage_buff":
@@ -7043,6 +7058,8 @@ func _describe(e: Dictionary) -> String:
 			return "%s rolls again" % hero_l
 		"core_revealed":
 			return "A core is revealed"
+		"mines_looked":
+			return "%s looks for mines under the cores in Range" % player_name(JsonUtil.as_int(e.get("player", 0)))
 		"energy":
 			return "%s energy %+d" % [player_name(JsonUtil.as_int(e.get("player", 0))), JsonUtil.as_int(e.get("amount", 0))]
 		"discard":
@@ -7236,6 +7253,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + "%s puts down %s." % [_hero_b(hero), _core_b(str(e.get("core", "")))]
 		"core_returned", "core_moved", "core_scattered":
 			return dot + "%s goes back on the field." % _core_b(str(e.get("core", ""))).capitalize() if t == "core_returned" else ""
+		"mines_looked":
+			return dot + _esc(_describe(e)) + "."
 		"core_revealed":
 			return dot + "%s is turned face up." % _core_b(str(e.get("core", ""))).capitalize()
 		"core_trap":

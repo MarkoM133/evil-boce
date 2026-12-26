@@ -86,7 +86,7 @@ var cores_laid: bool = false
 var bochet_made: int = 0
 var bochet_last: String = ""
 ## Mines under the cores on the table: {"id": "mine:<n>", "owner": slot, "kind": MatchSettings.MINE_KINDS, "core": core
-## id, "shown": bool}. A mine goes where its core goes. Hidden from the other seats until shown (NetProtocol.redact).
+## id, "shown": bool, "seen_by"?: [seats that looked]}. A mine goes where its core goes. Hidden from the other seats (NetProtocol.redact).
 var mines: Array[Dictionary] = []
 var mines_made: int = 0
 ## Where every hero was as this turn began: hero id -> {"zone", "hex"} (Rewind, GDD 10, JO1).

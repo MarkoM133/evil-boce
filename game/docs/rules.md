@@ -636,10 +636,12 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
   answers its own in any order, and they block only its own hero pick (`only_looks_of_others`). Out of time: a
   random legal mine (`MatchClock`), in the setup phase too.
 - **Hidden**: `NetProtocol.redact` leaves a seat the others' mines as `{id, owner, shown: false}` until `shown`.
-  With spent cores "reveal a Core" (`REVEAL_CORE`) looks under any core on the table: `reveal_mines` marks the
-  mines under it `shown` for everyone (event `core_revealed {core, mines}`).
+  With spent cores "reveal a Core" (`REVEAL_CORE`, decided 2026-12-26) looks under every core in Range at once, and
+  only the player who looked learns what lies there: `look_for_mines` adds the seat to each mine's `seen_by`
+  (`mine_known`), and the log says just where it looked (event `mines_looked {player, cores}`).
+- A core in its crystal is out of every card's reach; a hero that carries all it can is offered no core to take
+  (ACTIVATE_CORE).
 - Scenarios 107 and 108, `tests/test_core_mines.gd`.
-- Assumed: a revealed mine is shown to everyone.
 
 ## Assumptions
 

@@ -4034,8 +4034,8 @@ func _hand_aim_click() -> void:
 
 
 
-## The kinds of the mines under a core that this screen may show: the ones everybody has seen, and the ones of the
-## only player who sits here. With two players at one screen nobody's own are shown (the other one is looking).
+## The kinds of the mines under a core that this screen may show: the ones everybody has seen, the ones a player here
+## looked at, and the ones of the only player who sits here. With two players at one screen nobody's own are shown (the other one is looking).
 func _mines_seen(core: String) -> Array[String]:
 	var out: Array[String] = []
 	var people: Array[int] = []
@@ -4046,7 +4046,10 @@ func _mines_seen(core: String) -> Array[String]:
 		if str(m.get("core", "")) != core or not CoreLooks.LIFT.has(str(m.get("kind", ""))):
 			continue
 		var mine: bool = _replay != null or (people.size() == 1 and JsonUtil.as_int(m.get("owner", -1), -1) == people[0])
-		if mine or JsonUtil.as_bool(m.get("shown", false)):
+		# What a card found (Observation Haki) is for the player who looked; two at one screen both see it.
+		var found: bool = people.any(func(slot: int) -> bool: return JsonUtil.as_array(m.get("seen_by", [])).any(
+			func(x: Variant) -> bool: return JsonUtil.as_int(x, -1) == slot))
+		if mine or found or JsonUtil.as_bool(m.get("shown", false)):
 			out.append(str(m["kind"]))
 	return out
 

@@ -3626,13 +3626,25 @@ func _apply_cores_moved(s: GameState, o: RollOutcome) -> void:
 		s.event("core_pushed", {"core": c.id, "from": Hex.to_json(from), "hex": Hex.to_json(c.hex), "hero": ""})
 
 
-## The mines under core `c` are shown to everyone ("reveal a Core" with spent cores, where every core lies open).
-func reveal_mines(s: GameState, c: CoreState) -> void:
-	var said: Array = []
-	for m: Dictionary in mines_under(s, c.id):
-		m["shown"] = true
-		said.append({"id": m.get("id", ""), "owner": m.get("owner", -1), "kind": m.get("kind", "")})
-	s.event("core_revealed", {"core": c.id, "mines": said})
+## Player `slot` looks under `cores` for mines ("reveal a Core" with spent cores, where every core lies open): only that
+## player learns what lies there (Marko 2026-12-26).
+func look_for_mines(s: GameState, slot: int, cores: Array) -> void:
+	for id: Variant in cores:
+		for m: Dictionary in mines_under(s, str(id)):
+			if not mine_known(m, slot):
+				var seen: Array = JsonUtil.as_array(m.get("seen_by", []))
+				seen.append(slot)
+				m["seen_by"] = seen
+	# The log goes to every seat: it says where the player looked, not what lies there.
+	s.event("mines_looked", {"player": slot, "cores": cores})
+
+
+## Whether player `slot` knows where mine `m` lies and what it is: its own, or one it has looked at.
+static func mine_known(m: Dictionary, slot: int) -> bool:
+	if slot < 0:
+		return false
+	return JsonUtil.as_int(m.get("owner", -1), -1) == slot \
+		or JsonUtil.as_array(m.get("seen_by", [])).any(func(x: Variant) -> bool: return JsonUtil.as_int(x, -1) == slot)
 
 
 # --- Bochet's cores (GDD 10a) -------------------------------------------------------------
