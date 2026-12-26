@@ -131,6 +131,8 @@ above holds (`energy_claims()` is true for it too) except how energy goes in
 - Text effects run through the fx layer: format, parser, verbs and choices are in
   `fx-keywords.md`. Moves: `use_ability {hero, card, index}` for "may" abilities,
   `choose {value}` for a pending `choose` decision.
+  The question of a `CHOOSE` line carries `effects`, one entry an option: what it changes for each side (energy, HP,
+  cards; from, to), tried on a copy of the state, or why it cannot be done. The choice window shows that.
 
 ## Combo cards (decided 2026-11-07, built the same day)
 

@@ -1472,6 +1472,8 @@ func run(s: GameState, ctx: Dictionary, e: FxEffect, start: int = 0, chosen: Dic
 			if need.has("error"):
 				return str(need["error"])
 			need["type"] = DECISION_CHOOSE
+			if str(a["verb"]) == "CHOOSE":
+				need["effects"] = _branch_effects(s, ctx, e, a)
 			need["resume"] = {"ctx": ctx, "fx": e.line, "action": i, "chosen": chosen.duplicate()}
 			s.pending.append(need)
 			return ""
@@ -1484,6 +1486,79 @@ func run(s: GameState, ctx: Dictionary, e: FxEffect, start: int = 0, chosen: Dic
 		if s.is_over():
 			return ""
 	return ""
+
+
+const SHOWN_VERBS: PackedStringArray = ["CHARGE", "DISCHARGE", "DRAW", "DISCARD", "HEAL", "DAMAGE"]
+
+
+## What each branch of a CHOOSE would do, for the window that asks (Marko 2026-12-26, pick C2), one entry a branch:
+## {"rows": [...], "error": why it cannot be done}. A row is what changes for one side, tried on a copy of the state:
+## {"player" or "hero", "what": ENERGY | CARDS | HP, "from", "to"}, or {"heroes", "what", "by"} when the hero is picked
+## after it. No rows: the branch does something numbers do not say, the option's sentence stands for it.
+func _branch_effects(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary) -> Array:
+	var out: Array = []
+	for branch: Variant in JsonUtil.as_array(a.get("branches", [])):
+		var sub: FxEffect = _branch(e, branch)
+		var one: Dictionary = {"rows": []}
+		out.append(one)
+		for b: Dictionary in sub.actions:
+			var err: String = str(_needed_choice(s, ctx.duplicate(true), sub, b, null).get("error", ""))
+			if not err.is_empty():
+				one["error"] = err
+				break
+			if str(b["verb"]) == "PICK_CORE":
+				break
+		if one.has("error") or sub.actions.any(func(b: Dictionary) -> bool: return not SHOWN_VERBS.has(str(b["verb"]))):
+			continue
+		var rows: Array = _tried_rows(GameState.from_dict(s.to_dict()), ctx.duplicate(true), sub)
+		# The side that chooses stands first.
+		var asked: int = JsonUtil.as_int(ctx.get("player", 0))
+		if str(a["target"]) != "ME":
+			asked = engine.other_slot(s, asked)
+		var own: Array = rows.filter(func(r: Dictionary) -> bool: return _row_slot(s, r) == asked)
+		var rest: Array = rows.filter(func(r: Dictionary) -> bool: return _row_slot(s, r) != asked)
+		one["rows"] = own + rest
+	return out
+
+
+func _row_slot(s: GameState, r: Dictionary) -> int:
+	if r.has("player"):
+		return r["player"]
+	return s.hero(str(r["hero"] if r.has("hero") else r["heroes"][0])).owner
+
+
+func _tried_rows(s: GameState, ctx: Dictionary, sub: FxEffect) -> Array:
+	var rows: Array = []
+	var player: int = JsonUtil.as_int(ctx.get("player", 0))
+	for b: Dictionary in sub.actions:
+		var verb: String = str(b["verb"])
+		var target: String = str(b["target"])
+		var args: PackedStringArray = b["args"]
+		var need: Dictionary = _needed_choice(s, ctx, sub, b, null)
+		if verb == "HEAL" or verb == "DAMAGE":
+			if not need.is_empty():
+				if str(need.get("kind", "")) != "hero" or not args[0].is_valid_int():
+					return []
+				rows.append({"heroes": need["options"], "what": "HP", "by": args[0].to_int() * (1 if verb == "HEAL" else -1)})
+				continue
+			var had: Dictionary[String, int] = {}
+			for h: HeroState in _targets(s, ctx, sub, target, null, verb):
+				had[h.id] = h.hp
+			if not _do(s, ctx, sub, b, null).is_empty():
+				return []
+			for id: String in had:
+				rows.append({"hero": id, "what": "HP", "from": had[id], "to": maxi(s.hero(id).hp, 0)})
+			continue
+		var p: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
+		var energy: bool = verb == "CHARGE" or verb == "DISCHARGE"
+		var from: int = p.energy if energy else p.hand.size()
+		var to: int = maxi(from - 1, 0)
+		if verb != "DISCARD":
+			if not _do(s, ctx, sub, b, null).is_empty():
+				return []
+			to = p.energy if energy else p.hand.size()
+		rows.append({"player": p.slot, "what": "ENERGY" if energy else "CARDS", "from": from, "to": to})
+	return rows
 
 
 ## An action that needs several answers runs as an effect of its own: `steps` first (one answer each), then
@@ -1978,12 +2053,12 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if args.has("UPTO"):
 				# "up to n": the player picks how many (0 is allowed).
 				var most: int = mini(maxi(args[0].to_int(), _core_limit(s, ctx, me)), me.cores.size() if me != null else 0)
-				var labels: Array = ["None"]
+				var labels: Array = ["Do nothing"]
 				for k: int in range(1, most + 1):
-					labels.append("%d core%s" % [k, "" if k == 1 else "s"])
+					labels.append("Deactivate %d Core%s" % [k, "" if k == 1 else "s"])
 				if most == 0:
 					return {}
-				return {"player": player, "kind": "option", "options": labels, "prompt": "Deactivate how many cores?"}
+				return {"player": player, "kind": "option", "options": labels, "prompt": "How many?"}
 			if me == null or me.cores.is_empty():
 				return {"error": "no core to deactivate"}
 			if me.cores.size() == 1:
@@ -2012,8 +2087,9 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			for branch: Variant in JsonUtil.as_array(a.get("branches", [])):
 				var parts := PackedStringArray()
 				for b: Variant in JsonUtil.as_array(branch):
-					parts.append(FxEffect.describe(JsonUtil.as_dict(b)))
-				labels.append(", ".join(parts))
+					var words: String = FxEffect.describe(JsonUtil.as_dict(b), target != "ME")
+					parts.append(words.left(1).to_upper() + words.substr(1))
+				labels.append(". ".join(parts))
 			return {"player": who, "kind": "option", "options": labels, "prompt": "Choose one"}
 	return {}
 

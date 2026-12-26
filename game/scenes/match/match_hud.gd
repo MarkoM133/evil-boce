@@ -393,6 +393,9 @@ var _energy_shown: Dictionary = {}
 var _energy_dropped: Dictionary = {}
 var _dialog: PanelContainer
 var _dialog_box: VBoxContainer
+## CHOOSE ONE, and the question it is open for (_choice_now).
+var _choice_win: ChooseWindow
+var _choice_key: String = ""
 var _over: Control
 var _over_box: VBoxContainer
 var _toast_box: Control
@@ -4085,6 +4088,10 @@ func _refresh_dialog() -> void:
 	# The cards of a look at the deck stay as they are (and go on flying in) while it waits for its answer.
 	if _dialog.visible and not _look_key.is_empty() and not _banner_busy and _look_key == _look_now():
 		return
+	# So does the choice window.
+	if _choice_win != null and not _banner_busy and _choice_key == _choice_now():
+		return
+	_close_choice()
 	_look_key = ""
 	_look_seats = []
 	_clear(_dialog_box)
@@ -4858,37 +4865,17 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 	if not pay.is_empty():
 		_pay_dialog(d, who, pay)
 		return
-	_small_dialog(Palette.GOLD)
-	var ctx: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {}))
-	var source: String = str(ctx.get("card", ""))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	_dialog_box.add_child(row)
-	var tex: Texture2D = db.thumb(source) if db != null and not source.is_empty() else null
-	if tex != null:
-		# The card first (Marko 2026-11-08, from the mockups): what the choice is about is on it.
-		var a: float = float(tex.get_width()) / tex.get_height()
-		var pic := TextureRect.new()
-		pic.texture = tex
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_SCALE
-		var h: float = CHOICE_CARD_H if a < 1.0 else CHOICE_CARD_H_WIDE
-		pic.custom_minimum_size = Vector2(h * a, h)
-		pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		pic.material = round_corners(a)
-		pic.mouse_filter = Control.MOUSE_FILTER_STOP
-		pic.gui_input.connect(func(e: InputEvent) -> void: _card_click(e, source))
-		row.add_child(pic)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 6)
-	col.custom_minimum_size.x = 340
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(col)
-	col.add_child(UiTheme.label(_card_name(source).to_upper() + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else ""), 13, Palette.GOLD))
-	var title: Label = UiTheme.label(str(d.get("prompt", "Choose")).to_upper(), 28)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(title)
+	_open_choice(d, who)
+
+
+## One of a few things (ChooseWindow, Marko 2026-12-26, pick C2). It stays as it is while its question waits.
+func _open_choice(d: Dictionary, who: int) -> void:
+	var kind: String = str(d.get("kind", ""))
+	var source: String = str(JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {})).get("card", ""))
 	var options: Array = JsonUtil.as_array(d.get("options", []))
+	var effects: Array = JsonUtil.as_array(d.get("effects", []))
+	var shown: Array[Dictionary] = []
+	var order: Array[int] = []
 	for i: int in options.size():
 		var o: Variant = options[i]
 		var text: String = str(o)
@@ -4901,13 +4888,61 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 				text = "%s CORE AT %s" % ["FACE-UP" if c != null and c.face_up else "FACE-DOWN", str(c.hex) if c != null else "?"]
 			"card":
 				text = _card_name(str(o)).to_upper()
-		var value: Variant = i if kind == "option" else o
-		var b: Button = _option_button(text, func() -> void: choose_pressed.emit(who, value))
-		_dialog_box.remove_child(b)
-		col.add_child(b)
-		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.add_theme_font_size_override("font_size", 18)
-		b.custom_minimum_size = Vector2(0, 66)
+		var fx: Dictionary = JsonUtil.as_dict(effects[i]) if i < effects.size() else {}
+		shown.append({"text": text, "rows": JsonUtil.as_array(fx.get("rows", [])), "error": str(fx.get("error", ""))})
+		order.append(i)
+	# Nobody comes to such a window to do nothing: that stands last.
+	if kind == "option" and not options.is_empty() and ["Do nothing", "Done"].has(str(options[0])):
+		order.append(order.pop_front())
+	var kicker: String = _card_name(source).to_upper() + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else "")
+	_damage_dim.visible = true
+	_choice_key = _choice_now()
+	var win := ChooseWindow.new()
+	_choice_win = win
+	add_child(win)
+	move_child(win, _dialog_center.get_index() + 1)
+	win.setup(self, who, source, kicker, str(d.get("prompt", "Choose one")).replace("{", "").replace("}", "").to_upper(), shown, order)
+	win.card_input.connect(func(e: InputEvent) -> void: _card_click(e, source))
+	win.picked.connect(func(i: int) -> void:
+		var value: Variant = i if kind == "option" else options[i]
+		choose_pressed.emit(who, value)
+		# Refused, or lost on the way: the window can be clicked again.
+		get_tree().create_timer(LOOK_ANSWER_MS * 0.001).timeout.connect(func() -> void:
+			if is_instance_valid(win) and win == _choice_win:
+				win.unpick()))
+
+
+## The question the window is open for, to tell it from the next one.
+func _choice_now() -> String:
+	if state == null or state.pending.is_empty():
+		return ""
+	return "%d|%s|%s" % [state.turn, state.phase, JSON.stringify(state.pending[0])]
+
+
+func _close_choice() -> void:
+	_choice_key = ""
+	if _choice_win != null and is_instance_valid(_choice_win):
+		_choice_win.leave()
+	_choice_win = null
+
+
+## A side as the choice window calls it.
+func side_name(slot: int) -> String:
+	var who: int = JsonUtil.as_int(state.pending[0].get("player", -1), -1) if not state.pending.is_empty() else -1
+	if slot == who:
+		return "YOU"
+	return "OPPONENT" if state.players.size() == 2 else player_name(slot).to_upper()
+
+
+## The hero that stands for a player in a picture: the one that is active, else the first one still in the game.
+func face_of(slot: int) -> HeroState:
+	var h: HeroState = state.hero(str(state.active.get(slot, "")))
+	if h != null and not h.is_ko():
+		return h
+	for x: HeroState in state.heroes_of(slot):
+		if not x.is_ko():
+			return x
+	return null
 
 
 ## Who pays HP for a card (Legions of the Dark Army; Marko and the mockups, 2026-12-22): every hero that is asked
@@ -7439,6 +7474,7 @@ func _refresh_over() -> void:
 	# A leftover choice under the end screen showed through it (playtest 2026-10-30).
 	if _dialog != null:
 		_dialog.visible = false
+	_close_choice()
 	var won: bool = state.winner >= 0 and local_slots.size() == 1 and local_slots.has(state.winner)
 	var lost: bool = state.winner >= 0 and local_slots.size() == 1 and not local_slots.has(state.winner)
 	var title: String = "DRAW"

@@ -250,30 +250,35 @@ static func action_to_fx(a: Dictionary) -> String:
 
 
 ## Plain English for one action, for buttons and choice dialogs.
-static func describe(a: Dictionary) -> String:
+## `theirs`: it is read by the other player (they choose what the card does), so its "you" is their opponent.
+static func describe(a: Dictionary, theirs: bool = false) -> String:
 	var verb: String = str(a.get("verb", ""))
 	var target: String = str(a.get("target", ""))
 	var args: PackedStringArray = JsonUtil.as_strings(a.get("args", []))
-	var who: String = {"ME": "you", "OPP": "the opponent", "SELF": "your hero", "ENEMY": "an enemy hero",
-		"FRIENDLY": "a friendly hero", "EQUIPPED": "the equipped hero"}.get(target, target.to_lower().replace("_", " "))
+	var names: Dictionary = {"ME": "your opponent", "OPP": "you", "SELF": "their Hero", "ENEMY": "your Hero in Range",
+		"FRIENDLY": "one of their Heroes", "EQUIPPED": "the equipped Hero"} if theirs else {"ME": "you", "OPP": "your opponent",
+		"SELF": "your Hero", "ENEMY": "an enemy Hero", "FRIENDLY": "one of your Heroes", "EQUIPPED": "the equipped Hero"}
+	var who: String = names.get(target, target.to_lower().replace("_", " "))
+	var end: String = "" if who == "you" else "s"
 	var n: String = args[0] if not args.is_empty() else ""
+	var plural: String = "" if n == "1" else "s"
 	match verb:
 		"BUFF":
-			return "%s +%s %s" % [who, args[1] if args.size() > 1 else "", n]
+			return "%s get%s %s %s" % [who, end, ("+" + args[1] if not args[1].begins_with("-") else args[1]) if args.size() > 1 else "", n]
 		"DAMAGE":
-			return "%s takes %s DMG" % [who, n]
+			return "%s take%s %s DMG" % [who, end, n]
 		"HEAL":
-			return "%s heals %s HP" % [who, n]
+			return "%s heal%s %s" % [who, end, "to full HP" if n == "FULL" else n + " HP"]
 		"CHARGE":
-			return "%s charge %s energy" % [who, n]
+			return "%s gain%s %s Energy" % [who, end, n]
 		"DISCHARGE":
-			return "%s discharge %s energy" % [who, n]
+			return "%s lose%s %s Energy" % [who, end, n]
 		"DRAW":
-			return "%s draw %s" % [who, n]
+			return "%s draw%s %s card%s" % [who, end, n, plural]
 		"DISCARD":
-			return "%s discard %s" % [who, n]
+			return "%s discard%s %s card%s" % [who, end, n, plural]
 		"TOKEN":
-			return "%s get %s token%s" % [who, args[1] if args.size() > 1 else "a", "s" if args.size() > 1 and args[1] != "1" else ""]
+			return "%s get%s %s token%s" % [who, end, args[1] if args.size() > 1 else "a", "s" if args.size() > 1 and args[1] != "1" else ""]
 		"HOLD_HIT":
 			return "Deal no DMG, double Knockback"
 		"FULL_HIT":

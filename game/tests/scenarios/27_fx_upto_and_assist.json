@@ -25,7 +25,7 @@
     {"pass_round": true},
     {"expect": {"phase": "battle", "battles": {"$size": 2}, "battles.0.heroes": ["p0:TA-008", "p1:TB-001"], "to_act": 0}},
     {"move": {"type": "use_ability", "player": 0, "hero": "p0:TA-008", "card": "TA-008", "index": 0}},
-    {"expect": {"pending.0.kind": "option", "pending.0.options": ["None", "1 core", "2 cores"]}},
+    {"expect": {"pending.0.kind": "option", "pending.0.options": ["Do nothing", "Deactivate 1 Core", "Deactivate 2 Cores"]}},
     {"move": {"type": "choose", "player": 0, "value": 2}},
     {"expect": {
       "heroes.p0:TA-008.cores": {"$size": 0},

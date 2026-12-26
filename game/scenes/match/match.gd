@@ -7196,8 +7196,12 @@ func demo_ring() -> void:
 
 ## Screenshot helper (after demo_battle): a card asks player 1 to choose one of two things.
 func demo_choose_option() -> void:
+	var mine: Array[HeroState] = state.heroes_of(0)
+	var theirs: Array[HeroState] = state.heroes_of(1)
 	state.pending = [{"type": FxRuntime.DECISION_CHOOSE, "player": 0, "kind": "option", "prompt": "Choose one",
-		"options": ["You gain 2 Energy and they lose 2 Energy.", "Your Hero heals 3 HP and an Opponent's Hero takes 3 DMG."],
+		"options": ["Your opponent gains 2 Energy. You lose 2 Energy", "Their Hero heals 3 HP. Your Hero in Range takes 3 DMG"],
+		"effects": [{"rows": [{"player": 0, "what": "ENERGY", "from": 5, "to": 3}, {"player": 1, "what": "ENERGY", "from": 3, "to": 5}]},
+			{"rows": [{"hero": mine[0].id, "what": "HP", "from": 8, "to": 5}, {"hero": theirs[0].id, "what": "HP", "from": 5, "to": 8}]}],
 		"resume": {"ctx": {"card": "OP1-028"}}}]
 	hud.local_slots = PackedInt32Array([0])
 	hud.refresh()
