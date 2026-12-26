@@ -169,7 +169,8 @@ func _energy_value(engine: RulesEngine, s: GameState, p: PlayerState) -> float:
 	var v: float = 0.0
 	for st: StageState in s.stages:
 		if not st.is_claimed():
-			v += st.progress_of(p.slot) / goal * 30.0 * HELD
+			# What waits in a glass can still be lost with it.
+			v += (st.progress_of(p.slot) + st.glass_energy_of(p.slot) * 0.8) / goal * 30.0 * HELD
 	var open: Array[StageState] = []
 	if p.energy > 0:
 		# A stage its player may not claim this turn takes no energy then (NO_CLAIM, Conqueror's Haki).
@@ -737,7 +738,7 @@ func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVe
 		v += 25.0 if not st.revealed else 20.0
 		if s.settings.energy_claims():
 			var goal: float = maxf(float(s.settings.stage_goal), 1.0)
-			v += st.progress_of(h.owner) / goal * 15.0
+			v += (st.progress_of(h.owner) + st.glass_energy_of(h.owner)) / goal * 15.0
 			for o: HeroState in s.heroes_on_stage(st):
 				if o == h:
 					continue

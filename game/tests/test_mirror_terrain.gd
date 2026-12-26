@@ -1,105 +1,222 @@
 extends GutTest
-## Mirror terrain (GDD 6, Marko 2026-11-30): one of a Mirror stage's six sides, drawn when the stage is revealed,
-## sends a ball that tries to cross it straight back the way it came, from outside and from inside. The other five
-## sides are open.
+## Mirror terrain (GDD 6, Marko 2026-12-26): the stage is a sheet of glass. The first hero to stop on it stands on the
+## glass: a ball that rolls into it goes straight back the way it came and the glass breaks. Energy waits in the glass;
+## it goes into the stage when the glass gives way by itself, in the End phase of the next turn, and is lost when the
+## glass breaks before that.
 
-## A flat endless table with a terrain map on it.
-class MirrorWorld:
+const FIXTURE: String = "res://tests/fixtures/cards.json"
+const A: String = "p0:TA-001"
+const A2: String = "p0:TA-002"
+const B: String = "p1:TB-001"
+
+## A flat endless table with these balls on it.
+class GlassWorld:
 	extends BallWorld
-	var terrain: TerrainMap
+	var bodies: Array[BallBody] = []
 
-	func mirror_between(from: Vector3, to: Vector3, _reach: float = 0.0) -> bool:
-		return TerrainPhysics.mirror_blocks(terrain, hex_at(from), hex_at(to))
+	func glass_ahead(ball: BallBody, from: Vector3, to: Vector3) -> BallBody:
+		return BallWorld.glass_among(bodies, ball, from, to)
 
 
 var tuning: PhysicsTuning
-var map: HexMap
-
-const SIDE: int = 0
+var engine: RulesEngine
+var state: GameState
+var stage: StageState
 
 
 func before_all() -> void:
 	tuning = PhysicsTuning.load_default()
-	map = HexMap.new(23, tuning.hex_size)
 
 
-## A Mirror stage on the centre of the map with its mirror on side SIDE.
-func _mirror() -> TerrainMap:
-	var tm := TerrainMap.new()
-	tm.set_patch(map.center_cell(), Terrain.Type.MIRROR, map, SIDE)
-	return tm
+func before_each() -> void:
+	_start("energy")
 
 
-func test_the_name_parses_and_the_map_keeps_centre_and_side() -> void:
+func _start(claims: String) -> void:
+	engine = RulesEngine.new(CardCatalog.from_json_text(FileAccess.get_file_as_string(FIXTURE)))
+	var settings := MatchSettings.new()
+	settings.manual_setup = false
+	settings.knockback = "physics"
+	settings.stage_claim = MatchSettings.CLAIM_RING if claims == "energy" else MatchSettings.CLAIM_STAY
+	settings.stage_goal = 14
+	var cards: Dictionary = {"TX-010": 40}
+	state = engine.start_match(settings, [
+		{"heroes": ["TA-001", "TA-002"], "cards": cards, "stages": ["TS-001"], "cores": []},
+		{"heroes": ["TB-001", "TB-002"], "cards": cards, "stages": ["TS-006"], "cores": []},
+	], 1)
+	state.turn = 3
+	stage = state.stage("stage:p0:1")
+	stage.center = Vector2i(4, 8)
+	stage.placed = true
+	stage.revealed = false
+	stage.terrain_override = "Mirror"
+	state.stage("stage:p1:1").placed = false
+
+
+func _stop(id: String, hex: Vector2i) -> void:
+	var h: HeroState = state.hero(id)
+	var was: StageState = engine.begin_move(state, h)
+	h.zone = HeroState.ZONE_MAP
+	h.hex = hex
+	engine.arrive(state, h)
+	engine.end_move(state, h, was, state.team_of(h.owner))
+
+
+func _last(type: String) -> Dictionary:
+	for i: int in range(state.log.size() - 1, -1, -1):
+		if str(state.log[i].get("type", "")) == type:
+			return state.log[i]
+	return {}
+
+
+func _bank(energy: int, turn: int) -> void:
+	state.turn = turn
+	state.player(0).energy = energy
+	engine._bank_energy(state)
+
+
+func test_the_name_parses_and_the_map_keeps_the_centre() -> void:
 	assert_eq(Terrain.parse("Mirror"), Terrain.Type.MIRROR)
-	assert_eq(Terrain.name_of(Terrain.Type.MIRROR), "Mirror")
 	assert_eq(CardDef.parse_terrain("In a Battle on this Stage, abilities do not work.\nTerrain: Mirror"), Terrain.Type.MIRROR)
+	var map := HexMap.new(23, tuning.hex_size)
 	var tm := TerrainMap.new()
-	tm.set_patch(map.center_cell(), Terrain.Type.MIRROR, map, 4)
+	tm.set_patch(map.center_cell(), Terrain.Type.MIRROR, map)
 	var back: TerrainMap = TerrainMap.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(tm.to_dict()))))
 	for a: Vector2i in Hex.spiral(map.center_cell(), 1):
 		assert_eq(back.at(a), Terrain.Type.MIRROR)
 		assert_eq(back.center_of(a), map.center_cell())
-		assert_eq(back.dir_of(a), 4)
-	assert_eq(TerrainPhysics.mirror_petals(back), {map.center_cell(): map.center_cell() + Hex.DIRECTIONS[4]})
 
 
-func test_only_the_edges_between_the_mirror_petal_and_the_outside_block() -> void:
-	var tm: TerrainMap = _mirror()
-	var c: Vector2i = map.center_cell()
-	var petal: Vector2i = c + Hex.DIRECTIONS[SIDE]
-	var blocked: int = 0
-	for d: int in 6:
-		var n: Vector2i = petal + Hex.DIRECTIONS[d]
-		var outside: bool = Hex.distance(n, c) > 1
-		assert_eq(TerrainPhysics.mirror_blocks(tm, petal, n), outside)
-		assert_eq(TerrainPhysics.mirror_blocks(tm, n, petal), outside, "from outside and from inside alike")
-		blocked += 1 if outside else 0
-	assert_eq(blocked, 3, "three outer edges: one side of six")
-	# Every other petal is open to the outside, and so is the way across the stage.
-	for d: int in range(1, 6):
-		var other: Vector2i = c + Hex.DIRECTIONS[d]
-		for e: int in 6:
-			assert_false(TerrainPhysics.mirror_blocks(tm, other, other + Hex.DIRECTIONS[e]))
-	assert_false(TerrainPhysics.mirror_blocks(tm, c, petal))
-	assert_false(TerrainPhysics.mirror_blocks(TerrainMap.new(), petal, petal + Hex.DIRECTIONS[SIDE]))
+func test_the_first_hero_to_stop_there_stands_on_the_glass() -> void:
+	_stop(A, stage.center)
+	assert_eq(engine.glass_heroes(state), PackedStringArray([A]))
+	assert_eq(stage.glass_until, 4, "through the next turn")
+	_stop(A2, stage.center + Hex.DIRECTIONS[0])
+	assert_eq(engine.glass_heroes(state), PackedStringArray([A]), "whoever comes after stands beside it")
 
 
-func test_the_throw_preview_comes_back_from_the_mirror_side_and_passes_the_others() -> void:
-	var tm: TerrainMap = _mirror()
-	var c: Vector2 = map.to_world(map.center_cell())
-	var out: Vector2 = Hex.to_world(Hex.DIRECTIONS[SIDE], 1.0).normalized()
-	# Thrown at the stage from 5 hexes out on the mirror's side.
-	var from: Vector2 = c + out * 5.0 * tuning.hex_spacing()
-	var path: PackedVector2Array = TerrainPhysics.roll_path(tm, map, tuning, 2, from, -out, 0.6)
-	var entered: bool = false
-	for p: Vector2 in path:
-		if tm.at(map.from_world(p)) == Terrain.Type.MIRROR:
-			entered = true
-	assert_false(entered, "it never gets onto the stage through the mirror")
-	var last: Vector2 = path[path.size() - 1]
-	assert_gt((last - c).dot(out), 5.0 * tuning.hex_spacing(), "it came straight back past where it was thrown from")
-	assert_almost_eq((last - c).cross(out), 0.0, 0.01, "along the same line")
-	# The same throw on plain ground crosses the stage.
-	var plain: PackedVector2Array = TerrainPhysics.roll_path(TerrainMap.new(), map, tuning, 2, from, -out, 0.6)
-	assert_lt((plain[plain.size() - 1] - c).dot(out), 0.0)
-	# From the opposite side the stage is open: the ball rolls on and off through nothing but the mirror, from inside.
-	var back: PackedVector2Array = TerrainPhysics.roll_path(tm, map, tuning, 2, c - out * 5.0 * tuning.hex_spacing(), out, 0.6)
-	var on_stage: bool = false
-	for p: Vector2 in back:
-		if tm.at(map.from_world(p)) == Terrain.Type.MIRROR:
-			on_stage = true
-	assert_true(on_stage, "it gets onto the stage")
-	assert_lt((back[back.size() - 1] - c).dot(out), 2.0 * tuning.hex_spacing(), "and the mirror keeps it from leaving through that side")
-	# A hero that ignores terrain rolls through.
-	var free: PackedVector2Array = TerrainPhysics.roll_path(tm, map, tuning, 2, from, -out, 0.6, 1.0 / 60.0, true)
-	assert_lt((free[free.size() - 1] - c).dot(out), 0.0)
+func test_energy_waits_in_the_glass_and_goes_into_the_stage_when_it_gives_way() -> void:
+	_stop(A, stage.center)
+	_bank(5, 3)
+	assert_eq(stage.glass_energy_of(0), 5)
+	assert_eq(stage.progress_of(0), 0, "not in the stage yet")
+	assert_eq(state.player(0).energy, 0)
+	assert_eq(state.player(0).energy_invested, 0)
+	_bank(4, 4)
+	assert_true(stage.glass_broken)
+	assert_eq(str(_last("glass_gone")["energy"]), str({"0": 9}), "what waited and this turn's")
+	assert_eq(stage.progress_of(0), 9)
+	assert_eq(state.player(0).energy_invested, 9)
+	assert_eq(engine.glass_heroes(state), PackedStringArray())
 
 
-func test_a_real_ball_thrown_at_the_mirror_side_comes_back() -> void:
-	var world := MirrorWorld.new(tuning)
-	world.terrain = TerrainMap.new()
-	world.terrain.set_patch(Vector2i.ZERO, Terrain.Type.MIRROR, map, SIDE)
+func test_a_ball_that_rolls_into_it_breaks_the_glass_and_the_energy_is_lost() -> void:
+	_stop(A, stage.center)
+	_bank(5, 3)
+	state.phase = GameState.PHASE_ROLL
+	state.awaiting_roll = true
+	state.hero(B).zone = HeroState.ZONE_MAP
+	state.hero(B).hex = stage.center + Hex.DIRECTIONS[0] * 4
+	var r := RollResult.new()
+	r.ball_id = B
+	r.thrown = true
+	r.end_area = BallWorld.Area.MAP
+	r.end_hex = stage.center + Hex.DIRECTIONS[0] * 6
+	var o := RollOutcome.new()
+	o.thrower = B
+	o.add(r)
+	o.glass_hits.append({"hero": A, "ball": B})
+	o = RollOutcome.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(o.to_dict()))))
+	assert_eq(engine.apply_roll(state, o), "")
+	var e: Dictionary = _last("glass_broken")
+	assert_eq(str(e["why"]), "hit")
+	assert_eq(str(e["by"]), B)
+	assert_eq(str(e["hero"]), A)
+	assert_eq(str(e["energy"]), str({"0": 5}))
+	assert_eq(state.hero(A).hex, stage.center, "it stays where it is")
+	assert_eq(stage.progress_of(0), 0)
+	assert_eq(stage.glass_energy.size(), 0)
+	_bank(3, 3)
+	assert_eq(stage.progress_of(0), 3, "from now on energy goes into the stage")
+
+
+func test_it_breaks_when_its_hero_leaves_and_not_when_it_moves_on_the_stage() -> void:
+	_stop(A, stage.center)
+	_bank(5, 3)
+	_stop(A, stage.center + Hex.DIRECTIONS[2])
+	assert_false(stage.glass_broken)
+	_stop(A, stage.center + Hex.DIRECTIONS[2] * 3)
+	assert_true(stage.glass_broken)
+	assert_eq(str(_last("glass_broken")["why"]), "left")
+	_stop(A2, stage.center)
+	assert_eq(engine.glass_heroes(state), PackedStringArray(), "a broken glass is nobody's")
+
+
+func test_a_ko_breaks_it() -> void:
+	_stop(A, stage.center)
+	_bank(5, 3)
+	state.hero(A).hp = 0
+	engine.fall(state, state.hero(A), B)
+	assert_true(stage.glass_broken)
+	assert_eq(JsonUtil.as_int(_last("glass_broken")["by_team"]), 1)
+
+
+func test_a_hero_that_ignores_terrain_leaves_the_glass_whole() -> void:
+	state.hero(A).statuses["ignore_terrain"] = -1
+	if not engine.ignores_terrain(state, state.hero(A)):
+		pending("no status that ignores terrain")
+		return
+	_stop(A, stage.center)
+	assert_eq(engine.glass_heroes(state), PackedStringArray())
+	_bank(5, 3)
+	assert_eq(stage.progress_of(0), 5, "its energy goes straight into the stage")
+	_stop(A2, stage.center + Hex.DIRECTIONS[0])
+	assert_eq(engine.glass_heroes(state), PackedStringArray([A2]))
+
+
+func test_a_locked_stage_keeps_the_glass() -> void:
+	_stop(A, stage.center)
+	_bank(5, 3)
+	stage.locked_until = 4
+	_bank(4, 4)
+	assert_false(stage.glass_broken)
+	_bank(0, 5)
+	assert_eq(stage.progress_of(0), 5)
+
+
+func test_an_opponent_beside_it_keeps_new_energy_out_but_not_what_waited() -> void:
+	_stop(A, stage.center)
+	_bank(5, 3)
+	_stop(B, stage.center + Hex.DIRECTIONS[0])
+	_bank(4, 4)
+	assert_eq(stage.progress_of(0), 5)
+
+
+func test_with_stay_claims_nobody_claims_while_the_glass_is_whole() -> void:
+	_start("stay")
+	_stop(A, stage.center)
+	_stop(A2, stage.center + Hex.DIRECTIONS[0])
+	engine._end_phase(state)
+	assert_false(stage.is_claimed())
+	engine._end_phase(state)
+	assert_true(stage.glass_broken)
+	assert_true(stage.is_claimed(), "two heroes on it")
+
+
+func test_the_glass_survives_a_save() -> void:
+	_stop(A, stage.center)
+	_bank(5, 3)
+	var back: StageState = StageState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(stage.to_dict()))))
+	assert_eq(back.glass_hero, A)
+	assert_eq(back.glass_until, 4)
+	assert_false(back.glass_broken)
+	assert_eq(back.glass_energy_of(0), 5)
+
+
+# --- the balls ------------------------------------------------------------------------------------------
+
+func _table() -> GlassWorld:
+	var world := GlassWorld.new(tuning)
 	var ground := StaticBody3D.new()
 	ground.collision_layer = BallBody.LAYER_GROUND
 	var gmat := PhysicsMaterial.new()
@@ -114,100 +231,82 @@ func test_a_real_ball_thrown_at_the_mirror_side_comes_back() -> void:
 	gshape.position = Vector3(0, -0.5, 0)
 	ground.add_child(gshape)
 	add_child_autofree(ground)
-	var ball := BallBody.new()
-	add_child_autofree(ball)
-	ball.setup("test", 2, world)
-	var out2: Vector2 = Hex.to_world(Hex.DIRECTIONS[SIDE], 1.0).normalized()
-	var out := Vector3(out2.x, 0.0, out2.y)
-	var start: Vector3 = out * 5.0 * tuning.hex_spacing()
-	ball.place(start)
-	await wait_physics_frames(5)
-	var seen: Array[RollResult] = []
-	ball.roll_finished.connect(func(_b: BallBody, r: RollResult) -> void: seen.append(r))
-	ball.launch(-out, 0.6)
+	return world
+
+
+func _ball(world: GlassWorld, id: String, at: Vector3, wt: int = 2) -> BallBody:
+	var b := BallBody.new()
+	add_child_autofree(b)
+	b.setup(id, wt, world)
+	b.place(at)
+	world.bodies.append(b)
+	return b
+
+
+func _run(runner: RollRunner, throws: Array[Dictionary]) -> RollOutcome:
+	var seen: Array[RollOutcome] = []
+	runner.finished.connect(func(o: RollOutcome) -> void: seen.append(o), CONNECT_ONE_SHOT)
+	runner.start_many(throws)
 	for _i: int in 900:
 		if not seen.is_empty():
 			break
 		await wait_physics_frames(1)
-	assert_eq(seen.size(), 1, "the roll ended")
-	if seen.is_empty():
+	return seen[0] if not seen.is_empty() else null
+
+
+func test_a_ball_thrown_at_the_one_on_glass_comes_straight_back_once() -> void:
+	var world: GlassWorld = _table()
+	var held: BallBody = _ball(world, "held", Vector3.ZERO, 1)
+	var hits: BallBody = _ball(world, "hits", Vector3(5, 0, 0.3), 4)
+	held.glass = true
+	var runner := RollRunner.new()
+	add_child_autofree(runner)
+	runner.watch(held)
+	await wait_physics_frames(5)
+	var o: RollOutcome = await _run(runner, [{"ball": hits, "dir": Vector3.LEFT, "power": 0.6}])
+	assert_not_null(o, "the roll ended")
+	if o == null:
 		return
-	assert_eq(seen[0].mirrors, 1, "the mirror sent it back once")
-	assert_gt(ball.global_position.dot(out), start.dot(out), "it stopped behind where it was thrown from")
-	for p: Vector3 in seen[0].path:
-		assert_ne(world.terrain.at(world.hex_at(p)), Terrain.Type.MIRROR, "and was never on the stage")
+	assert_eq(o.glass_hits, [{"hero": "held", "ball": "hits"}] as Array[Dictionary])
+	assert_eq(Array(o.moved_ids()), ["hits"], "the one on glass did not stir")
+	assert_almost_eq(held.global_position.x, 0.0, 0.001)
+	assert_gt(hits.global_position.x, 5.0, "past where it was thrown from")
+	assert_almost_eq(hits.global_position.z, 0.3, 0.01, "along the same line")
+	assert_eq(o.results[0].mirrors, 1)
+	assert_eq(Array(o.results[0].collisions), ["held"])
+	assert_false(held.glass, "the glass is gone")
+	# The next one hits it like any ball.
+	hits.place(Vector3(5, 0, 0))
+	await wait_physics_frames(5)
+	o = await _run(runner, [{"ball": hits, "dir": Vector3.LEFT, "power": 0.6}])
+	assert_true(o.moved_ids().has("held"))
 
 
-func test_in_a_match_the_side_is_drawn_at_the_reveal_and_stops_a_grid_knockback() -> void:
-	var catalog := CardCatalog.from_json_text(FileAccess.get_file_as_string("res://tests/fixtures/cards.json"))
-	var engine := RulesEngine.new(catalog)
-	var settings := MatchSettings.new()
-	settings.manual_setup = false
-	settings.knockback = "grid"
-	var cards: Dictionary = {"TX-010": 40}
-	var s: GameState = engine.start_match(settings, [
-		{"heroes": ["TA-001"], "cards": cards, "stages": ["TS-001", "TS-002", "TS-003"], "cores": []},
-		{"heroes": ["TB-001"], "cards": cards, "stages": ["TS-004", "TS-005", "TS-006"], "cores": []},
-	], 2)
-	var st: StageState = s.stages[0]
-	var was: Terrain.Type = catalog.get_card(st.card_id).terrain
-	catalog.get_card(st.card_id).terrain = Terrain.Type.MIRROR
-	var h: HeroState = s.hero("p0:TA-001")
-	h.zone = HeroState.ZONE_MAP
-	h.hex = st.center
-	engine.reveal_stage(s, st, h)
-	assert_between(st.wind_dir, 0, 5, "one of the six sides, drawn now and kept with the stage")
-	var tm: TerrainMap = engine.terrain(s)
-	assert_eq(tm.at(st.center), Terrain.Type.MIRROR)
-	var petal: Vector2i = st.center + Hex.DIRECTIONS[st.wind_dir]
-	assert_eq(TerrainPhysics.mirror_petals(tm), {st.center: petal})
-	# Knocked from the centre towards the mirror side: onto the petal, and no further.
-	engine.knockback(s, h, st.wind_dir, 3)
-	assert_eq(h.hex, petal, "the mirror side keeps it on the stage")
-	# Knocked the other way it leaves the stage.
-	h.hex = st.center
-	engine.knockback(s, h, (st.wind_dir + 3) % 6, 3)
-	assert_eq(Hex.distance(h.hex, st.center), 3)
-	catalog.get_card(st.card_id).terrain = was
+func test_a_ball_that_ignores_terrain_knocks_the_one_on_glass_away() -> void:
+	var world: GlassWorld = _table()
+	var held: BallBody = _ball(world, "held", Vector3.ZERO)
+	var hits: BallBody = _ball(world, "hits", Vector3(4, 0, 0))
+	held.glass = true
+	hits.ignores_terrain = true
+	var runner := RollRunner.new()
+	add_child_autofree(runner)
+	runner.watch(held)
+	await wait_physics_frames(5)
+	var o: RollOutcome = await _run(runner, [{"ball": hits, "dir": Vector3.LEFT, "power": 0.6}])
+	assert_true(o.moved_ids().has("held"))
+	assert_eq(o.glass_hits.size(), 0)
 
 
-## Playtest 2026-12-02: a throw along the mirror side went round its end, from the petal through the neighbouring
-## petal and out, and never crossed between the petal and the outside. The mirror reaches past its ends by the
-## ball's radius (half a hex edge at most), so that ball comes back; a ball well clear of the end goes out.
-func test_a_ball_that_skims_the_end_of_the_mirror_comes_back() -> void:
-	var tm: TerrainMap = _mirror()
-	var edges: Array[PackedVector2Array] = TerrainPhysics.mirror_edges(tm, map)
-	assert_eq(edges.size(), 3, "the side is three hex edges")
-	var stubs: Array[PackedVector2Array] = TerrainPhysics.mirror_stubs(tm, map, 0.4)
-	assert_eq(stubs.size(), 2, "one past each end")
-	var c: Vector2i = map.center_cell()
-	var petal: Vector2i = c + Hex.DIRECTIONS[SIDE]
-	var stub: PackedVector2Array = stubs[0]
-	var end: Vector2 = stub[0]
-	var along: Vector2 = (stub[1] - end).normalized()
-	# The neighbouring petal and the hex outside that meet the petal at this end.
-	var mid: Vector2i = map.from_world(end + along * 0.3)
-	assert_eq(Hex.distance(mid, c), 1, "the piece past the end lies in the neighbouring petal")
-	assert_ne(mid, petal)
-	# From the end, the neighbouring petal fills 60 degrees either way of the piece; past one of its edges lies the
-	# petal, past the other the outside.
-	var turn: float = deg_to_rad(80.0)
-	if Hex.distance(map.from_world(end + along.rotated(turn) * 0.25), c) <= 1:
-		turn = -turn
-	var m: Vector2 = end + along.rotated(-turn * 0.4) * 0.12
-	var q: Vector2 = end + along.rotated(turn) * 0.25
-	assert_eq(map.from_world(m), mid, "first in the neighbouring petal")
-	assert_gt(Hex.distance(map.from_world(q), c), 1, "then outside")
-	assert_false(TerrainPhysics.mirror_blocks(tm, mid, map.from_world(q)), "hex by hex the way is open")
-	assert_true(TerrainPhysics.mirror_crossed(tm, map, m, q, tuning.radius(2)), "but the ball meets the mirror's end")
-	assert_false(TerrainPhysics.mirror_crossed(tm, map, m, q, 0.0), "a point would slip by")
-	# Out of the neighbouring petal through the middle of its outer edge: open, as every other side.
-	var far: Vector2 = map.to_world(mid)
-	assert_false(TerrainPhysics.mirror_crossed(tm, map, far, map.to_world(map.from_world(q)), tuning.radius(3)))
-	# The throw preview: thrown from inside the petal past the end of the side, it comes back.
-	var from: Vector2 = end + along.rotated(-turn) * 0.3
-	assert_eq(map.from_world(from), petal)
-	var path: PackedVector2Array = TerrainPhysics.roll_path(tm, map, tuning, 2, from, q - from, 0.5)
-	var outside: Vector2i = map.from_world(q)
-	for pt: Vector2 in path:
-		assert_ne(map.from_world(pt), outside, "never out round the mirror's end")
+func test_two_balls_at_once_only_the_first_comes_back() -> void:
+	var world: GlassWorld = _table()
+	var held: BallBody = _ball(world, "held", Vector3.ZERO)
+	var one: BallBody = _ball(world, "one", Vector3(3, 0, 0))
+	var two: BallBody = _ball(world, "two", Vector3(-6, 0, 0))
+	held.glass = true
+	var runner := RollRunner.new()
+	add_child_autofree(runner)
+	runner.watch(held)
+	await wait_physics_frames(5)
+	var o: RollOutcome = await _run(runner, [{"ball": one, "dir": Vector3.LEFT, "power": 0.6}, {"ball": two, "dir": Vector3.RIGHT, "power": 0.8}])
+	assert_eq(o.glass_hits, [{"hero": "held", "ball": "one"}] as Array[Dictionary])
+	assert_true(o.moved_ids().has("held"), "the second one hits it")

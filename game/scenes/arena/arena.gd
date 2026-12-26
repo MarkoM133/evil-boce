@@ -162,9 +162,6 @@ func _refresh_props() -> void:
 				hills[terrain.center_of(a)] = true
 			Terrain.Type.WIND:
 				_add_arrow(a, terrain.dir_of(a))
-	var petals: Dictionary[Vector2i, Vector2i] = TerrainPhysics.mirror_petals(terrain)
-	for c: Vector2i in petals:
-		_add_mirror(c, petals[c])
 	for c: Vector2i in hills:
 		var mi := MeshInstance3D.new()
 		mi.mesh = _hill_mesh(hill_radius(), tuning.hill_height)
@@ -173,21 +170,6 @@ func _refresh_props() -> void:
 		mi.position = hex_center(c)
 		_props.add_child(mi)
 		_add_hill_marks(hex_center(c))
-
-
-## The mirror side of a Mirror stage (Marko 2026-11-30), as he picked it (mockup B, the silver edge): a bright
-## line with a soft glow on the ground along each edge between the petal hex and a hex outside the stage, sparkles
-## along it, and MIRROR over the stage.
-func _add_mirror(center: Vector2i, petal: Vector2i) -> void:
-	var one := TerrainMap.new()
-	one.set_patch(center, Terrain.Type.MIRROR, map, Hex.DIRECTIONS.find(petal - center))
-	var edges: Array[PackedVector2Array] = TerrainPhysics.mirror_edges(one, map)
-	if edges.is_empty():
-		return
-	_props.add_child(JO1Looks.mirror(edges))
-	var t: Node3D = JO1Looks.tag("MIRROR", Color("e9f6ff"), Color("10202e"))
-	t.position = hex_center(center) + Vector3(0, 0.5, 0)
-	_props.add_child(t)
 
 
 func _add_arrow(a: Vector2i, dir: int) -> void:

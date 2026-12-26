@@ -17,6 +17,7 @@ signal dice_thrown(slot: int)
 signal move_refused(move: Dictionary, reason: String)
 signal balls_received(positions: Dictionary)
 signal mines_received(core: String, mines: Array)
+signal glass_received(hero: String, ball: String)
 signal roll_received(outcome: RollOutcome)
 signal stream_speed_changed(speed: float)
 signal paused_changed(paused: bool, by: int, name: String)
@@ -167,6 +168,8 @@ func _on_message(_peer: int, msg: Dictionary) -> void:
 			move_refused.emit(JsonUtil.as_dict(msg.get("move", {})), str(msg.get("reason", "")))
 		NetProtocol.BALLS:
 			balls_received.emit(JsonUtil.as_dict(msg.get("p", {})))
+		NetProtocol.GLASS:
+			glass_received.emit(str(msg.get("hero", "")), str(msg.get("ball", "")))
 		NetProtocol.MINES:
 			mines_received.emit(str(msg.get("core", "")), JsonUtil.as_array(msg.get("mines", [])))
 		NetProtocol.SPEED:

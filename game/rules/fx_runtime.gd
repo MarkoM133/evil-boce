@@ -2822,7 +2822,14 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				under = s.stage_at(JsonUtil.as_hex(at_hex))
 			if under == null:
 				return "your hero is not on a stage"
-			under.terrain_override = Terrain.name_of(Terrain.parse(args[0]))
+			var puts: Terrain.Type = Terrain.parse(args[0])
+			if puts != Terrain.Type.MIRROR:
+				engine.break_glass(s, under, "terrain")
+			elif engine.stage_terrain(under) != Terrain.Type.MIRROR:
+				# A new sheet of glass, whatever became of an old one.
+				under.glass_hero = ""
+				under.glass_broken = false
+			under.terrain_override = Terrain.name_of(puts)
 			# A number: for that many turns, this one counted ("until the end of the next turn" is 2); none: for good.
 			var lasts: int = 0
 			for i: int in range(1, args.size()):
@@ -2830,6 +2837,10 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					lasts = args[i].to_int()
 			under.terrain_override_until = s.turn + lasts - 1 if lasts > 0 else -1
 			s.event("terrain", {"stage": under.id, "terrain": under.terrain_override, "card": ctx.get("card", "")})
+			# A stage that turns into a Mirror: a hero on it stands on the glass, the card's own first.
+			engine._step_on_glass(s, me)
+			for h: HeroState in s.heroes_on_stage(under):
+				engine._step_on_glass(s, h)
 		"WALL":
 			var w := WallState.new()
 			w.id = "wall:%d" % (s.walls.size() + 1)

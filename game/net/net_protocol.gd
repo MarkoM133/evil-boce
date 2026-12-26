@@ -26,6 +26,7 @@ const START: String = "start"          # {settings, players, seed, cards_version
 const STATE: String = "state"          # {state: redacted GameState dict, jump: a replay went there at once}
 const REFUSED: String = "refused"      # {move: Move dict, reason}
 const BALLS: String = "balls"          # {p: {hero id: [x, y, z]}}  (unreliable, during a roll)
+const GLASS: String = "glass"          # {hero, ball}  (the ball has broken the glass the hero stands on: every screen shows it now)
 const MINES: String = "mines"          # {core, mines: [{kind, owner}]}  (a ball has set them off: every screen shows them now)
 const SPEED: String = "speed"          # {speed: 0 paused, 1, 2, 4}  (a replay watched together: the host's clock)
 const ROLL: String = "roll"            # {outcome: RollOutcome dict}  (after a roll, for the paths)

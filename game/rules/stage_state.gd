@@ -33,6 +33,16 @@ var locked_until: int = -1
 var cursed_by: int = -1
 ## The energy claim variant (MatchSettings.CLAIM_ENERGY): slot -> energy that player has put in.
 var progress: Dictionary[int, int] = {}
+## A Mirror stage is a sheet of glass (GDD 6, Marko 2026-12-26). The hero that stands on it: the first to stop there;
+## "" while nobody has.
+var glass_hero: String = ""
+## The turn whose End phase the glass gives way in by itself; -1 while nobody stands on it.
+var glass_until: int = -1
+## It is gone: the stage is plain ground from now on.
+var glass_broken: bool = false
+## Slot -> the energy that waits in the glass: it goes into the stage when the glass gives way by itself and is lost
+## when it breaks before that.
+var glass_energy: Dictionary[int, int] = {}
 
 
 func footprint() -> Array[Vector2i]:
@@ -52,8 +62,13 @@ func progress_of(slot: int) -> int:
 	return progress.get(slot, 0)
 
 
+## Energy of `slot` that waits in the glass.
+func glass_energy_of(slot: int) -> int:
+	return glass_energy.get(slot, 0)
+
+
 func to_dict() -> Dictionary:
-	return {
+	var out: Dictionary = {
 		"id": id,
 		"card": card_id,
 		"owner": owner,
@@ -70,14 +85,17 @@ func to_dict() -> Dictionary:
 		"terrain_override_until": terrain_override_until,
 		"locked_until": locked_until,
 		"cursed_by": cursed_by,
-		"progress": _progress_dict(),
+		"progress": _slots_dict(progress),
 	}
+	if not glass_hero.is_empty() or glass_broken:
+		out["glass"] = {"hero": glass_hero, "until": glass_until, "broken": glass_broken, "energy": _slots_dict(glass_energy)}
+	return out
 
 
-func _progress_dict() -> Dictionary:
+static func _slots_dict(of: Dictionary[int, int]) -> Dictionary:
 	var out: Dictionary = {}
-	for slot: int in progress:
-		out[str(slot)] = progress[slot]
+	for slot: int in of:
+		out[str(slot)] = of[slot]
 	return out
 
 
@@ -102,4 +120,11 @@ static func from_dict(d: Dictionary) -> StageState:
 	var pr: Dictionary = JsonUtil.as_dict(d.get("progress", {}))
 	for k: Variant in pr:
 		s.progress[str(k).to_int()] = JsonUtil.as_int(pr[k])
+	var glass: Dictionary = JsonUtil.as_dict(d.get("glass", {}))
+	s.glass_hero = str(glass.get("hero", ""))
+	s.glass_until = JsonUtil.as_int(glass.get("until", -1), -1)
+	s.glass_broken = JsonUtil.as_bool(glass.get("broken", false))
+	var waits: Dictionary = JsonUtil.as_dict(glass.get("energy", {}))
+	for k: Variant in waits:
+		s.glass_energy[str(k).to_int()] = JsonUtil.as_int(waits[k])
 	return s

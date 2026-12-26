@@ -359,13 +359,24 @@ what it adds to the state; an older record or save simply has none of it.
   it stands in, friendly or not; a hero already there when it is placed, or a ball nobody threw that lies where
   it lay, takes nothing; a knocked hero has moved even when a wall kept it on its hex (decided 2026-11-30). While a hero's own cloud is on the map its card is no source of effects
   (`ability_off`, read by `FxRuntime.sources`).
-- **Mirror** (`Terrain.Type.MIRROR`): the stage's side is the direction every stage draws at its reveal
-  (`StageState.wind_dir`). A ball may not cross between the petal hex in that direction and a hex outside the
-  stage (`TerrainPhysics.mirror_blocks`): the ball body reverses its velocity in the step that would cross, the
-  throw preview does the same, and a grid knockback stops there. A hero that ignores terrain rolls through.
-  On the table the side reaches past each of its ends by the ball's radius, at most half a hex edge
-  (`TerrainPhysics.mirror_crossed`, playtest 2026-12-02): a ball skimming the end, through the neighbouring petal
-  and out, meets it too.
+- **Mirror** (`Terrain.Type.MIRROR`; decided 2026-12-26, in place of the side that sent balls back): the whole
+  stage is a sheet of glass.
+  - The first hero to stop on it (as a rule the one that reveals it) stands on the glass: `StageState.glass_hero`
+    (`_step_on_glass`, from `arrive`). A hero that ignores terrain does not take it; the glass waits for the next one.
+  - A ball that rolls into that hero in the Roll goes straight back the way it came, as fast as it came, and the
+    hero stays where it is (`BallBody.glass`, `BallWorld.glass_ahead`). That breaks the glass, so a second ball in
+    the same roll hits as usual. Any ball counts, one of the hero's own side too; one that ignores terrain does not
+    turn back. The sim only reports it: `RollOutcome.glass_hits` ({hero, ball}), `apply_roll` breaks the glass.
+  - While the hero holds the glass, what energy goes in at the End phase waits in it (`glass_energy`, event of the
+    same name) instead of the stage's ring. An opponent beside the hero keeps new energy out as on any stage; what
+    waits stays.
+  - The glass gives way by itself at the end of the turn after the hero stepped on it, once that turn's energy is in:
+    all of it goes into the ring (`_glass_gives_way`, event `glass_gone`). A locked stage puts that off.
+  - It breaks before that, and what waits in it is lost (`break_glass`, event `glass_broken` with `why`), by a ball
+    (`hit`), a battle the hero loses that reaches it (`lost`), the hero leaving the stage or a KO (`left`), and
+    another terrain laid over the stage (`terrain`). A new Mirror terrain is a new sheet.
+  - A stage whose glass is gone is plain ground from then on; so is a claimed one. With claims by standing (no
+    energy) nobody claims the stage while the glass is held.
 - **Zipper** (`GameState.zippers`: player, hero, a, b): `place_zippers` wants two empty hexes off the stages; one
   pair per player; they go when their hero is knocked out. On the table a rolling ball whose centre comes onto
   one is moved to the same spot of the other in that physics step, velocity untouched (`BallWorld.zipper_exit`).

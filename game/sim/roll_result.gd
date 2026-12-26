@@ -26,7 +26,7 @@ var collisions: PackedStringArray = PackedStringArray()
 var walls_hit: int = 0
 ## Filled in step 2.
 var cores_picked: PackedStringArray = PackedStringArray()
-## Times a mirror side sent the ball back (a Mirror stage).
+## Times the glass of a Mirror stage sent the ball back.
 var mirrors: int = 0
 ## The ball was kicked in this roll (held and turned while it rolled), and by how many degrees.
 var kicked: bool = false

@@ -19,6 +19,7 @@ func watch(ball: BallBody) -> void:
 	_balls.append(ball)
 	ball.roll_finished.connect(_on_roll_finished)
 	ball.motion_started.connect(_on_motion_started)
+	ball.glass_struck.connect(_on_glass_struck)
 
 
 func unwatch(ball: BallBody) -> void:
@@ -29,6 +30,8 @@ func unwatch(ball: BallBody) -> void:
 		ball.roll_finished.disconnect(_on_roll_finished)
 	if ball.motion_started.is_connected(_on_motion_started):
 		ball.motion_started.disconnect(_on_motion_started)
+	if ball.glass_struck.is_connected(_on_glass_struck):
+		ball.glass_struck.disconnect(_on_glass_struck)
 
 
 func unwatch_all() -> void:
@@ -91,6 +94,11 @@ func _physics_process(delta: float) -> void:
 func _on_motion_started(ball: BallBody, _thrown: bool) -> void:
 	if _running:
 		ball.started_at(_elapsed)
+
+
+func _on_glass_struck(ball: BallBody, by: BallBody) -> void:
+	if _running:
+		_outcome.glass_hits.append({"hero": ball.ball_id, "ball": by.ball_id})
 
 
 func _on_roll_finished(ball: BallBody, result: RollResult) -> void:

@@ -14,8 +14,8 @@ signal roll_finished(ball: BallBody, result: RollResult)
 signal bumped(ball: BallBody, wall: bool, strength: float)
 ## The ball left the table (`reason` as in RollResult.ring_out_reason).
 signal went_out(ball: BallBody, reason: String)
-## A mirror side sent the ball back the way it came (a Mirror stage).
-signal mirrored(ball: BallBody)
+## The glass this ball stood on (a Mirror stage) sent `by` back the way it came, and is broken now.
+signal glass_struck(ball: BallBody, by: BallBody)
 
 enum Motion { RESTING, MOVING, SNAPPING, OUT }
 
@@ -51,6 +51,10 @@ var _snap_tween: Tween
 ## ball that hit it goes on with planted_hitter_keep of its speed (playtest 2026-10-30). The
 ## scene sets it; a throw or a knockback lifts it (launch).
 var planted: bool = false
+## The ball stands on the glass of a Mirror stage while a roll lasts (set by whoever runs the game): the first ball that
+## runs into it goes straight back the way it came at the speed it has, this one stays where it is, and the glass is
+## gone. A ball that ignores terrain runs into it as into any other.
+var glass: bool = false
 ## A ball that ignores terrain (set by whoever runs the game): Ice, Mud and Wind do nothing to it, a hill still does.
 var ignores_terrain: bool = false
 ## Half speed (GDD 10, JO1): the ball's pace, set by whoever runs the game. Under 1 it is thrown that much slower,
@@ -192,6 +196,7 @@ func launch(dir: Vector3, power: float) -> void:
 	_kill_snap()
 	freeze = false
 	planted = false
+	glass = false
 	_set_ghosting(ghost)
 	_begin(true, p)
 	sleeping = false
@@ -333,15 +338,19 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if speed * k > most:
 			k = most / speed
 	var out := Vector3(v.x * k, v.y, v.z * k)
-	# A mirror side (Marko 2026-11-30): the ball would cross it in this step, so it turns round and goes straight
-	# back the way it came, at the speed it has.
-	if motion == Motion.MOVING and not ignores_terrain:
+	# Glass (GDD 6): the ball would touch the one standing on it in this step, so it turns round before the physics
+	# makes a hit of it and goes straight back the way it came, at the speed it has.
+	if motion == Motion.MOVING and not ignores_terrain and not _ghosting:
 		var at: Vector3 = state.transform.origin
-		if world.mirror_between(at, at + Vector3(out.x, 0.0, out.z) * state.step, radius()):
+		var on_glass: BallBody = world.glass_ahead(self, at, at + Vector3(out.x, 0.0, out.z) * state.step)
+		if on_glass != null:
 			out = Vector3(-out.x, out.y, -out.z)
+			on_glass.glass = false
 			if _result != null:
 				_result.mirrors += 1
-			mirrored.emit.call_deferred(self)
+				_result.collisions.append(on_glass.ball_id)
+				_result.path.append(at)
+			on_glass.glass_struck.emit.call_deferred(on_glass, self)
 	state.linear_velocity = out
 
 

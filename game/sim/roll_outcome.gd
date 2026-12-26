@@ -14,6 +14,8 @@ var duration: float = 0.0
 var core_touches: Array[Dictionary] = []
 ## Spent cores: where the cores lie that balls with no room for them pushed: core id -> hex as JSON, [] = over the edge.
 var cores_moved: Dictionary = {}
+## Mirror stages: every glass a ball broke by rolling into the hero on it: {"hero": who stood there, "ball": which ball}.
+var glass_hits: Array[Dictionary] = []
 
 
 func result_for(ball_id: String) -> RollResult:
@@ -78,6 +80,8 @@ func to_dict() -> Dictionary:
 		out["core_touches"] = core_touches.duplicate(true)
 	if not cores_moved.is_empty():
 		out["cores_moved"] = cores_moved.duplicate(true)
+	if not glass_hits.is_empty():
+		out["glass_hits"] = glass_hits.duplicate(true)
 	return out
 
 
@@ -92,4 +96,6 @@ static func from_dict(d: Dictionary) -> RollOutcome:
 	for x: Variant in JsonUtil.as_array(d.get("core_touches", [])):
 		o.core_touches.append(JsonUtil.as_dict(x))
 	o.cores_moved = JsonUtil.as_dict(d.get("cores_moved", {}))
+	for x: Variant in JsonUtil.as_array(d.get("glass_hits", [])):
+		o.glass_hits.append(JsonUtil.as_dict(x))
 	return o

@@ -1108,6 +1108,10 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 		return "not waiting for a roll"
 	var causes: Dictionary[String, int] = roll_causes(s, o)
 	_note_kicks(s, o)
+	for x: Dictionary in o.glass_hits:
+		var on_glass: StageState = glass_under(s, s.hero(str(x.get("hero", ""))))
+		if on_glass != null:
+			break_glass(s, on_glass, "hit", str(x.get("ball", "")))
 	# A thrown ball that passes through everything this turn (GHOST) is put down last, when the others lie where
 	# they stopped: on a taken hex or in a wall it sits on the nearest free hex (Marko 2026-12-09).
 	var ghosts: Array[RollResult] = []
@@ -1180,6 +1184,7 @@ func arrive(s: GameState, h: HeroState, moved: bool = true) -> void:
 	var st: StageState = s.stage_at(h.hex)
 	if st != null and st.placed and not st.revealed:
 		reveal_stage(s, st, h)
+	_step_on_glass(s, h)
 	if moved:
 		_enter_clouds(s, h)
 
@@ -2026,6 +2031,8 @@ func _continue(s: GameState) -> void:
 		guard += 1
 		_sync_companions(s)
 		_drop_held_hits(s)
+		for st: StageState in s.stages:
+			_leave_glass(s, s.hero(st.glass_hero), -1)
 		if not s.pending.is_empty() or not s.pending_knockbacks.is_empty():
 			return
 		match s.phase:
@@ -2741,6 +2748,10 @@ func _finish_battle(s: GameState, index: int) -> void:
 			plan = [from.id, Hex.direction_towards(from.hex, l.hex)] if from != null else []
 		if from == null:
 			continue
+		# A lost battle breaks the glass under the loser, whether or not the knockback takes it off the stage.
+		var on_glass: StageState = glass_under(s, l)
+		if on_glass != null:
+			break_glass(s, on_glass, "lost", from.id)
 		var way: int = JsonUtil.as_int(dirs[l.id]) if dirs.has(l.id) else JsonUtil.as_int(plan[1])
 		# "The knockback they take this Battle is doubled" (Soft Body). "Knockback from a Battle on this Stage is
 		# increased by 1" (KB_BONUS on the card of the stage the loser, or the winner it flies from, stands on).
@@ -3917,7 +3928,6 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: 
 	var pos: Vector2i = h.hex
 	var left: int = steps
 	var tm: TerrainMap = terrain(s)
-	var mirrors: bool = tm.has(Terrain.Type.MIRROR) and not ignores_terrain(s, h)
 	var zips: Dictionary[Vector2i, Vector2i] = zipper_links(s)
 	# Knocked while standing on a Zipper: it comes out of the other one first, as on the table. Whoever stands there
 	# is pushed on and the knocked hero stops where it came out (Marko 2026-12-01); with no way to push, it goes
@@ -3935,7 +3945,7 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: 
 		# on, as a ball that comes out pushes the ball standing there (Marko 2026-12-01), and the knocked hero stops
 		# where it came out. With no way to push (a wall there, a hero that cannot be knocked or has no room to
 		# go) the knockback ends on this side.
-		if zips.has(next) and not (mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)):
+		if zips.has(next):
 			if not s.is_free(zips[next], h.big, h):
 				if pushed or not _push_through(s, h, zips[next], dir, by_team):
 					break
@@ -3944,8 +3954,7 @@ func _grid_knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: 
 				break
 			next = zips[next]
 		var off_map: bool = false
-		# A mirror side in the way: the hero stays on this side of it.
-		var blocked: bool = mirrors and TerrainPhysics.mirror_blocks(tm, pos, next)
+		var blocked: bool = false
 		for cell: Vector2i in Hex.spiral(next, 1 if h.big else 0):
 			if not s.map().contains(cell):
 				off_map = true
@@ -3995,6 +4004,7 @@ func _push_through(s: GameState, h: HeroState, out: Vector2i, dir: int, by_team:
 
 func _end_phase(s: GameState) -> void:
 	if not s.settings.energy_claims():
+		_glass_gives_way(s)
 		_check_claims(s)
 	for h: HeroState in s.heroes:
 		var gone: PackedStringArray = PackedStringArray()
@@ -4054,7 +4064,8 @@ func _drop_temp_evolution(s: GameState, h: HeroState, why: String) -> void:
 ## or the winner of the battle fought on it.
 func _check_claims(s: GameState) -> void:
 	for st: StageState in s.stages:
-		if not st.placed or st.is_claimed():
+		# Nobody claims a stage while the glass on it is whole.
+		if not st.placed or st.is_claimed() or glass_holder(s, st) != null:
 			continue
 		var on: Array[HeroState] = s.heroes_on_stage(st)
 		if on.is_empty():
@@ -4239,6 +4250,14 @@ func _put_energy_ring(s: GameState, slot: int, st: StageState, n: int) -> void:
 func _put_energy(s: GameState, slot: int, st: StageState, n: int) -> void:
 	if st == null or n <= 0:
 		return
+	# On a Mirror stage it waits in the glass for as long as that is whole.
+	if glass_holder(s, st) != null:
+		var had: int = st.glass_energy_of(slot)
+		var waits: int = mini(had + n, s.settings.stage_goal)
+		s.event("glass_energy", {"player": slot, "stage": st.id, "amount": waits - had, "total": waits,
+			"goal": s.settings.stage_goal})
+		st.glass_energy[slot] = waits
+		return
 	if s.settings.shared_ring():
 		_put_energy_ring(s, slot, st, n)
 		return
@@ -4260,6 +4279,7 @@ func _put_energy(s: GameState, slot: int, st: StageState, n: int) -> void:
 ## A stage is claimed by the first player whose energy in it reached the goal (a "cannot claim"
 ## effect holds it back until a later End phase).
 func _claim_by_energy(s: GameState) -> void:
+	_glass_gives_way(s)
 	for st: StageState in s.stages:
 		if st.is_claimed():
 			continue
@@ -4278,6 +4298,96 @@ func _claim_by_energy(s: GameState) -> void:
 			st.terrain_until_turn = s.turn + 1
 			s.event("stage_claimed", {"stage": st.id, "player": slot, "energy": st.progress[slot], "heroes": Array(st.claimed_heroes)})
 			break
+
+
+# =====================================================================================
+# Mirror stages: the glass (GDD 6, Marko 2026-12-26)
+# =====================================================================================
+
+## The hero standing on the whole glass of this Mirror stage: the first that stopped on it. Null when there is no
+## glass, nobody has stood on it yet, or it is broken.
+func glass_holder(s: GameState, st: StageState) -> HeroState:
+	if st == null or not whole_glass(st) or st.glass_hero.is_empty():
+		return null
+	return s.hero(st.glass_hero)
+
+
+## The stage whose glass `h` stands on, or null.
+func glass_under(s: GameState, h: HeroState) -> StageState:
+	if h == null:
+		return null
+	for st: StageState in s.stages:
+		if glass_holder(s, st) == h:
+			return st
+	return null
+
+
+## The heroes a glass protects now: a ball that rolls into one of them goes straight back (BallBody.glass).
+func glass_heroes(s: GameState) -> PackedStringArray:
+	var out := PackedStringArray()
+	for st: StageState in s.stages:
+		if glass_holder(s, st) != null:
+			out.append(st.glass_hero)
+	return out
+
+
+## A face-up Mirror stage nobody has claimed, its glass not broken yet.
+func whole_glass(st: StageState) -> bool:
+	return st.placed and st.revealed and not st.is_claimed() and not st.glass_broken and stage_terrain(st) == Terrain.Type.MIRROR
+
+
+## A hero stopped somewhere: on a Mirror stage nobody stands on the glass of yet, it is the one that does. It holds
+## until the End phase of the next turn. A hero that ignores terrain has nothing from the glass and leaves it whole.
+func _step_on_glass(s: GameState, h: HeroState) -> void:
+	var st: StageState = stage_under(s, h)
+	if st == null or not whole_glass(st) or not st.glass_hero.is_empty() or ignores_terrain(s, h):
+		return
+	st.glass_hero = h.id
+	st.glass_until = s.turn + 1
+	s.event("glass", {"stage": st.id, "hero": h.id, "until": st.glass_until})
+
+
+## The glass breaks before its time and the energy in it is lost. `why`: hit (`by` is the ball that rolled into the hero),
+## lost (a battle, to `by`), left (the hero is not on the stage any more), terrain (a card put another terrain there).
+func break_glass(s: GameState, st: StageState, why: String, by: String = "") -> void:
+	if glass_holder(s, st) == null:
+		return
+	st.glass_broken = true
+	var info: Dictionary = {"stage": st.id, "hero": st.glass_hero, "why": why, "energy": StageState._slots_dict(st.glass_energy)}
+	if not by.is_empty():
+		info["by"] = by
+	st.glass_energy.clear()
+	s.event("glass_broken", info)
+
+
+## `h` moved, fell or left the table: the glass it stood on breaks when it is off that stage.
+func _leave_glass(s: GameState, h: HeroState, by_team: int) -> void:
+	var st: StageState = glass_under(s, h)
+	if st == null or (h.is_on_map() and st.covers(h.hex)):
+		return
+	break_glass(s, st, "left")
+	if by_team >= 0 and by_team != s.team_of(h.owner):
+		s.log[-1]["by_team"] = by_team
+
+
+## The End phase, this turn's energy put away: a glass whose turn has come gives way by itself, and the energy in it goes
+## into the stage. On a locked stage (no Energy goes into it) it waits.
+func _glass_gives_way(s: GameState) -> void:
+	for st: StageState in s.stages:
+		if glass_holder(s, st) == null or s.turn < st.glass_until or st.locked_until >= s.turn:
+			continue
+		st.glass_broken = true
+		var held: Dictionary[int, int] = st.glass_energy.duplicate()
+		st.glass_energy.clear()
+		s.event("glass_gone", {"stage": st.id, "hero": st.glass_hero, "energy": StageState._slots_dict(held)})
+		var slots: Array = held.keys()
+		slots.sort()
+		for slot: int in slots:
+			var from: int = s.log.size()
+			_put_energy(s, slot, st, held[slot])
+			for i: int in range(from, s.log.size()):
+				if str(s.log[i].get("type", "")) == "stage_energy":
+					s.log[i]["glass"] = true
 
 
 ## The stage under `h` as one of its moves begins; pair with end_move.
@@ -4301,6 +4411,7 @@ func end_move(s: GameState, h: HeroState, was: StageState, by_team: int) -> void
 		_moving[h.id] = depth
 		return
 	_moving.erase(h.id)
+	_leave_glass(s, h, by_team)
 	if was == null or not s.settings.energy_claims() or was.is_claimed():
 		return
 	if h.is_on_map() and was.covers(h.hex):
@@ -6241,7 +6352,8 @@ func terrain(s: GameState) -> TerrainMap:
 		if st.is_claimed() and s.turn > st.terrain_until_turn:
 			continue
 		var kind: Terrain.Type = stage_terrain(st)
-		if kind == Terrain.Type.NONE:
+		# A Mirror whose glass is gone is plain ground.
+		if kind == Terrain.Type.NONE or (kind == Terrain.Type.MIRROR and not whole_glass(st)):
 			continue
 		tm.set_patch(st.center, kind, s.map(), maxi(0, st.wind_dir))
 	return tm

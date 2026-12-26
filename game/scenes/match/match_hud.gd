@@ -54,6 +54,8 @@ signal core_held(core: String)
 signal core_landed(core: String)
 ## The KO announcement of these heroes is up (the bands before it gone): Evil Bochet takes them down now.
 signal ko_due(ids: PackedStringArray)
+## The words about a stage's glass are up: it breaks on the table now.
+signal glass_due(stage: String)
 ## The battle the bar, the scale and the table show changed (see shown_battle).
 signal shown_battle_changed
 signal menu_pressed
@@ -219,7 +221,7 @@ const HAND_LEAVE_RISE: float = 160.0
 const HAND_LEAVE_MAX: int = 2
 ## Log events that get a banner (the rest only go to the log).
 const BANNER_EVENTS: Array[String] = ["battle", "battle_locked", "battle_tie_break", "ko", "stage_claimed", "triggered",
-	"damage", "deck_damage", "hand_damage", "stage_knocked_off", "combo"]
+	"damage", "deck_damage", "hand_damage", "stage_knocked_off", "combo", "glass_broken", "glass_gone"]
 ## DQ1 moments said in a toast (2026-11-23): they leave nothing on the table to see.
 const DQ1_TOASTS: Array[String] = ["burn", "saved", "card_undone", "stage_cursed", "terrain", "stage_drained", "stunned", "released",
 	"doomed", "tag_gained", "card_shown", "assist_gone"]
@@ -420,6 +422,9 @@ var _tied: Dictionary = {}
 var _log_seen: int = -1
 ## The phase last called out by a banner.
 var _called_phase: String = ""
+## Stages whose broken glass was announced as the ball hit it (glass_struck).
+var _glass_told: Dictionary[String, bool] = {}
+const GLASS_TIME: float = 1.7
 ## Choosing a hero for a card: whose card, which, the heroes it can go on, why not the others.
 var target_slot: int = -1
 ## Select: the hero each local player has chosen but not yet confirmed (slot -> hero id).
@@ -1018,6 +1023,7 @@ func forget_shown() -> void:
 	_now = {}
 	_rung.clear()
 	_unpaid.clear()
+	_glass_told.clear()
 	_corner.modulate.a = 1.0
 	_log_seen = -1
 	_live_key = ""
@@ -1069,7 +1075,7 @@ static func gather_kos(group: Array[Dictionary]) -> Array[Dictionary]:
 static func stands_alone(b: Dictionary) -> bool:
 	var title: String = str(b.get("title", ""))
 	return title == "BATTLE!" or title.begins_with("TIE") or title.ends_with(" PHASE") or not str(b.get("card", "")).is_empty() \
-			or b.has("ko") or b.has("fight") or b.has("ring")
+			or b.has("ko") or b.has("fight") or b.has("ring") or b.has("glass")
 
 
 ## How loud a band is: the winner names the moment, a KO or a ring-out comes next, then the
@@ -4415,11 +4421,51 @@ func _energy_dialog(d: Dictionary, who: int) -> void:
 	confirm.disabled = left != 0
 
 
+## Energy that waits in a Mirror stage's glass, on the stage's tile.
+const IN_GLASS := Color("cfe9f7")
+
+
+## What the glass of a Mirror stage does now, for the stage's tooltip; "" when there is none.
+func glass_tip(st: StageState) -> String:
+	var h: HeroState = engine.glass_holder(state, st)
+	if h == null:
+		return "\nThe first hero to stop here stands on the glass" if engine.whole_glass(st) else ""
+	var out: String = "\n%s stands on the glass: whoever rolls into them goes straight back, once" % _hero_label(h.id)
+	for p: PlayerState in state.players:
+		if st.glass_energy_of(p.slot) > 0:
+			out += "\n%s: %d energy waits in the glass" % [player_name(p.slot), st.glass_energy_of(p.slot)]
+	if state.settings.energy_claims():
+		out += "\nEnergy waits in the glass. If an opponent breaks it, it is lost"
+	out += "\nThe glass goes by itself at the end of %s" % ("this turn" if state.turn >= st.glass_until else "the next turn")
+	return out
+
+
+func _describe_glass(e: Dictionary) -> String:
+	var st: StageState = state.stage(str(e.get("stage", "")))
+	var name: String = _card_name(st.card_id if st != null else "")
+	var hero: String = _hero_label(str(e.get("hero", "")))
+	var parts := PackedStringArray()
+	var held: Dictionary = JsonUtil.as_dict(e.get("energy", {}))
+	for slot: Variant in held:
+		if JsonUtil.as_int(held[slot]) > 0:
+			parts.append("%s %s %d energy" % [player_name(str(slot).to_int()), "puts" if str(e["type"]) == "glass_gone" else "loses", JsonUtil.as_int(held[slot])])
+	match str(e.get("type", "")):
+		"glass":
+			return "%s stands on the glass of %s" % [hero, name]
+		"glass_energy":
+			return "%s: %d energy waits in the glass of %s" % [player_name(JsonUtil.as_int(e.get("player", 0))), JsonUtil.as_int(e.get("total", 0)), name]
+		"glass_gone":
+			return "The glass of %s is gone%s" % [name, ": %s into the stage" % ", ".join(parts) if not parts.is_empty() else ""]
+	var why: String = {"hit": "%s rolls into %s" % [_hero_label(str(e.get("by", ""))), hero], "lost": "%s loses the battle" % hero,
+		"left": "%s is off it" % hero, "terrain": "the terrain changes"}.get(str(e.get("why", "")), "")
+	return "The glass of %s breaks%s%s" % [name, " (%s)" % why if not why.is_empty() else "", ": %s" % ", ".join(parts) if not parts.is_empty() else ""]
+
+
 ## What `n` energy of `who` would do in a stage: {have, theirs, fill, take, after, over, other}. The shared
 ## ring fills the empty places, then takes the other side's, and what is left over is lost; with a ring
 ## of one's own it fills up to the goal.
 func energy_effect(st: StageState, who: int, n: int, goal: int) -> Dictionary:
-	var have: int = st.progress_of(who)
+	var have: int = st.progress_of(who) + st.glass_energy_of(who)
 	var theirs: int = 0
 	var other: String = ""
 	if state.settings.shared_ring():
@@ -5683,8 +5729,12 @@ func _scan_log() -> void:
 		heard.append(state.log[i])
 		var e: Dictionary = state.log[i]
 		var t: String = str(e.get("type", ""))
-		if t == "stage_energy":
+		if t == "stage_energy" or t == "glass_energy":
 			banked.append(e)
+		elif t == "glass_gone":
+			# This turn's went into the glass and straight on: the glass says it all in one.
+			var over: String = str(e.get("stage", ""))
+			banked = banked.filter(func(q: Dictionary) -> bool: return str(q["type"]) != "glass_energy" or str(q.get("stage", "")) != over)
 		if (t == "equipped" or t == "evolved" or t == "action") and not str(e.get("hero", "")).is_empty():
 			card_played.emit(str(e.get("card", "")), str(e.get("hero", "")))
 		if t == "equipped" or t == "assist":
@@ -5742,8 +5792,75 @@ func _scan_log() -> void:
 	_note_shown_battle()
 
 
+## A ball has just broken the glass under the hero on `st`, in the middle of the roll: said at once. The log brings it
+## again when the roll is over.
+func glass_struck(st: StageState) -> void:
+	_glass_told[st.id] = true
+	_glass_banner({"type": "glass_broken", "stage": st.id, "energy": StageState._slots_dict(st.glass_energy)})
+
+
+## GLASS BROKEN or GLASS GONE, and whose energy was lost or went into the stage (pick S1): words over the table, no band.
+func _glass_banner(e: Dictionary) -> void:
+	if GameSettings.banners() == "off":
+		return
+	var gone: bool = str(e.get("type", "")) == "glass_gone"
+	var held: Dictionary = JsonUtil.as_dict(e.get("energy", {}))
+	var lines := PackedStringArray()
+	for slot: Variant in held:
+		var n: int = JsonUtil.as_int(held[slot])
+		if n > 0:
+			var who: String = player_name(str(slot).to_int()).to_upper()
+			lines.append(("%s PUTS %d ENERGY INTO THE STAGE" if gone else "%s LOSES %d ENERGY") % [who, n])
+	var b: Dictionary = {"title": "GLASS GONE" if gone else "GLASS BROKEN", "color": Palette.FG if gone else Film.HURT, "left": "", "right": "",
+		"hold": GLASS_TIME, "lines": lines, "card": "", "parts": PackedStringArray(), "glass": str(e.get("stage", ""))}
+	if _grouping:
+		_group.append(b)
+		return
+	_banners.append(b)
+	if not _banner_busy:
+		_next_banner()
+
+
+func _glass_show(b: Dictionary) -> void:
+	var page := Panel.new()
+	page.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_layer.add_child(page)
+	page.size = Film.PAGE
+	page.position = ((size - Film.PAGE) * 0.5).max(Vector2.ZERO) * Vector2(1, 0)
+	var lines: PackedStringArray = b["lines"]
+	var low: Color = b["color"]
+	var rows: Array[Label] = [Film.words(page, str(b["title"]), 58, Palette.FG, Vector2(Film.PAGE.x * 0.5, 122), false)]
+	for i: int in lines.size():
+		rows.append(Film.words(page, lines[i], Film.fit(lines[i], 36, 900.0), low, Vector2(Film.PAGE.x * 0.5, 172 + 44 * i), false))
+	for l: Label in rows:
+		l.add_theme_constant_override("outline_size", 14)
+		l.add_theme_color_override("font_outline_color", Film.BLACK)
+		l.scale = Vector2.ONE * 1.5
+		l.modulate.a = 0.0
+		var pop: Tween = l.create_tween().set_parallel()
+		pop.tween_property(l, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		pop.tween_property(l, "modulate:a", 1.0, 0.08)
+	_band = page
+	var t: Tween = page.create_tween()
+	_band_tween = t
+	t.tween_interval(JsonUtil.as_float(b["hold"]) * GameSettings.anim_scale())
+	t.tween_property(page, "modulate:a", 0.0, 0.18)
+	t.tween_callback(func() -> void:
+		page.queue_free()
+		_next_banner())
+	glass_due.emit(str(b["glass"]))
+
+
 func _banner_for(e: Dictionary) -> void:
 	match str(e.get("type", "")):
+		"glass_broken":
+			if _glass_told.has(str(e.get("stage", ""))):
+				_glass_told.erase(str(e.get("stage", "")))
+			else:
+				_glass_banner(e)
+		"glass_gone":
+			_glass_banner(e)
 		"combo":
 			# The combo card over the screen (_combo_show); a plain band when it has no picture.
 			var combo_id: String = str(e.get("combo", ""))
@@ -6103,6 +6220,9 @@ func _next_banner() -> void:
 		_ring_show(b)
 		return
 	if b.has("ko_hold") and _ko_hold_show(b):
+		return
+	if b.has("glass"):
+		_glass_show(b)
 		return
 	var lines: PackedStringArray = b.get("lines", PackedStringArray())
 	var color: Color = b["color"]
@@ -6772,6 +6892,8 @@ func _describe(e: Dictionary) -> String:
 			var so: StageState = state.stage(str(e.get("stage", "")))
 			return "%s knocked off %s: -%d energy (%d/%d)" % [hero_l, _card_name(so.card_id if so != null else ""), JsonUtil.as_int(e.get("lost", 0)),
 				JsonUtil.as_int(e.get("progress", 0)), JsonUtil.as_int(e.get("goal", 0))]
+		"glass", "glass_energy", "glass_broken", "glass_gone":
+			return _describe_glass(e)
 		"stage_contested":
 			var sct: StageState = state.stage(str(e.get("stage", "")))
 			return "%s is contested: no energy goes in" % _card_name(sct.card_id if sct != null else "")
@@ -7068,6 +7190,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + "%s is knocked off %s: %s loses [color=#%s]%d energy[/color] there, %d of %d left." % [_hero_b(hero),
 				_card_b(so2.card_id if so2 != null else ""), _who(slot), Palette.ACCENT.to_html(false), lost2,
 				JsonUtil.as_int(e.get("progress", 0)), JsonUtil.as_int(e.get("goal", 0))]
+		"glass", "glass_energy", "glass_broken", "glass_gone":
+			return dot + _esc(_describe_glass(e)) + "."
 		"stage_contested":
 			var sct2: StageState = state.stage(str(e.get("stage", "")))
 			return dot + "%s is contested: heroes of both sides stand on it, so no energy goes in." % _card_b(sct2.card_id if sct2 != null else "")
@@ -9311,7 +9435,8 @@ func _stage_mini(st: StageState) -> Control:
 		for t: int in 2:
 			if t == 1:
 				row.add_child(UiTheme.label("·", 15, Palette.DIM))
-			row.add_child(UiTheme.label(str(st.progress_of(sides[t]) if sides[t] >= 0 else 0), 15, Palette.team(t).lightened(0.45)))
+			var waits: int = st.glass_energy_of(sides[t]) if sides[t] >= 0 else 0
+			row.add_child(UiTheme.label(str(st.progress_of(sides[t]) + waits if sides[t] >= 0 else 0), 15, IN_GLASS if waits > 0 else Palette.team(t).lightened(0.45)))
 	return row
 
 
@@ -9662,9 +9787,14 @@ func _energy_note(events: Array[Dictionary]) -> void:
 		if st == null or (amount <= 0 and wasted <= 0):
 			continue
 		_energy_flash[st.id] = {"amount": amount, "player": who, "until": until, "start": Time.get_ticks_msec()}
+		# What came out of a glass is said with the glass (_glass_banner).
+		if JsonUtil.as_bool(e.get("glass", false)):
+			continue
 		var known: bool = st.revealed or local_slots.has(st.owner)
 		var text: String = "%s · %d/%d" % [_card_name(st.card_id) if known else "a hidden stage",
 			JsonUtil.as_int(e.get("progress", 0)), JsonUtil.as_int(e.get("goal", 0))]
+		if str(e.get("type", "")) == "glass_energy":
+			text = "%s · waits in the glass" % (_card_name(st.card_id) if known else "a hidden stage")
 		if wasted > 0:
 			text += " · %d lost" % wasted
 		if not order.has(who):
@@ -9813,15 +9943,19 @@ func _board_stage(st: StageState, slot: int) -> Control:
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			rows.add_child(row)
 			var amounts: Array[int] = []
+			# What waits in the glass of a Mirror stage shows pale, as the glass: it is not in the stage yet.
+			var glassy: Array[int] = [0, 0]
 			for t: int in 2:
 				amounts.append(st.progress_of(sides[t]) if sides[t] >= 0 else 0)
+			for p: PlayerState in state.players:
+				glassy[clampi(state.team_of(p.slot), 0, 1)] += st.glass_energy_of(p.slot)
 			var pips := HBoxContainer.new()
 			pips.add_theme_constant_override("separation", 1)
 			pips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			for t: int in 2:
-				var n: Label = UiTheme.label(str(amounts[t]), 16, Palette.team(t).lightened(0.45))
+				var n: Label = UiTheme.label(str(amounts[t] + glassy[t]), 16, IN_GLASS if glassy[t] > 0 else Palette.team(t).lightened(0.45))
 				n.custom_minimum_size = Vector2(11, 0)
 				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if t == 1 else HORIZONTAL_ALIGNMENT_LEFT
 				if t == 1:
@@ -9837,6 +9971,8 @@ func _board_stage(st: StageState, slot: int) -> Control:
 					c = Palette.team(0)
 				elif i >= goal - amounts[1]:
 					c = Palette.team(1)
+				elif i < amounts[0] + glassy[0] or i >= goal - amounts[1] - glassy[1]:
+					c = IN_GLASS
 				pip.color = c.darkened(0.5) if contested and c != Color(0.22, 0.22, 0.22) else c
 				pips.add_child(pip)
 	if lit:
@@ -9876,6 +10012,7 @@ func _board_stage(st: StageState, slot: int) -> Control:
 	elif state.settings.energy_claims():
 		if contested:
 			tile.tooltip_text += "\nContested: heroes of both sides stand on it, no energy goes in"
+		tile.tooltip_text += glass_tip(st)
 		for p: PlayerState in state.players:
 			if st.progress_of(p.slot) > 0:
 				tile.tooltip_text += "\n%s: %d of %d energy" % [player_name(p.slot), st.progress_of(p.slot), state.settings.stage_goal]

@@ -3,8 +3,8 @@ extends RefCounted
 ## Ground types a stage can turn its 7 hexes into (GDD 6). Ice and Mud change the slow-down;
 ## Ramp is a hill (balls slow going up, speed up going down, rest only near the top); Wind
 ## pushes rolling balls one way. Fire (Marko 2026-11-22) leaves the roll alone and burns: in the End phase each hero on
-## it takes 1 DMG. Mirror (Marko 2026-11-30) leaves the roll alone too, but one of the stage's six sides, drawn when
-## the stage is revealed, sends a ball that tries to cross it straight back the way it came (TerrainPhysics.mirror_blocks).
+## it takes 1 DMG. Mirror (Marko 2026-12-26) is a sheet of glass: the ball that rolls into the hero standing on it goes
+## straight back the way it came, once (RulesEngine.glass_heroes, BallBody.glass).
 ## The ids are also the terrain ids in the ground shader.
 
 enum Type { NONE, ICE, MUD, RAMP, WIND, FIRE, MIRROR }

@@ -1,15 +1,13 @@
 class_name JO1Looks
 extends RefCounted
 ## What the Team Bucciarati set puts on the table, as Marko picked it through mockups (2026-11-30 / 12-01,
-## docs/private/mockups/jo1-look/odabrano.md): Mirror B (silver edge), Virus Cloud B1 (poison tiles and floating
+## docs/private/mockups/jo1-look/odabrano.md): Virus Cloud B1 (poison tiles and floating
 ## spores), Zipper C2 (Sticky Fingers, opened wide), special cores A (the core chip with a sign) and Soft Wall A
-## (a pillow). Pictures are drawn from SVG at run time, so no file has to sit in the shared folder.
+## (a pillow). The glass of a Mirror stage is GlassFloor. Pictures are drawn from SVG at run time, so no file has to sit in the shared folder.
 ##
 ## Ground pictures are flat quads a little over the felt. Their SVG works in world units on the ground plane:
 ## svg x = world x, svg y = world z.
 
-const MIRROR_GLOW := Color("9fd2ff")
-const MIRROR_CORE := Color("f2fbff")
 const CLOUD_TILE := Color("5b1f8a")
 const CLOUD_EDGE := Color("c77dff")
 const CLOUD_INK := Color("1a0626")
@@ -102,76 +100,6 @@ static func tag(text: String, bg: Color, ink: Color, height: float = 0.5) -> Nod
 	root.add_child(chip)
 	root.add_child(label)
 	return root
-
-
-# --- Mirror B ---------------------------------------------------------------------------------------------
-
-## The silver edge of a Mirror stage: a bright line on the ground along each mirror edge, a soft glow round it,
-## and small sparkles that come and go along it. `edges` are pairs of world points (x, z).
-static func mirror(edges: Array[PackedVector2Array]) -> Node3D:
-	var root := Node3D.new()
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for e: PackedVector2Array in edges:
-		for p: Vector2 in e:
-			lo = lo.min(p)
-			hi = hi.max(p)
-	lo -= Vector2(0.3, 0.3)
-	hi += Vector2(0.3, 0.3)
-	var body: String = ""
-	for e: PackedVector2Array in edges:
-		body += '<line x1="%.4f" y1="%.4f" x2="%.4f" y2="%.4f" stroke="%s" stroke-opacity=".45" stroke-width=".26" stroke-linecap="round"/>' % [
-			e[0].x, e[0].y, e[1].x, e[1].y, _hex(MIRROR_GLOW)]
-	for e: PackedVector2Array in edges:
-		body += '<line x1="%.4f" y1="%.4f" x2="%.4f" y2="%.4f" stroke="%s" stroke-width=".1" stroke-linecap="round"/>' % [
-			e[0].x, e[0].y, e[1].x, e[1].y, _hex(MIRROR_CORE)]
-	root.add_child(ground(body, lo, hi, 0.05))
-	var sparkles := Sparkles.new()
-	sparkles.edges = edges
-	root.add_child(sparkles)
-	return root
-
-
-## The four-pointed sparkles along a mirror edge: each grows and fades on its own beat, then moves along.
-class Sparkles extends Node3D:
-	var edges: Array[PackedVector2Array] = []
-	var _stars: Array[Sprite3D] = []
-	var _phase: Array[float] = []
-	var _t: float = 0.0
-	static var _tex: Texture2D
-
-	func _ready() -> void:
-		if _tex == null:
-			_tex = JO1Looks.texture('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="-1 -1 2 2">'
-				+ '<path d="M0 -1L.22 -.22L1 0L.22 .22L0 1L-.22 .22L-1 0L-.22 -.22Z" fill="#fff"/></svg>')
-		var n: int = maxi(2, edges.size() * 2)
-		for i: int in n:
-			var s := Sprite3D.new()
-			s.texture = _tex
-			s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			s.shaded = false
-			s.pixel_size = 0.0035
-			s.modulate = Color(1, 1, 1, 0)
-			add_child(s)
-			_stars.append(s)
-			_phase.append(float(i) / n + randf() * 0.2)
-			_place(i)
-
-	func _place(i: int) -> void:
-		var e: PackedVector2Array = edges[i % edges.size()]
-		var p: Vector2 = e[0].lerp(e[1], randf_range(0.15, 0.85))
-		_stars[i].position = Vector3(p.x, 0.12 + randf() * 0.12, p.y)
-
-	func _process(delta: float) -> void:
-		_t += delta / 1.6
-		for i: int in _stars.size():
-			var k: float = fposmod(_t + _phase[i], 1.0)
-			var was: float = fposmod(_t - delta / 1.6 + _phase[i], 1.0)
-			if k < was:
-				_place(i)
-			var a: float = sin(k * PI)
-			_stars[i].modulate.a = a
-			_stars[i].scale = Vector3.ONE * (0.4 + a * 0.8)
 
 
 # --- Virus Cloud B1 ----------------------------------------------------------------------------------------

@@ -183,6 +183,13 @@ var _walking: Dictionary[String, bool] = {}
 var _stage_moves_shown: Dictionary = {}
 var _stage_move_due: Array[Dictionary] = []
 var _flying_stages: Dictionary[String, bool] = {}
+## The glass over the Mirror stages, by stage id (_sync_glass): what lies there, what is broken in the rules and waits for
+## its words, what a ball broke in this roll before the rules know, and where the energy is still on its way to the
+## edge (seconds left).
+var _glass: Dictionary[String, GlassFloor] = {}
+var _glass_waits: Dictionary[String, bool] = {}
+var _glass_struck: Dictionary[String, bool] = {}
+var _glass_pours: Dictionary[String, float] = {}
 var _carried: Dictionary[String, bool] = {}
 ## Companions a stage in the air holds where they were: those that ride it (true) and those it lands on (false).
 var _carried_comps: Dictionary[String, bool] = {}
@@ -398,6 +405,7 @@ func _ready() -> void:
 		net_client.move_refused.connect(func(_m: Dictionary, why: String) -> void: hud.toast(why, Palette.FG))
 		net_client.balls_received.connect(_on_net_balls)
 		net_client.mines_received.connect(_on_net_mines)
+		net_client.glass_received.connect(_glass_hit)
 		net_client.clocks_received.connect(_on_net_clocks)
 		net_client.paused_changed.connect(_on_net_pause)
 		net_client.player_changed.connect(func(_slot: int, name: String, on: bool) -> void:
@@ -653,6 +661,10 @@ func _build_balls() -> void:
 			Sound.play(get_tree(), "bump_wall" if wall else "bump_ball", strength))
 		b.went_out.connect(func(_ball: BallBody, _reason: String) -> void:
 			Sound.play(get_tree(), "ring_out"))
+		b.glass_struck.connect(func(on_it: BallBody, by: BallBody) -> void:
+			_glass_hit(on_it.ball_id, by.ball_id)
+			if net_role == "host":
+				net_host.send_glass(on_it.ball_id, by.ball_id))
 		v.settle()
 		_bodies[h.id] = b
 		_views[h.id] = v
@@ -687,6 +699,7 @@ func _build_bochet() -> void:
 	_bochet.eyes_on = GameSettings.effect("bochet_eyes")
 	hud.bochet = true
 	hud.ko_due.connect(_start_ko_holes)
+	hud.glass_due.connect(_play_glass)
 	arena.sink_table()
 	# Under the table his abyss (or the violet light), not the slab (Marko 2026-11-13).
 	add_child(TableFloor.make(arena, GameSettings.under_table()))
@@ -1722,6 +1735,7 @@ func _sync() -> void:
 	_update_presence()
 	_find_stage_moves()
 	world.terrain = engine.terrain(state)
+	_sync_glass()
 	arena.set_terrain(_shown_terrain())
 	world.zippers = engine.zipper_links(state)
 	_refresh_terrain_fx()
@@ -2343,11 +2357,16 @@ func _walk_card_name(h: HeroState) -> String:
 
 # --- A stage that is moved (Key of Vearn, picks P2 + A1, Marko 2026-12-11) -----------------------------------
 
-## The terrain the arena draws: the rules' own, less that of a stage in the air (it comes down with the stage).
+## The terrain the arena draws: the rules' own, less that of a stage in the air (it comes down with the stage), and the
+## glass as it shows (a ball has broken it already, or it breaks with its announcement).
 func _shown_terrain() -> TerrainMap:
-	if _flying_stages.is_empty():
+	if _flying_stages.is_empty() and _glass_waits.is_empty() and _glass_struck.is_empty():
 		return world.terrain
 	var shown: TerrainMap = engine.terrain(state)
+	for id: String in _glass_waits:
+		shown.set_patch(state.stage(id).center, Terrain.Type.MIRROR, state.map())
+	for id: String in _glass_struck:
+		shown.set_patch(state.stage(id).center, Terrain.Type.NONE, state.map())
 	for id: String in _flying_stages:
 		var st: StageState = state.stage(id)
 		if st != null:
@@ -3281,6 +3300,132 @@ func _update_held_core(delta: float) -> void:
 		_held_core.position = to
 	_held_core.visible = true
 	_held_core.position = _held_core.position.lerp(to, 1.0 - exp(-delta * 22.0))
+
+
+# --- Mirror stages: the glass (GDD 6, pick S1, Marko 2026-12-26) ---------------------------------------------
+
+## A sheet of glass (GlassFloor) lies over every Mirror stage whose glass is whole, as the state has it. One that broke
+## shows it with its words (MatchHud.glass_due), or has shown it already, as a ball ran into the hero on it.
+func _sync_glass() -> void:
+	for st: StageState in state.stages:
+		var g: GlassFloor = _glass.get(st.id)
+		if engine.whole_glass(st) and not _flying_stages.has(st.id):
+			if _glass_struck.has(st.id) and not _quiet:
+				continue
+			_glass_struck.erase(st.id)
+			_glass_waits.erase(st.id)
+			if g != null and g.center != st.center:
+				g.queue_free()
+				g = null
+			if g == null:
+				g = GlassFloor.new()
+				g.setup(st.center, arena.map.to_world(st.center), tuning.hex_size, _balls_in_glass)
+				add_child(g)
+				_glass[st.id] = g
+				if not _quiet:
+					g.appear()
+			var h: HeroState = engine.glass_holder(state, st)
+			if h != null:
+				g.hold(arena.map.to_world(h.hex), tuning.radius(engine.weight(h)), clampi(state.team_of(h.owner), 0, 1))
+				if state.turn >= st.glass_until:
+					g.due(_quiet)
+			var waits: int = 0
+			for slot: int in st.glass_energy:
+				waits += st.glass_energy[slot]
+			g.energy(waits, _quiet)
+			continue
+		_glass_struck.erase(st.id)
+		if g == null:
+			_glass_waits.erase(st.id)
+		elif _quiet or not st.glass_broken or _flying_stages.has(st.id):
+			# A jump, a claim, a stage on its way somewhere else: it is just not there.
+			g.queue_free()
+			_glass.erase(st.id)
+			_glass_waits.erase(st.id)
+		else:
+			_glass_waits[st.id] = true
+
+
+## What the glass mirrors: every ball on the table, as it is drawn.
+func _balls_in_glass() -> Array:
+	var out: Array = []
+	for id: String in _views:
+		var h: HeroState = state.hero(id)
+		var def: HeroDef = _hero_def(h.card_id) if h != null else null
+		var card: CardDef = engine.catalog.get_card(h.card_id) if h != null else null
+		out.append([_views[id], _bodies[id].radius(), def.ball_color if def != null else Palette.hero(card.color if card != null else ""),
+			h != null and h.is_on_map() and _bodies[id].visible and _views[id].visible])
+	return out
+
+
+## The ball of `by` has just run into `hero` on its glass: it breaks now, in the middle of the roll.
+func _glass_hit(hero: String, by: String) -> void:
+	for st: StageState in state.stages:
+		if st.glass_hero != hero or not _glass.has(st.id) or _glass_waits.has(st.id):
+			continue
+		_glass_struck[st.id] = true
+		hud.glass_struck(st)
+		_break_floor(st.id, by)
+
+
+## The words for it are up (or there are none): the glass that broke in the rules breaks on the table.
+func _play_glass(id: String) -> void:
+	if not _glass_waits.has(id):
+		return
+	_glass_waits.erase(id)
+	var e: Dictionary = {}
+	for i: int in range(state.log.size() - 1, -1, -1):
+		if ["glass_broken", "glass_gone"].has(str(state.log[i].get("type", ""))) and str(state.log[i].get("stage", "")) == id:
+			e = state.log[i]
+			break
+	if str(e.get("type", "")) != "glass_gone":
+		_break_floor(id, str(e.get("by", "")))
+		return
+	var st: StageState = state.stage(id)
+	var g: GlassFloor = _glass[id]
+	_glass.erase(id)
+	arena.set_terrain(_shown_terrain())
+	cam.shake(0.12, 0.15)
+	Sound.play(get_tree(), "glass", 0.6)
+	g.give_way(_ring_places(st, g.count))
+	_glass_pours[id] = GlassFloor.POURED
+
+
+func _break_floor(id: String, by: String) -> void:
+	var g: GlassFloor = _glass[id]
+	_glass.erase(id)
+	arena.set_terrain(_shown_terrain())
+	var st: StageState = state.stage(id)
+	var push := Vector2.ZERO
+	if _bodies.has(by) and _bodies.has(st.glass_hero):
+		var to: Vector3 = _bodies[by].global_position - _bodies[st.glass_hero].global_position
+		push = Vector2(to.x, to.z).normalized() * 0.4
+	cam.shake(0.3, 0.25)
+	Sound.play(get_tree(), "glass")
+	g.shatter(push)
+
+
+## The `n` places in the edge of the stage that the energy out of the glass takes: the newest of the side it is of, as
+## _update_gauges draws them.
+func _ring_places(st: StageState, n: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var h: HeroState = state.hero(st.glass_hero)
+	var team: int = clampi(state.team_of(h.owner), 0, 1) if h != null else 0
+	var ring: bool = state.settings.shared_ring()
+	var path: PackedVector2Array = _stage_ring(st, team == 1 and not ring)
+	var edges: int = path.size() / 2 if ring else path.size() / 4
+	var goal: float = float(maxi(state.settings.stage_goal, 1))
+	var have: int = 0
+	for slot: int in st.progress:
+		if clampi(state.team_of(slot), 0, 1) == team:
+			have += st.progress[slot]
+	for i: int in n:
+		var part: float = clampf((maxi(have - n, 0) + i + 0.5) / goal, 0.0, 0.999)
+		if ring and team == 1:
+			part = 0.999 - part
+		var at: float = part * edges
+		out.append(path[int(at) * 2].lerp(path[int(at) * 2 + 1], fposmod(at, 1.0)))
+	return out
 
 
 # --- tokens and marks ----------------------------------------------------------
@@ -4493,6 +4638,9 @@ func _throw_all() -> void:
 	_kicked = PackedStringArray()
 	_launching = false
 	_open_core_field()
+	# The heroes that stand on glass: the first ball into one goes straight back.
+	for id: String in engine.glass_heroes(state):
+		_bodies[id].glass = true
 	if throws.is_empty() or not _runner.start_many(throws):
 		_on_roll_finished(RollOutcome.new())
 		return
@@ -4613,6 +4761,8 @@ func _on_roll_finished(o: RollOutcome) -> void:
 	if _core_field != null:
 		_core_field.report(o)
 		_core_field = null
+	for id: String in _bodies:
+		_bodies[id].glass = false
 	var err: String
 	if _knocking:
 		_knocking = false
@@ -4723,7 +4873,7 @@ func _update_energy_ghost() -> void:
 	for id: String in JsonUtil.as_strings(pv["stages"]):
 		var st: StageState = state.stage(id)
 		var n: int = JsonUtil.as_int(split.get(id, 0))
-		if st == null or not st.placed or st.is_claimed() or n <= 0:
+		if st == null or not st.placed or st.is_claimed() or n <= 0 or engine.glass_holder(state, st) != null:
 			continue
 		var fx: Dictionary = hud.energy_effect(st, who, n, goal)
 		var gain: int = JsonUtil.as_int(fx["fill"]) + JsonUtil.as_int(fx["take"])
@@ -4799,6 +4949,15 @@ func _update_gauges(delta: float) -> void:
 			want[clampi(state.team_of(slot), 0, 1)] += float(st.progress[slot])
 		# A stage seen for the first time (a loaded match, a replay jumping) starts where it is.
 		var shown: PackedFloat32Array = _gauge_shown.get(st.id, want)
+		# What the glass held is not there before it has gone over.
+		if _glass_waits.has(st.id):
+			want = shown.duplicate()
+		elif _glass_pours.has(st.id):
+			want = shown.duplicate()
+			_glass_pours[st.id] -= delta
+			if _glass_pours[st.id] <= 0.0:
+				_glass_pours.erase(st.id)
+			moving = true
 		for t: int in 2:
 			if not is_equal_approx(shown[t], want[t]):
 				shown[t] = move_toward(shown[t], want[t], GAUGE_SPEED * delta)
@@ -4926,6 +5085,9 @@ func _process(delta: float) -> void:
 		# bands of its moment are gone.
 		if not _ko_due.is_empty() and not hud.is_announcing():
 			_start_ko_holes()
+	if not _glass_waits.is_empty() and not hud.is_announcing():
+		for id: String in _glass_waits.keys():
+			_play_glass(id)
 	for id: String in _views:
 		_place_view(id)
 	for id: String in _comp_tokens:
@@ -5078,6 +5240,7 @@ func _show_at_once() -> void:
 	_stage_moves_shown.clear()
 	_stage_move_due.clear()
 	_gauge_shown.clear()
+	_glass_pours.clear()
 	_cam_battle_key = ""
 	if hud.battle_cam:
 		hud.battle_cam = false
@@ -5141,6 +5304,11 @@ func _play_roll(o: RollOutcome) -> void:
 				_views[id].roll(p - b.global_position)
 			b.global_position = p
 			_touch_cores(id, p)
+			for x: Dictionary in o.glass_hits:
+				var on_it: BallBody = _bodies.get(str(x.get("hero", "")))
+				if str(x.get("ball", "")) == id and on_it != null \
+						and Vector2(on_it.global_position.x - p.x, on_it.global_position.z - p.z).length() < on_it.radius() + b.radius() + 0.12:
+					_glass_hit(on_it.ball_id, id)
 	if not balls.is_empty():
 		await get_tree().create_timer(0.15).timeout
 	if run == _replay_run:
@@ -8204,8 +8372,8 @@ func demo_claims() -> void:
 	_sync()
 
 
-## Screenshot helper (2026-11-30): what the Team Bucciarati mechanics put on the table: a Mirror stage with its
-## mirror side, a Ladybug Core and an Arrow Core, a Virus Cloud, a pair of Zippers and a soft wall.
+## Screenshot helper (2026-11-30): what the Team Bucciarati mechanics put on the table: a Mirror stage under
+## its glass, a Ladybug Core and an Arrow Core, a Virus Cloud, a pair of Zippers and a soft wall.
 func demo_jo1_table() -> void:
 	_demo = true
 	var st: StageState = state.stages[0]

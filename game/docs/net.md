@@ -31,6 +31,7 @@ without a scene; nothing else changes.
 | host | `speed` | speed | a replay watched together: the speed of the host's clock, 0 = paused |
 | host | `refused` | move, reason | the engine (or the seat check) said no |
 | host | `mines` | core, mines: [{kind, owner}] | a ball has just set off the mines under this core. Mines are their owner's secret, so a guest cannot know of the others' until now; it plays them as its own ball gets there |
+| host | `glass` | hero, ball | a ball has just run into the hero on a Mirror stage's glass: it breaks on every screen now, the state follows with the roll |
 | host | `balls` | p: {hero id: [x, y, z]} | ~20 Hz while the host's physics runs (unreliable) |
 | host | `roll` | RollOutcome dict | the roll ended; the paths are for drawing |
 | both | `dice` | slot (host) | who starts: a player threw its two balls. The guest says it without a slot, the host passes every throw on to all; each screen waits for the players at other computers (a seat that says nothing is thrown for after 16 s). The numbers come from the seed |

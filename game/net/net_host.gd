@@ -391,6 +391,11 @@ func send_balls(positions: Dictionary) -> void:
 	link.broadcast_fast({"t": NetProtocol.BALLS, "p": positions})
 
 
+## The ball `ball` has just rolled into the hero on the glass of a Mirror stage and broken it.
+func send_glass(hero: String, ball: String) -> void:
+	link.broadcast({"t": NetProtocol.GLASS, "hero": hero, "ball": ball})
+
+
 ## A ball has just set off the mines under `core` ([{"kind", "owner"}]). A guest does not know the mines of the others,
 ## and its balls are about to show what they did.
 func send_mines(core: String, mines: Array) -> void:

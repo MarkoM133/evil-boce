@@ -5,6 +5,9 @@ extends RefCounted
 
 enum Area { MAP, STRIP, VOID }
 
+## How far from the ball on glass another one turns back, so that the physics never sees them touch.
+const GLASS_GAP: float = 0.03
+
 var tuning: PhysicsTuning
 
 
@@ -76,9 +79,24 @@ func on_zipper(_pos: Vector3) -> bool:
 	return false
 
 
-## Whether a mirror side lies between the two points (a Mirror stage): a rolling ball of radius `reach` may not cross it.
-func mirror_between(_from: Vector3, _to: Vector3, _reach: float = 0.0) -> bool:
-	return false
+## The ball standing on a Mirror stage's glass that `ball` would run into on its way from `from` to `to`, or null.
+func glass_ahead(_ball: BallBody, _from: Vector3, _to: Vector3) -> BallBody:
+	return null
+
+
+## The same among `others`: a resting ball on glass whose edge the rolling one reaches while it comes closer.
+static func glass_among(others: Array[BallBody], ball: BallBody, from: Vector3, to: Vector3) -> BallBody:
+	for b: BallBody in others:
+		if b == ball or not b.glass or not b.in_play() or b.motion != BallBody.Motion.RESTING:
+			continue
+		var at := Vector2(b.global_position.x, b.global_position.z)
+		var a := Vector2(from.x, from.z)
+		var z := Vector2(to.x, to.z)
+		if (at - a).dot(z - a) <= 0.0:
+			continue
+		if Geometry2D.get_closest_point_to_segment(at, a, z).distance_to(at) <= b.radius() + ball.radius() + GLASS_GAP:
+			return b
+	return null
 
 
 ## Height of the ground here (a hill), for drawing the ball on top of it.
