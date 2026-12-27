@@ -778,6 +778,8 @@ Things the GDD does not spell out; each is one line to confirm or veto.
    graveyard when an evolution comes or goes (`_drop_unfit_equipment`). A record still carries
    the list of described tags, which no longer changes how it replays (its own heroes and
    evolutions carry the tags its cards were played by). `{Sword}` effects count equipment cards, never a hero's trait.
+   (2026-12-27) A line "X can play {Tag} cards of any color" (ANY_COLOR) on a hero, or on its Evolution in the deck,
+   lets {Tag} cards of the other colours into the deck; the first tag must still fit that hero.
    (2026-11-15) "&" joins traits too, and heroes with traits: each part is a hero first, else a
    trait, and any one of them is enough ("Mage & Brave Hero", "Dai & Mage"). `kind_of` gives
    `heroes`, `traits` and `unknown` for every tag; the kinds are heroes (only heroes), trait (only

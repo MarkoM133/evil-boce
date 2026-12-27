@@ -134,6 +134,18 @@ export function tagsGiven(card) {
   return [...new Set(out)];
 }
 
+// Tagovi čije karte heroj ove karte smije igrati u svakoj boji ("X can play {Tag} cards of any color", fx ANY_COLOR).
+export function anyColorTags(card) {
+  const out = [];
+  for (const m of String(card?.fx ?? '').matchAll(/\bANY_COLOR\s+\{([^}]+)\}/g)) out.push(m[1].trim());
+  if (!out.length) for (const m of String(card?.text ?? '').matchAll(/\bcan play \{([^}]+)\} cards of any colou?r/gi)) out.push(m[1].trim());
+  return [...new Set(out)];
+}
+
+// Dio taga spojenog s "&" broji se kao taj tag, isto kao CardDef.has_trait u igri.
+const carries = (card, tag) => (card?.traits ?? []).some(t => norm(t) === norm(tag) || norm(t).split(HERO_JOIN).some(p => p.trim() === norm(tag)));
+const anyColorFor = (by, card) => anyColorTags(by).some(t => carries(card, t));
+
 const givesAny = (card, traits) => tagsGiven(card).some(g => traits.some(t => norm(t) === norm(g)));
 
 // Smije li karta u deck s ovim herojima (id-evi) i ovim Evolution kartama u decku (id-evi). Uz Evolution karte popis smije
@@ -145,16 +157,22 @@ export function deckVerdict(db, card, heroIds, evolutionIds = []) {
   const ids = new Map(db.cards.map(c => [c.id, c]));
   const heroes = heroIds.map(id => ids.get(id)).filter(Boolean);
   const evos = evolutionIds.map(id => ids.get(id)).filter(Boolean);
-  const colors = new Set(heroes.map(h => h.color));
   if (card.type === 'Evolution') {
     return heroes.some(h => h.name === card.hero)
       ? { ok: true, why: '', needs: [] }
       : { ok: false, why: `Evolution for a hero who isn't in the deck`, needs: [] };
   }
-  const colorless = isColorless(card);
-  if (!colorless && !colors.has(card.color)) return { ok: false, why: `color ${card.color} is not a color of the chosen heroes`, needs: [] };
+  // A hero takes cards of its color, colorless ones, and those a line of its own card or of its Evolution in the deck
+  // opens in every color (2026-12-27).
+  const same = heroes.filter(h => isColorless(card) || h.color === card.color || anyColorFor(h, card) ||
+    evos.some(e => e.type === 'Evolution' && e.hero === h.name && anyColorFor(e, card)));
+  if (!same.length) {
+    const opens = db.cards.filter(e => !e.deleted && e.type === 'Evolution' && heroes.some(h => h.name === e.hero) && anyColorFor(e, card) &&
+      deckVerdict(db, card, heroIds, [...evolutionIds, e.id]).ok);
+    if (opens.length) return { ok: false, why: `Requires ${opens.map(e => e.name).join(' or ')}`, needs: opens.map(e => e.id) };
+    return { ok: false, why: `color ${card.color} is not a color of the chosen heroes`, needs: [] };
+  }
   const kind = firstTag(db, card);
-  const same = colorless ? heroes : heroes.filter(h => h.color === card.color);
   if (kind.kind === GENERAL) return { ok: true, why: '', needs: [] };
   if (kind.kind === HEROES || kind.kind === TRAIT || kind.kind === MIXED) {
     // A hero named in the tag, or one that carries one of its traits (on its card or on an Evolution in the deck).

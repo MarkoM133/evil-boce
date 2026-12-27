@@ -1,5 +1,5 @@
 {
-  "about": "The first tag rule (2026-10-26) on invented cards: the game (test_first_tag.gd) and the web app (test/tags.test.mjs) must give the same answers. Colorless cards (color None, 2026-11-01) go with heroes of any colour; the first tag still counts. \"&\" joins tags and heroes with tags too (2026-11-15): any one of the parts is enough. Since 2026-11-16 there is no trait list: any tag a Hero or an Evolution card carries may be a first tag (Crew A, which only Alfa carries).",
+  "about": "The first tag rule (2026-10-26) on invented cards: the game (test_first_tag.gd) and the web app (test/tags.test.mjs) must give the same answers. Colorless cards (color None, 2026-11-01) go with heroes of any colour; the first tag still counts. \"&\" joins tags and heroes with tags too (2026-11-15): any one of the parts is enough. Since 2026-11-16 there is no trait list: any tag a Hero or an Evolution card carries may be a first tag (Crew A, which only Alfa carries). A line \"can play {Tag} cards of any color\" on a hero or on its Evolution in the deck opens the other colours for that tag (2026-12-27).",
   "cards": [
     {
       "id": "H-ALF",
@@ -254,6 +254,47 @@
         "Alfa"
       ],
       "text": "The equipped Hero gains {Stand}."
+    },
+    {
+      "id": "H-FOX",
+      "name": "Foxtrot",
+      "type": "Hero",
+      "color": "White",
+      "traits": [
+        "Sage"
+      ]
+    },
+    {
+      "id": "E-FOX",
+      "name": "Foxtrot, Scholar",
+      "type": "Evolution",
+      "color": "White",
+      "hero": "Foxtrot",
+      "traits": [
+        "Sage",
+        "Elder"
+      ],
+      "fx": "PASSIVE: ANY_COLOR {Sage}",
+      "fxStatus": "ok"
+    },
+    {
+      "id": "C-SAGE",
+      "name": "Green Sage",
+      "type": "Action",
+      "color": "Green",
+      "traits": [
+        "Sage"
+      ]
+    },
+    {
+      "id": "C-SAGE-ECHO",
+      "name": "Echo's Sage",
+      "type": "Action",
+      "color": "Green",
+      "traits": [
+        "Echo",
+        "Sage"
+      ]
     }
   ],
   "kinds": [
@@ -742,6 +783,69 @@
       "card": "C-STAND",
       "ok": true,
       "why": "the card that gives Stand is in the deck (Marko 2026-11-22)"
+    },
+    {
+      "heroes": [
+        "H-FOX",
+        "H-CHA"
+      ],
+      "evolutions": [],
+      "card": "C-SAGE",
+      "ok": false,
+      "needs": "E-FOX",
+      "why": "Green, and no Green hero: the evolution opens it",
+      "says": "Requires Foxtrot, Scholar"
+    },
+    {
+      "heroes": [
+        "H-FOX",
+        "H-CHA"
+      ],
+      "evolutions": [
+        "E-FOX"
+      ],
+      "card": "C-SAGE",
+      "ok": true,
+      "why": "any Sage card, whatever its color"
+    },
+    {
+      "heroes": [
+        "H-FOX",
+        "H-CHA"
+      ],
+      "evolutions": [
+        "E-FOX"
+      ],
+      "card": "C-GEN-G",
+      "ok": false,
+      "why": "not a Sage card",
+      "says": "color Green is not a color of the chosen heroes"
+    },
+    {
+      "heroes": [
+        "H-FOX",
+        "H-CHA"
+      ],
+      "evolutions": [
+        "E-FOX"
+      ],
+      "card": "C-SAGE-ECHO",
+      "ok": false,
+      "why": "a Sage card, but its first tag is another hero",
+      "says": "only for Echo"
+    },
+    {
+      "heroes": [
+        "H-ALF",
+        "H-CHA"
+      ],
+      "evolutions": [
+        "E-FOX"
+      ],
+      "card": "C-SAGE",
+      "ok": false,
+      "why": "the evolution's hero is not in the deck",
+      "says": "color Green is not a color of the chosen heroes"
     }
   ]
 }

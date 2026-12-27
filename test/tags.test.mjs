@@ -43,7 +43,7 @@ test('upozorenja pri uvozu i pokrivenost', async () => {
   const cov = coverage(d);
   const alfa = cov.find(r => r.id === 'H-ALF');
   assert.ok(alfa.signature >= 2 && alfa.general >= 1 && alfa.trait >= 1, JSON.stringify(alfa));
-  assert.equal(alfa.pairs, 6, 'four other heroes make six pairs');
+  assert.equal(alfa.pairs, 10, 'five other heroes make ten pairs');
 });
 
 // Colorless (2026-11-01): samo u web appu dok igra to ne zna; zajednički slučajevi s igrom dolaze s njezinom izvedbom.

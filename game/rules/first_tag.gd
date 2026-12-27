@@ -132,19 +132,32 @@ static func deck_verdict(catalog: CardCatalog, card: CardDef, heroes: Array[Card
 	# A token is made by another card in play (GDD 10, 2026-11-14): no deck, pack or sideboard takes it.
 	if card.token:
 		return _no("a token is never in a deck")
-	var colors := PackedStringArray()
 	var names := PackedStringArray()
 	for h: CardDef in heroes:
-		colors.append(h.color)
 		names.append(h.name)
 	if card.type == "Evolution":
 		if names.has(card.hero):
 			return _ok()
 		return _no("Evolution for a hero who isn't in the deck")
-	if not card.is_colorless() and not colors.has(card.color):
+	# A hero takes cards of its colour, colourless ones, and those a line of its own card or of its Evolution in the
+	# deck opens in every colour (ANY_COLOR, 2026-12-27).
+	var same: Array[CardDef] = heroes.filter(func(h: CardDef) -> bool: return card.plays_for_color(h.color) or any_color(h, card) \
+			or evolutions.any(func(e: CardDef) -> bool: return e.type == "Evolution" and e.hero == h.name and any_color(e, card)))
+	if same.is_empty():
+		var opens := PackedStringArray()
+		var opens_names := PackedStringArray()
+		for e: CardDef in catalog.of_type("Evolution"):
+			if not names.has(e.hero) or not any_color(e, card):
+				continue
+			var with: Array[CardDef] = evolutions.duplicate()
+			with.append(e)
+			if JsonUtil.as_bool(deck_verdict(catalog, card, heroes, with)["ok"]):
+				opens.append(e.id)
+				opens_names.append(e.name)
+		if not opens.is_empty():
+			return {"ok": false, "why": "Requires %s" % " or ".join(opens_names), "needs": opens}
 		return _no("color %s is not a color of the chosen heroes" % card.color)
 	var k: Dictionary = kind_of(catalog, card)
-	var same: Array[CardDef] = heroes.filter(func(h: CardDef) -> bool: return card.plays_for_color(h.color))
 	var same_names := PackedStringArray()
 	for h: CardDef in same:
 		same_names.append(h.name)
@@ -215,6 +228,18 @@ static func tags_given(card: CardDef) -> PackedStringArray:
 				if not args.is_empty():
 					out.append(args[0].trim_prefix("{").trim_suffix("}"))
 	return out
+
+
+## Does a line of `by` (a hero's card or an Evolution) let its hero play `card` whatever its colour (ANY_COLOR {Tag})?
+static func any_color(by: CardDef, card: CardDef) -> bool:
+	for e: FxEffect in by.effects:
+		for a: Dictionary in e.actions:
+			if str(a.get("verb", "")) != "ANY_COLOR":
+				continue
+			var args: PackedStringArray = JsonUtil.as_strings(a.get("args", []))
+			if not args.is_empty() and card.has_trait(args[0].trim_prefix("{").trim_suffix("}")):
+				return true
+	return false
 
 
 static func _gives_any(card: CardDef, traits: PackedStringArray) -> bool:

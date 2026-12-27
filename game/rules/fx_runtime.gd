@@ -961,7 +961,6 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 	return false
 
 
-## Is the card called that ("{Red Blade}")? Upper and lower case are the same.
 ## Does a passive of a card on `h` (its own, an Evolution, an Equipment) say this of `card`: ANY_COLOR or BAN_TAG
 ## with a tag the card carries?
 func tag_passive(s: GameState, h: HeroState, verb: String, card: CardDef) -> bool:
@@ -1031,6 +1030,7 @@ func _hero_after(s: GameState, ctx: Dictionary, args: PackedStringArray, word: S
 	return null
 
 
+## Is the card called that ("{Red Blade}")? Upper and lower case are the same.
 static func _named(card: CardDef, name: String) -> bool:
 	return card != null and card.name.strip_edges().to_lower() == name.trim_prefix("{").trim_suffix("}").strip_edges().to_lower()
 
