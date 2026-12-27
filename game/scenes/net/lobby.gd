@@ -891,6 +891,12 @@ func demo_rules() -> void:
 	_rules.open_rules()
 
 
+## MATCH RULES with MORE RULES open, the spent cores and mines among them.
+func demo_rules_more() -> void:
+	_rules._rules_more = true
+	demo_rules()
+
+
 func demo_maps() -> void:
 	demo_room()
 	_rules.open_map_picker()

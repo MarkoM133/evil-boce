@@ -241,6 +241,7 @@ func _build_interface(col: VBoxContainer) -> void:
 	ban.item_selected.connect(func(i: int) -> void: _store("display", "banners", GameSettings.BANNER_MODES[i]))
 	var look := _option(col, "Heroes in battle banners", ["Figures", "Portraits"], GameSettings.BATTLE_LOOKS.find(GameSettings.battle_look()))
 	look.item_selected.connect(func(i: int) -> void: _store("display", "battle_look", GameSettings.BATTLE_LOOKS[i]))
+	_hint(col, "Who stands in the banners of a battle: the pixel figures or the portraits.")
 
 
 func _build_graphics(col: VBoxContainer) -> void:
