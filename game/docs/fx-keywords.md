@@ -485,7 +485,7 @@ Equipment, all of it on one hero. "You have every part on the table: pay and fir
 `table_combo {combo, hero?}` in any card round when the player is to act; it costs the combo's X and each combo
 fires at most once a turn. `RulesEngine.table_combo_options(s, slot)` lists what could fire now.
 
-SELF is the hero that wears the combo's Equipment (with no Equipment in it: the hero the move names, or the
+SELF is the hero that wears the combo's Equipment (with no Equipment in it: always the
 activated one). Its lines read in two ways:
 
 - **`PLAY` lines run when it fires.** The cards stay on the table unless a line sends them away:

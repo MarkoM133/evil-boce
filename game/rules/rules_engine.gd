@@ -6281,8 +6281,8 @@ func table_combo_parts_on(s: GameState, slot: int, combo: CardDef, h: HeroState)
 	return true
 
 
-## The hero a table combo of `slot` is for: the one that wears its Equipment; with no Equipment in it, the hero
-## asked for, or the activated one. Null when its cards are not all on the table.
+## The hero a table combo of `slot` is for: the one that wears its Equipment; with no Equipment in it, always the
+## activated one (Marko 2026-12-27), as for a card from the hand. Null when its cards are not all on the table.
 func table_combo_hero(s: GameState, slot: int, combo: CardDef, asked: String = "") -> HeroState:
 	if combo == null or combo.type != "Combo" or combo.combo_kind != "table":
 		return null
@@ -6294,9 +6294,11 @@ func table_combo_hero(s: GameState, slot: int, combo: CardDef, asked: String = "
 	for h: HeroState in s.heroes_of(slot):
 		if not h.is_on_map() or h.is_hidden() or not table_combo_parts_on(s, slot, combo, h):
 			continue
+		if not worn and h.id != str(s.active.get(slot, "")):
+			continue
 		if h.id == asked:
 			return h
-		if first == null or (not worn and h.id == str(s.active.get(slot, ""))):
+		if first == null:
 			first = h
 	return first if asked.is_empty() or worn else null
 

@@ -29,7 +29,4 @@ Marko je 25. 12. odgovorio na sve osim zadnje stavke; odluke su u GDD-u 10a i u 
 
 ## Revizija karata (pravila u engineu od 27. 12. 2026)
 
-Engine je ovdje morao sam odlučiti; precrtaj što ne valja (isto je u `rules.md`, "The card rework").
-
-- **Table combo bez equipmenta** (samo Assisti): za heroja kojeg igrač odabere, inače aktiviranog.
-
+Marko je 27. 12. odgovorio na sve; odluke su u GDD-u i u `rules.md`, "The card rework".

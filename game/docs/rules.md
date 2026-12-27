@@ -670,7 +670,7 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
 2. Looking for mines "finds" only mines the player did not know of: not its own, nor one it has looked at before (Marko 2026-12-27).
 3. A core turned into a Ladybug is never one of Bochet's, and comes back on a random empty hex.
 4. Each table combo fires at most once a turn; two different ones may both fire in a turn.
-5. A table combo with no Equipment in it is for the hero the move names, or the activated one.
+5. A table combo with no Equipment in it is always for the activated hero (Marko 2026-12-27).
 6. Of two friendly heroes as near to the cook, the one with less HP eats (without a table to say who was nearer).
 7. A third meal is not made: `MEAL 2` with one lying makes one, with two lying the card is not played.
 8. A shot is stopped by a wall, a hero or a companion on the straight line of hexes; it has no range.
