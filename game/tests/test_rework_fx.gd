@@ -270,6 +270,9 @@ func test_looking_under_the_cores_draws_a_card_when_no_mine_is_found() -> void:
 	assert_eq(_play(s, 0, "TR-002"), "")
 	assert_eq(s.player(0).hand.size(), hand, "a mine found: no card")
 	assert_true(RulesEngine.mine_known(s.mines[0], 0))
+	# Looked at again it is nothing new: a card.
+	assert_eq(engine.look_for_mines(s, 0, [c.id]), 0)
+	assert_eq(engine.look_for_mines(s, 1, [c.id]), 0, "nor for whoever laid it")
 
 
 func test_looking_for_mines_is_not_played_with_no_core_in_range() -> void:

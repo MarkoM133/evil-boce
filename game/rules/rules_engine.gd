@@ -4016,10 +4016,10 @@ func look_for_mines(s: GameState, slot: int, cores: Array) -> int:
 	var found: int = 0
 	for id: Variant in cores:
 		for m: Dictionary in mines_under(s, str(id)):
-			# Its own mines it knows: what it finds are the others'.
-			if JsonUtil.as_int(m.get("owner", -1), -1) != slot:
-				found += 1
+			# A find is a mine it did not know of: not its own, nor one it has looked at before (Marko 2026-12-27).
 			if not mine_known(m, slot):
+				if not JsonUtil.as_bool(m.get("shown", false)):
+					found += 1
 				var seen: Array = JsonUtil.as_array(m.get("seen_by", []))
 				seen.append(slot)
 				m["seen_by"] = seen

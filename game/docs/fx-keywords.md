@@ -450,7 +450,7 @@ when there is nobody to pick; what came before it has already happened.
 
 | card text | fx |
 |---|---|
-| "Look for Mines under all Cores in Range. If you find none, draw 1 card." | `PREROLL RANGE: REVEAL_CORE; DRAW ME 1 IF_NONE` (with spent cores REVEAL_CORE counts the opponents' mines under the cores it looked at; the player's own are no find. With no core in range the card is not played) |
+| "Look for Mines under all Cores in Range. If you find none, draw 1 card." | `PREROLL RANGE: REVEAL_CORE; DRAW ME 1 IF_NONE` (with spent cores REVEAL_CORE counts the mines under the cores it looked at that the player did not know of: not its own, nor one it has seen before. With no core in range the card is not played) |
 | "X may deactivate up to 2 Cores. If she deactivates 1, she heals 3 HP. If she deactivates 2, she heals 3 HP, an Opponent's Hero in Range takes 3 DMG, and both Cores land on random empty spaces." | `POSTROLL ONCE OPTIONAL RANGE: DEACTIVATE_CORE SELF 2 UPTO; HEAL SELF 3 IF_COUNT 1; DAMAGE ENEMY 3 IF_COUNT 2; SCATTER_CORES IF_COUNT 2` |
 
 Such an ability is offered only when one of its steps would do something with the cores its hero has (one core at

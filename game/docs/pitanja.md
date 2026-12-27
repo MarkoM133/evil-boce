@@ -31,12 +31,5 @@ Marko je 25. 12. odgovorio na sve osim zadnje stavke; odluke su u GDD-u 10a i u 
 
 Engine je ovdje morao sam odlučiti; precrtaj što ne valja (isto je u `rules.md`, "The card rework").
 
-- **Traženje mina, „If you find none”:** broje se samo tuđe mine; vlastita ispod corea nije nalaz, pa karta svejedno vuče.
-- **Core pretvoren u bubamaru:** Bochetov core se ne može pretvoriti; obični se nakon bubamare vrati na nasumično prazno polje.
-- **Table combo, „jednom po turnu”:** svaki combo najviše jednom po turnu; dva različita smiju oba isti turn.
 - **Table combo bez equipmenta** (samo Assisti): za heroja kojeg igrač odabere, inače aktiviranog.
-- **Jelo, dva prijatelja jednako blizu kuharu:** jede onaj s manje HP-a (samo kad stol ne zna tko je bio bliže).
-- **Treće jelo:** ne nastaje. Karta za 2 jela uz jedno na stolu napravi jedno; uz dva se ne može odigrati.
-- **Metak u ravnoj liniji:** zaustavlja ga zid, heroj ili pratilac na ravnoj liniji polja; nema dometa.
-- **Zaustavljena karta („it has no effect”):** propadne joj cijeli tekst; brojke u kutiji i plaćena cijena ostaju.
 

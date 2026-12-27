@@ -667,7 +667,7 @@ windows, `_leap`, `_draw_shot_lines` and `_sync_extra` in `match.gd` the rest. T
 Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`):
 
 1. "Once Per Turn" on a stage line that answers a core being used is once a turn for each player.
-2. Looking for mines "finds" only other players' mines; the player's own are no find.
+2. Looking for mines "finds" only mines the player did not know of: not its own, nor one it has looked at before (Marko 2026-12-27).
 3. A core turned into a Ladybug is never one of Bochet's, and comes back on a random empty hex.
 4. Each table combo fires at most once a turn; two different ones may both fire in a turn.
 5. A table combo with no Equipment in it is for the hero the move names, or the activated one.
