@@ -32,8 +32,13 @@
       "heroes.p0:TA-008.turn_bonus.dmg": 2,
       "heroes.p0:TA-008.turn_bonus.pwr": 4000,
       "players.p0.inventory": {"$size": 2},
+      "pending.0.type": "return_core",
+      "pending.1.type": "return_core",
       "to_act": 1
     }},
+    {"move": {"type": "return_core", "player": 0, "core": "core:p1:1", "hex": [3, 8]}},
+    {"move": {"type": "return_core", "player": 0, "core": "core:p1:2", "hex": [3, 9]}},
+    {"expect": {"players.p0.inventory": {"$size": 0}}},
     {"move": {"type": "pass", "player": 1}},
     {"move": {"type": "pass", "player": 0}},
     {"expect": {"battles.0.winner_team": 0, "pending.0.type": "damage", "pending.0.amount": 5}},

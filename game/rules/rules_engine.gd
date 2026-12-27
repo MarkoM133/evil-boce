@@ -675,6 +675,21 @@ func _apply_card_round_move(s: GameState, m: Move) -> String:
 			var asked: CardDef = catalog.get_card(m.str_arg("card"))
 			if asked == null or asked.type != "Assist":
 				return PASS_ONLY_WHY
+		# Several of one token as one play ("You may play any number of them at once."): tried on a copy first, so
+		# either all of them go or none.
+		var volley: int = JsonUtil.as_int(m.data.get("count", 1), 1)
+		if volley > 1:
+			var bad: String = salvo_error(s, m.player, m.str_arg("card"), volley)
+			if bad.is_empty():
+				var copy: GameState = GameState.from_dict(s.to_dict())
+				for _i: int in volley:
+					if bad.is_empty():
+						bad = _play_card(copy, m)
+			if not bad.is_empty():
+				return bad
+			s.event("salvo", {"player": m.player, "card": m.str_arg("card"), "hero": m.str_arg("hero"), "count": volley})
+			for _i: int in volley - 1:
+				_play_card(s, m)
 		var err: String = _play_card(s, m)
 		if not err.is_empty():
 			return err
@@ -804,6 +819,10 @@ func _apply_decision(s: GameState, m: Move) -> String:
 			if not err.is_empty():
 				s.pending = trial
 				return err
+			# A core the effect took off after its choice ("deactivate up to 2 Cores") is asked back as soon as the
+			# effect has nothing more to ask, not at the next phase.
+			if not s.pending.any(func(x: Dictionary) -> bool: return str(x.get("type", "")) == FxRuntime.DECISION_CHOOSE):
+				_queue_core_returns(s)
 		DECISION_ROLL_OFFER:
 			var err: String = _answer_roll_offer(s, offer, m)
 			if not err.is_empty():
@@ -1894,16 +1913,44 @@ func place_arrow_core(s: GameState) -> CoreState:
 ## A hero picked up (or an effect activated) a special core: it does its one thing and is removed. It takes no slot
 ## and never goes to the inventory. A trap on it (Life Giver) springs like on any core.
 func _use_special_core(s: GameState, h: HeroState, c: CoreState) -> void:
-	s.cores.erase(c)
-	c.place = CoreState.UNPLACED
-	s.event("special_core_used", {"core": c.id, "kind": c.special, "hero": h.id, "hex": Hex.to_json(c.hex)})
-	match c.special:
+	var was: String = c.special
+	s.event("special_core_used", {"core": c.id, "kind": was, "hero": h.id, "hex": Hex.to_json(c.hex), "turned": c.turned})
+	if c.turned:
+		# A core of the table that a card turned into this one: it is itself again and lands somewhere, as a spent one.
+		c.special = ""
+		c.turned = false
+		fling_core(s, c, "turned_back")
+	else:
+		s.cores.erase(c)
+		c.place = CoreState.UNPLACED
+	match was:
 		CoreState.LADYBUG:
 			heal(s, h, LADYBUG_HEAL)
 			s.event("heal", {"hero": h.id, "amount": LADYBUG_HEAL, "hp": h.hp, "by": "ladybug"})
 		CoreState.ARROW:
 			end_all_swaps(s, "arrow")
 	_spring_core_traps(s, h, c)
+
+
+## "" when a card may turn core `c` into a special one: an ordinary core lying free on the table (not one of
+## Bochet's, not a special one already, not in its crystal).
+func turn_core_error(c: CoreState) -> String:
+	if c == null or c.place != CoreState.ON_FIELD or c.locked or not c.special.is_empty() or c.is_bochet():
+		return "that core cannot be turned"
+	return ""
+
+
+## Core `c` becomes a special core of `kind` where it lies. The first hero to touch it uses it; the core underneath
+## then comes back onto the table. Mines under it stay under it.
+func turn_core(s: GameState, c: CoreState, kind: String) -> String:
+	var err: String = turn_core_error(c)
+	if not err.is_empty():
+		return err
+	c.special = kind
+	c.turned = true
+	c.face_up = true
+	s.event("core_turned", {"core": c.id, "kind": kind, "hex": Hex.to_json(c.hex)})
+	return ""
 
 
 # --- swap bodies (GDD 10, JO1, 2026-11-30) ----------------------------------------------
@@ -3366,6 +3413,7 @@ func _spend_core(s: GameState, h: HeroState, c: CoreState, data: Dictionary = {}
 		spent[str(s.team_of(h.owner))] = c.kind
 		s.battles[s.battle_index]["cores_spent"] = spent
 	s.event("core_spent", {"core": c.id, "kind": c.kind, "hero": h.id, "player": h.owner, "amount": amount})
+	fx.on_core_used(s, h)
 	match c.kind:
 		"en":
 			s.player(h.owner).energy += amount
@@ -3628,15 +3676,20 @@ func _apply_cores_moved(s: GameState, o: RollOutcome) -> void:
 
 ## Player `slot` looks under `cores` for mines ("reveal a Core" with spent cores, where every core lies open): only that
 ## player learns what lies there (Marko 2026-12-26).
-func look_for_mines(s: GameState, slot: int, cores: Array) -> void:
+func look_for_mines(s: GameState, slot: int, cores: Array) -> int:
+	var found: int = 0
 	for id: Variant in cores:
 		for m: Dictionary in mines_under(s, str(id)):
+			# Its own mines it knows: what it finds are the others'.
+			if JsonUtil.as_int(m.get("owner", -1), -1) != slot:
+				found += 1
 			if not mine_known(m, slot):
 				var seen: Array = JsonUtil.as_array(m.get("seen_by", []))
 				seen.append(slot)
 				m["seen_by"] = seen
 	# The log goes to every seat: it says where the player looked, not what lies there.
 	s.event("mines_looked", {"player": slot, "cores": cores})
+	return found
 
 
 ## Whether player `slot` knows where mine `m` lies and what it is: its own, or one it has looked at.
@@ -5372,6 +5425,8 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 		if under != null and under.cursed_by >= 0 and under.cursed_by != s.team_of(slot):
 			return "no Battle Phase cards for a hero on that stage"
 	var hp_before: int = target.hp if target != null else 0
+	# The DMG the card made its hero pay as an additional cost, for the cards in play that watch for it.
+	var hp_cost: int = 0
 	var had_phase: Dictionary = target.phase_bonus.duplicate() if target != null else {}
 	var had_turn: Dictionary = target.turn_bonus.duplicate() if target != null else {}
 	var gain_before: int = _bonus_pwr(target)
@@ -5413,6 +5468,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			# An Equipment may weigh (WGT): the hero's size follows.
 			_resize(s, takes)
 			if gear_cost > 0:
+				hp_cost = gear_cost
 				hero_damage(s, takes, gear_cost, false, "", cid, s.team_of(takes.owner))
 		"Evolution":
 			# The card that answers a KO goes on a hero the ring-out's DMG took too, in its start zone (Marko 2026-12-21).
@@ -5462,6 +5518,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			_resize(s, target)
 			_drop_unfit_equipment(s, target)
 			if evo_cost > 0:
+				hp_cost = evo_cost
 				hero_damage(s, target, evo_cost, false, "", cid, s.team_of(target.owner))
 		"Assist":
 			if p.assists.has(cid):
@@ -5485,6 +5542,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			var extra: int = _cost_damage(s, slot, target, card)
 			if extra > 0 and target.hp <= extra:
 				return "cannot pay %d damage" % extra
+			hp_cost = extra
 			# An Action whose effect has nothing to work on (no hex for its wall, no core in reach)
 			# is not played: it stays in the hand and costs nothing.
 			var blocked: String = _requirement(s, slot, target, card)
@@ -5521,7 +5579,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 	s.turn_plays.append(played)
 	_run_play_effects(s, slot, target, card)
 	# Cards in play that watch for a card being played ("Whenever you play a {Fire} card, …").
-	fx.on_card_played(s, slot, card, target, {"hp_before": hp_before, "pwr_gain": _bonus_pwr(target) - gain_before}, watchers)
+	fx.on_card_played(s, slot, card, target, {"hp_before": hp_before, "pwr_gain": _bonus_pwr(target) - gain_before, "hp_cost": hp_cost}, watchers)
 	_note_gave(s, cid, target, had_phase, had_turn)
 	return ""
 
@@ -5985,12 +6043,14 @@ func deactivate_core(s: GameState, h: HeroState, cid: String) -> void:
 	if c.is_bochet():
 		s.event("core_deactivated", {"core": c.id, "hero": h.id})
 		_remove_core(s, c, "deactivated")
+		fx.on_core_used(s, h)
 		return
 	c.place = CoreState.IN_INVENTORY
 	c.holder = ""
 	c.picked_by = h.id
 	s.player(h.owner).inventory.append(c.id)
 	s.event("core_deactivated", {"core": c.id, "hero": h.id})
+	fx.on_core_used(s, h)
 
 
 ## The card leaves the hand as it is played; a token leaves the tokens beside it.
@@ -6016,19 +6076,63 @@ func make_token(s: GameState, slot: int, cid: String, n: int = 1) -> String:
 	if s.phase == GameState.PHASE_END:
 		return ""
 	var count: int = maxi(n, 1)
+	# A card that keeps this token over the turn also says how many there may be.
+	var cap: int = token_cap(s, slot, cid)
+	if cap > 0:
+		count = mini(count, maxi(cap - p.tokens.count(cid), 0))
 	for _i: int in count:
 		p.tokens.append(cid)
-	s.event("token", {"player": slot, "card": cid, "amount": count})
+	if count > 0:
+		s.event("token", {"player": slot, "card": cid, "amount": count})
 	return ""
 
 
-## The end of the turn takes every token nobody played: no graveyard, as if it had never been.
+## The end of the turn takes every token nobody played: no graveyard, as if it had never been. A token a card in
+## play keeps ("Your X Tokens stay at the end of the turn.") stays beside the hand.
 func _drop_tokens(s: GameState) -> void:
 	for p: PlayerState in s.players:
 		if p.tokens.is_empty():
 			continue
-		s.event("tokens_gone", {"player": p.slot, "cards": Array(p.tokens)})
-		p.tokens = PackedStringArray()
+		var kept := PackedStringArray()
+		var gone: Array = []
+		for cid: String in p.tokens:
+			if token_cap(s, p.slot, cid) > kept.count(cid):
+				kept.append(cid)
+			else:
+				gone.append(cid)
+		if not gone.is_empty():
+			s.event("tokens_gone", {"player": p.slot, "cards": gone})
+		p.tokens = kept
+
+
+## How many of token `cid` the player's cards in play let it keep over the end of the turn, and have at most
+## (KEEP_TOKENS {Name} n); 0 when nothing keeps it: then it is gone with the turn and nothing limits it.
+func token_cap(s: GameState, slot: int, cid: String) -> int:
+	var token: CardDef = catalog.get_card(cid)
+	var most: int = 0
+	if token == null:
+		return 0
+	for src: Dictionary in fx.sources(s):
+		if JsonUtil.as_int(src["player"]) != slot:
+			continue
+		var card: CardDef = src["card"]
+		for e: FxEffect in card.effects_when("PASSIVE"):
+			for a: Dictionary in e.actions:
+				var args: PackedStringArray = a["args"]
+				if str(a["verb"]) == "KEEP_TOKENS" and FxRuntime._named(token, args[0]) and fx.cond_ok(s, FxRuntime._ctx_of(src), e):
+					most = maxi(most, args[1].to_int())
+	return most
+
+
+## Why `slot` may not play `n` of token `cid` as one play ("" when it may): the token says so itself (SALVO) and that
+## many lie beside the hand.
+func salvo_error(s: GameState, slot: int, cid: String, n: int) -> String:
+	var card: CardDef = catalog.get_card(cid)
+	if card == null or not card.token or _effect_with(card, "SALVO") == null:
+		return "one card at a time"
+	if s.player(slot).tokens.count(cid) < n:
+		return "you do not have %d of them" % n
+	return ""
 
 
 static func _ids(list: Array[HeroState]) -> PackedStringArray:

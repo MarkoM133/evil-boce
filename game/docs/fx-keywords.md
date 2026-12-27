@@ -432,6 +432,52 @@ a wall it sits on the nearest free hex; a knockback moves it as usual. "This tur
 ball passes through other balls and Walls and doesn't pick up Cores."). A `RANGE` line with `FRIENDLY` or
 `SELF_OR_FRIENDLY` in the Battle phase reaches any friendly hero in range, in the battle or not.
 
+## Words that came with the card rework (2026-12-26)
+
+Tested in `tests/test_rework_fx.gd` on small cards with an fx line each. The text parser does not read these
+sentences: the cards carry their fx.
+
+**A new WHEN: `CORE_USED`.** The line fires each time a hero spends a Core or deactivates one (an ability, a
+card's cost), with SELF = that hero: a stage's line for a hero standing on it, a line of a card on the hero for
+that hero, an Assist's for its player's heroes. `ONCE` on such a line is once a turn for each player.
+"Once Per Turn: When a Hero on this Stage spends or deactivates a Core, they get +2000 Power this turn." is
+`CORE_USED ONCE: BUFF SELF PWR 2000 TURN`.
+
+**An action that hangs on a count.** `IF_NONE` and `IF_COUNT <n>` as an action's last words: it runs only when
+the count the actions before it left is 0, or at least n. The count is what `DEACTIVATE_CORE`, `MELT` and
+`REVEAL_CORE` leave behind (the number `PER COUNT` reads). Such a step for a hero somebody picks is left out
+when there is nobody to pick; what came before it has already happened.
+
+| card text | fx |
+|---|---|
+| "Look for Mines under all Cores in Range. If you find none, draw 1 card." | `PREROLL RANGE: REVEAL_CORE; DRAW ME 1 IF_NONE` (with spent cores REVEAL_CORE counts the opponents' mines under the cores it looked at; the player's own are no find. With no core in range the card is not played) |
+| "X may deactivate up to 2 Cores. If she deactivates 1, she heals 3 HP. If she deactivates 2, she heals 3 HP, an Opponent's Hero in Range takes 3 DMG, and both Cores land on random empty spaces." | `POSTROLL ONCE OPTIONAL RANGE: DEACTIVATE_CORE SELF 2 UPTO; HEAL SELF 3 IF_COUNT 1; DAMAGE ENEMY 3 IF_COUNT 2; SCATTER_CORES IF_COUNT 2` |
+
+Such an ability is offered only when one of its steps would do something with the cores its hero has (one core at
+full HP: not offered; two cores and an opponent in range: offered).
+
+| verb or word | effect |
+|---|---|
+| `SCATTER_CORES` | the cores this effect deactivated do not wait to be put back by hand: each lands on a random empty hex, as a spent one does |
+| `LADYBUG CORE` | "Turn a Core in Range into a Ladybug Core.": the player picks a plain core lying on the table (with `RANGE`: one SELF reaches; not one of Bochet's, not one in its crystal, not a special core). It is a Ladybug Core where it lies; the first hero to touch it is healed, and the core underneath is itself again and lands on a random empty hex. Mines under it stay under it |
+| `IF OPP_EQUIPPED` with no tag (or `ANY`) | an opponent's hero (in a battle: one of that battle) has any Equipment. "If an Opponent's Hero in this Battle has an Equipment, your Hero gets +1000 Power." |
+| `SALVO` | on a token card (`PLAY: SALVO`): "You may play any number of X Tokens at once." The move `play_card` takes `count`; that many go as one play (one turn of the card round), all or none |
+| `KEEP_TOKENS {Token name} <n>` | passive: "Your X Tokens stay at the end of the turn. You can have up to n." The tokens called that are not taken by the end of the turn, and no more than n of them are made while the card is in play |
+| `RECYCLE <p> 1 <TOP\|BOTTOM> PICK` | "you may put a card from your graveyard on top of your deck": the player picks any one card of that graveyard, or none (the first option) |
+
+**More filters for a `PLAYED` line:** `HP_COST` (the card made its hero pay DMG as an additional cost),
+`FOR {Name}` (it was played for a hero called that or carrying the tag: an Assist's line about one hero), and
+`ONCE` in the head is `MAX 1`.
+
+| card text | fx |
+|---|---|
+| "Battle Phase Once Per Turn: When X takes DMG from the additional cost of a card, she gets +1 DMG." (an Assist) | `PLAYED ONCE IF TAG ANY HP_COST FOR {X} PHASE BATTLE: BUFF CARD_HERO DMG 1` |
+| "… you may put a card from your graveyard on top of your deck." | `PLAYED ONCE IF TAG ANY HP_COST FOR {X} PHASE BATTLE: RECYCLE ME 1 TOP PICK` |
+| "Cards with an additional cost of DMG played for the equipped Hero get +1000 Power." | `PLAYED IF TAG ANY HP_COST FOR_SELF: BUFF CARD_HERO PWR 1000` |
+
+A core an effect deactivates after a choice ("up to 2") is asked back as soon as the effect has nothing more to
+ask, in the same phase.
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

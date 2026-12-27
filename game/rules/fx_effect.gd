@@ -23,7 +23,9 @@ extends RefCounted
 ## hero it is played for would be KO'd ("When X would be KO'd, you may play this card from your hand"), and at no
 ## other time. On an Action the line's actions are what the card does; on an Evolution the line is bare.
 ## START (DQ2, 2026-12-09): a card in play whose line fires as the Start phase begins, before anyone picks a hero.
-const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO"]
+## CORE_USED (2026-12-27): fires each time a hero spends a Core or deactivates one: a line of a stage for a hero
+## standing on it, of the hero's own cards for that hero, of an Assist for its player's heroes. SELF is that hero.
+const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO", "CORE_USED"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
@@ -163,6 +165,10 @@ const VERBS: Dictionary[String, Array] = {
 	"BATTLE_PRIZE": [false, 1], # BATTLE_PRIZE <n> [filters]  (the winner of the next battle plays their next card that fits for ±n)
 	"WALK": [true, 1],          # WALK <target> <n>  (ROLL line of a card in play: as the Roll phase starts, that hero, if it Rolls, may move up to n spaces instead of being thrown)
 	"DISCARD_FOR_LAST": [false, 0], # DISCARD_FOR_LAST  (the player discards half the cost, rounded up, of the last Battle Phase card an opponent played in this battle)
+	# The card rework of 2026-12-26, see docs/fx-keywords.md:
+	"SCATTER_CORES": [false, 0],# SCATTER_CORES  (the cores this effect deactivated land on random empty hexes, not back in range by hand)
+	"SALVO": [false, 0],        # SALVO  (on a token card: any number of it may be played as one play)
+	"KEEP_TOKENS": [false, 2],  # KEEP_TOKENS {Token name} <n>  (passive: the player's tokens called that stay at the end of the turn, n at most)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]

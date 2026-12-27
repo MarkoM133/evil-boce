@@ -38,6 +38,9 @@ var locked: bool = false
 ## The hero this core fell from in the battle being fought (it lost and the winner knocked the core off): that hero
 ## does not pick it up again while the battle's knockbacks fly. "" otherwise.
 var fell_from: String = ""
+## A core of the table a card turned into a special one (`special` says which): once that is used, the core is
+## itself again and lands on a random hex.
+var turned: bool = false
 
 
 func to_dict() -> Dictionary:
@@ -50,6 +53,8 @@ func to_dict() -> Dictionary:
 		d["fell_from"] = fell_from
 	if locked:
 		d["locked"] = true
+	if turned:
+		d["turned"] = true
 	return d
 
 
@@ -85,4 +90,5 @@ static func from_dict(d: Dictionary) -> CoreState:
 	c.kind = str(d.get("kind", ""))
 	c.fell_from = str(d.get("fell_from", ""))
 	c.locked = JsonUtil.as_bool(d.get("locked", false))
+	c.turned = JsonUtil.as_bool(d.get("turned", false))
 	return c

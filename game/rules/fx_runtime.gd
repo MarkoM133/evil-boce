@@ -262,12 +262,28 @@ func _comes_to_nothing(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 		return false
 	var a: Dictionary = e.actions[0]
 	var args: PackedStringArray = a["args"]
-	if str(a["verb"]) == "DEACTIVATE_CORE" and args.has("UPTO"):
-		var me: HeroState = s.hero(str(ctx.get("hero", "")))
-		return me == null or me.cores.is_empty()
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	var upto: bool = str(a["verb"]) == "DEACTIVATE_CORE" and args.has("UPTO")
+	if upto and (me == null or me.cores.is_empty()):
+		return true
+	# "Deactivate up to n. If 1, … If 2, …": each step counts for what its hero has the cores for.
+	var most: int = mini(maxi(args[0].to_int(), _core_limit(s, ctx, me)), me.cores.size()) if upto else 0
+	var staged: bool = upto and e.actions.any(func(x: Dictionary) -> bool: return JsonUtil.as_strings(x["args"]).has("IF_COUNT"))
 	var heals: bool = false
 	for x: Dictionary in e.actions:
 		var verb: String = str(x["verb"])
+		var words: PackedStringArray = x["args"]
+		var need_at: int = words.find("IF_COUNT")
+		if need_at >= 0 and need_at + 1 < words.size() and words[need_at + 1].to_int() > most:
+			continue
+		if verb == "SCATTER_CORES":
+			continue
+		if staged and verb != "HEAL" and verb != "DEACTIVATE_CORE" and verb != "PAY":
+			# A step for a hero somebody picks counts when there is one to pick.
+			if not FxEffect.PICKED_TARGETS.has(str(x["target"])) or not _hero_options(s, ctx, e, str(x["target"]), verb).is_empty():
+				return false
+			heals = true
+			continue
 		if verb == "HEAL":
 			heals = true
 			var target: String = str(x["target"])
@@ -406,6 +422,9 @@ func on_card_played(s: GameState, slot: int, card: CardDef, target: HeroState, i
 			var owner: HeroState = src["hero"]
 			var key: String = "played|%s|%s|%d" % [owner.id if owner != null else str(src["player"]), src_card.id, index]
 			var cap: int = _tag_word(e, "MAX")
+			# ONCE on such a line is MAX 1 ("Once Per Turn: When …").
+			if cap == 0 and e.once:
+				cap = 1
 			if cap > 0 and s.abilities_used.count(key) >= cap:
 				continue
 			s.abilities_used.append(key)
@@ -425,7 +444,7 @@ static func _tag_word(e: FxEffect, word: String) -> int:
 
 
 ## Does a PLAYED line watch for this play? IF TAG <{Tag}|ANY> [TYPE] [NTH n] [MAX n] [PHASE P] [FOR_SELF] [OPP]
-## [IN_RANGE] [HP_BEFORE n]. Without OPP it is about cards its own player plays.
+## [IN_RANGE] [HP_BEFORE n] [HP_COST] [FOR {Name}]. Without OPP it is about cards its own player plays.
 func _played_matches(s: GameState, src: Dictionary, e: FxEffect, slot: int, card: CardDef, target: HeroState, info: Dictionary) -> bool:
 	var mine: int = JsonUtil.as_int(src["player"])
 	var owner: HeroState = src["hero"]
@@ -450,6 +469,13 @@ func _played_matches(s: GameState, src: Dictionary, e: FxEffect, slot: int, card
 	if args.has("IN_RANGE") and (owner == null or target == null or not engine.in_range(s, owner, target)):
 		return false
 	if args.has("HP_BEFORE") and JsonUtil.as_int(info.get("hp_before", 0)) > _tag_word(e, "HP_BEFORE"):
+		return false
+	# HP_COST: the card made its hero pay DMG as an additional cost ("a card with an additional cost of DMG").
+	if args.has("HP_COST") and JsonUtil.as_int(info.get("hp_cost", 0)) <= 0:
+		return false
+	# FOR {Name}: played for a hero called that or carrying the tag (an Assist's line about one hero).
+	var for_at: int = args.find("FOR")
+	if for_at >= 0 and for_at + 1 < args.size() and (target == null or not engine.hero_is(s, target, args[for_at + 1].trim_prefix("{").trim_suffix("}"))):
 		return false
 	var nth: int = _tag_word(e, "NTH")
 	if nth > 0:
@@ -910,7 +936,8 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 					continue
 				for eid: String in h.equipment:
 					var c: CardDef = engine.catalog.get_card(eid)
-					if c != null and c.has_trait(arg0.trim_prefix("{").trim_suffix("}")):
+					# Without a tag (or ANY): any Equipment at all.
+					if c != null and (arg0.is_empty() or arg0 == "ANY" or c.has_trait(arg0.trim_prefix("{").trim_suffix("}"))):
 						return true
 			return false
 		"COPIES":
@@ -966,6 +993,40 @@ func on_energy_put(s: GameState, slot: int, st: StageState) -> void:
 			if cond_ok(s, ctx, e):
 				s.event("triggered", {"hero": h.id, "player": slot, "card": card.id, "index": card.effects.find(e)})
 				run(s, ctx, e)
+
+
+## Hero `h` spent a core or deactivated one: the CORE_USED lines that watch it run, with SELF = that hero. A stage's
+## line is for a hero standing on it, a line of a card on the hero for that hero, an Assist's for its player's
+## heroes. ONCE on such a line is once a turn for each player (a stage is shared; a card in play has one player).
+func on_core_used(s: GameState, h: HeroState) -> void:
+	if h == null:
+		return
+	for src: Dictionary in sources(s):
+		var card: CardDef = src["card"]
+		var st: StageState = src["stage"]
+		var on: HeroState = src["hero"]
+		if st != null:
+			if not h.is_on_map() or not st.covers(h.hex):
+				continue
+		elif on != null:
+			if on != h:
+				continue
+		elif JsonUtil.as_int(src["player"]) != h.owner:
+			continue
+		for index: int in card.effects.size():
+			var e: FxEffect = card.effects[index]
+			if e.when != "CORE_USED":
+				continue
+			var ctx: Dictionary = {"player": h.owner, "hero": h.id, "card": card.id, "stage": st.id if st != null else ""}
+			if not cond_ok(s, ctx, e):
+				continue
+			var key: String = "core_used|%s|%d|%d" % [st.id if st != null else card.id, h.owner, index]
+			if e.once:
+				if s.abilities_used.has(key):
+					continue
+				s.abilities_used.append(key)
+			s.event("triggered", {"hero": h.id, "player": h.owner, "card": card.id, "index": index, "stage": ctx["stage"]})
+			run(s, ctx, e)
 
 
 ## Heroes of the battle the context is about: the one it names, else the one being fought, as long as the
@@ -1578,6 +1639,16 @@ func _hand_on(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, steps: 
 
 
 ## Cards of the player's graveyard with the tag (every copy), newest first.
+## The different cards of a graveyard, newest first.
+func _grave_cards(s: GameState, slot: int) -> Array:
+	var out: Array = []
+	var grave: PackedStringArray = s.player(slot).graveyard
+	for i: int in range(grave.size() - 1, -1, -1):
+		if not out.has(grave[i]):
+			out.append(grave[i])
+	return out
+
+
 func _grave_with(s: GameState, slot: int, tag: String) -> Array:
 	var out: Array = []
 	var grave: PackedStringArray = s.player(slot).graveyard
@@ -1669,6 +1740,8 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
 	var player: int = JsonUtil.as_int(ctx.get("player", 0))
 	if args.has("BONUS") and not _play_bonus(s, ctx):
+		return {}
+	if not _count_ok(ctx, args):
 		return {}
 	_narrow(ctx, args, verb)
 	# A group narrowed to nobody ("Your {Dark Army} Heroes in this Battle …" with none there): not played, as the
@@ -1770,6 +1843,14 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 				return {"error": "no room for a Zipper"}
 			return {"player": player, "kind": "hex", "options": zips, "prompt": "Place the other Zipper" if ctx.has("zip_a") else "Place a Zipper"}
 		"CLOUD", "LADYBUG":
+			# LADYBUG CORE: a core of the table becomes the Ladybug Core ("Turn a Core in Range into a Ladybug Core.").
+			if verb == "LADYBUG" and args.has("CORE"):
+				var plain: Array = _core_options(s, ctx, e, false).filter(func(id: Variant) -> bool: return engine.turn_core_error(s.core(str(id))).is_empty())
+				if plain.is_empty():
+					return {"error": "no core in reach"}
+				if plain.size() == 1:
+					return {}
+				return {"player": player, "kind": "core", "options": plain, "prompt": "Which core becomes a Ladybug Core"}
 			var spots: Array = _spot_options(s, ctx, e, verb)
 			if spots.is_empty():
 				return {"error": "no empty space in reach"}
@@ -1792,6 +1873,18 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			var acting: Array[HeroState] = engine.card_context_heroes(s, player)
 			if acting.size() > 1:
 				return {"player": player, "kind": "hero", "options": acting.map(func(h: HeroState) -> Variant: return h.id), "prompt": "Which hero"}
+		"RECYCLE":
+			# PICK: "you may put a card from your graveyard on top of your deck": any one card of it, or none. The
+			# graveyard is open, so the window is too.
+			if args.has("PICK"):
+				var grave: Array = _grave_cards(s, player if target == "ME" else engine.other_slot(s, player))
+				if grave.is_empty():
+					return {}
+				var put: Array = ["Take none"]
+				for gid: Variant in grave:
+					put.append("Take %s" % _card_title(str(gid)))
+				return {"player": player, "kind": "option", "options": put, "cards": grave, "fits": range(grave.size()), "grave": true,
+					"prompt": "A card from your graveyard may go %s" % ("on the bottom of your deck" if args.has("BOTTOM") else "on top of your deck")}
 		"RECYCLE_PICK":
 			var pick_from: int = player if target == "ME" else engine.other_slot(s, player)
 			var with_tag: Array = _grave_with(s, pick_from, args[1] if args.size() > 1 else "")
@@ -1866,7 +1959,9 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if FxEffect.PICKED_TARGETS.has(target):
 				var options: Array = _hero_options(s, ctx, e, target, verb)
 				if options.is_empty():
-					return {"error": "no hero to target"}
+					# A step that hangs on how many went before it (IF_COUNT) is left out with nobody to work on: what
+					# came before it already happened.
+					return {} if args.has("IF_COUNT") or args.has("IF_NONE") else {"error": "no hero to target"}
 				if options.size() == 1:
 					return {}
 				return {"player": player, "kind": "hero", "options": options, "prompt": "Choose a hero for %s" % verb.to_lower().replace("_", " ")}
@@ -2097,6 +2192,17 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 	return {}
 
 
+## IF_NONE / IF_COUNT <n> as an action's last words: it runs only when the action before it counted nothing, or at
+## least n ("If you find none, draw 1 card."; "If she deactivates 2, …"). The count is what DEACTIVATE_CORE, MELT and
+## REVEAL_CORE leave behind (PER COUNT reads the same number).
+static func _count_ok(ctx: Dictionary, args: PackedStringArray) -> bool:
+	var n: int = JsonUtil.as_int(ctx.get("count", 0))
+	if args.has("IF_NONE") and n > 0:
+		return false
+	var at: int = args.find("IF_COUNT")
+	return at < 0 or at + 1 >= args.size() or n >= args[at + 1].to_int()
+
+
 ## Performs action `a` (choices already made).
 func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Variant) -> String:
 	var verb: String = str(a["verb"])
@@ -2106,6 +2212,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 	var player: int = JsonUtil.as_int(ctx.get("player", 0))
 	# BONUS as an action's last word: it counts only for a hero of the card's bonus colour.
 	if args.has("BONUS") and not _play_bonus(s, ctx):
+		return ""
+	if not _count_ok(ctx, args):
 		return ""
 	_narrow(ctx, args, verb)
 	# The hero a one-hero target picked is what LAST means for the actions after it.
@@ -2134,7 +2242,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					dirs[args[0]] = JsonUtil.as_int(answer) - 1
 				s.battles[fought]["kb_dirs"] = dirs
 			return ""
-		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW":
+		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW", "SALVO", "KEEP_TOKENS":
+			# Read where they count (RulesEngine.salvo, token_cap).
 			return ""
 		# DQ2 (2026-12-09).
 		"PERMANENT", "TRADE_IN":
@@ -2385,6 +2494,11 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				return "pick a hex for the Virus Cloud"
 			return engine.place_cloud(s, player, JsonUtil.as_hex(answer), me.id if me != null else "")
 		"LADYBUG":
+			if args.has("CORE"):
+				var plain: Array = _core_options(s, ctx, e, false).filter(func(id: Variant) -> bool: return engine.turn_core_error(s.core(str(id))).is_empty())
+				if plain.is_empty():
+					return "no core in reach"
+				return engine.turn_core(s, s.core(str(answer) if answer != null and plain.has(str(answer)) else str(plain[0])), CoreState.LADYBUG)
 			if answer == null or engine.place_special_core(s, CoreState.LADYBUG, JsonUtil.as_hex(answer)) == null:
 				return "that hex will not do"
 			return ""
@@ -2728,6 +2842,19 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 		"RECYCLE":
 			var p: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
 			var mode: String = args[1] if args.size() > 1 and not args[1].begins_with("{") else "TOP"
+			if args.has("PICK"):
+				var grave: Array = _grave_cards(s, p.slot)
+				var took: int = JsonUtil.as_int(answer, 0) - 1
+				if took < 0 or took >= grave.size():
+					return ""
+				var back: String = str(grave[took])
+				p.graveyard.remove_at(p.graveyard.rfind(back))
+				if mode == "BOTTOM":
+					p.deck.append(back)
+				else:
+					p.deck.insert(0, back)
+				s.event("recycled", {"player": p.slot, "card": back, "to": "bottom" if mode == "BOTTOM" else "top"})
+				return ""
 			# A {Tag} picks the cards, wherever they lie in the graveyard. With more of them than asked for the
 			# player says which (Marko 2026-11-22), card by card.
 			var only: String = ""
@@ -2929,7 +3056,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 		"REVEAL_CORE", "ACTIVATE_CORE":
 			var within: Array = _core_options(s, ctx, e, verb == "REVEAL_CORE", verb == "ACTIVATE_CORE")
 			if verb == "REVEAL_CORE" and s.settings.spent_cores():
-				engine.look_for_mines(s, player, within)
+				# What it found counts for the words after it ("If you find none, draw 1 card.").
+				ctx["count"] = engine.look_for_mines(s, player, within)
 				return ""
 			var cid: String = str(answer) if answer != null else str(within[0])
 			var c: CoreState = s.core(cid)
@@ -2937,6 +3065,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				return "no such core"
 			if verb == "REVEAL_CORE":
 				c.face_up = true
+				ctx["count"] = 0
 				s.event("core_revealed", {"core": c.id})
 			elif me != null:
 				# From afar, unless its ball lies on the core: a mine that works on the ball has nothing to do.
@@ -2946,15 +3075,30 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				return "no hero"
 			if args.has("UPTO"):
 				var k: int = mini(mini(JsonUtil.as_int(answer, 0), maxi(args[0].to_int(), _core_limit(s, ctx, me))), me.cores.size())
+				var off: Array = []
 				for _i: int in k:
+					off.append(me.cores[0])
 					engine.deactivate_core(s, me, me.cores[0])
 				ctx["count"] = k
+				ctx["cores"] = off
 				return ""
 			if me.cores.is_empty():
 				return "no core to deactivate"
 			var cid: String = str(answer) if answer != null else me.cores[0]
 			engine.deactivate_core(s, me, cid)
 			ctx["count"] = 1
+			ctx["cores"] = [cid]
+		"SCATTER_CORES":
+			# The cores this effect took off its hero do not wait to be put back by hand: each lands on a random hex.
+			for id: Variant in JsonUtil.as_array(ctx.get("cores", [])):
+				var loose: CoreState = s.core(str(id))
+				if loose == null or loose.place != CoreState.IN_INVENTORY:
+					continue
+				for pl: PlayerState in s.players:
+					if pl.inventory.has(loose.id):
+						pl.inventory.remove_at(pl.inventory.find(loose.id))
+				engine.fling_core(s, loose, "scattered")
+			ctx.erase("cores")
 		"CHARGE", "DISCHARGE":
 			var p: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
 			var n: int = args[0].to_int() * (1 if verb == "CHARGE" else -1)

@@ -5,7 +5,8 @@
 // PLAYED (DQ1, 2026-11-22): karta u igri reagira na svaku odigranu kartu; IF TAG … kaže na koju.
 // WOULD_KO (JO1, 2026-11-30): a card in the hand that may be played as its hero would be KO'd.
 // START (DQ2, 2026-12-09): a line of a card in play that fires as the Start phase begins.
-export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO'];
+// CORE_USED (2026-12-27): a line that fires each time a hero spends a Core or deactivates one.
+export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO', 'CORE_USED'];
 export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ1 (2026-11-22): uvjet smije imati više argumenata (GRAVE {Tag} 3), sve do dvotočke.
   'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG',
@@ -44,6 +45,8 @@ export const VERBS = {
   PERMANENT: [false, 0], REMOVE_EQUIP: [true, 1], UNEQUIP: [false, 2], REVIVE: [false, 1], DIG: [false, 2], SCRY: [false, 0],
   SET_HP_LATER: [true, 1], SET_COST: [true, 1], TALLY: [false, 1], LOCK_STAGE: [false, 1], MOVE_STAGE: [false, 1], COPY_ABILITY: [true, 0], TRADE_IN: [false, 2],
   MELT: [false, 1], TUCK: [false, 1], BATTLE_PRIZE: [false, 1], WALK: [true, 1], DISCARD_FOR_LAST: [false, 0],
+  // The card rework of 2026-12-26: game/docs/fx-keywords.md, "Words that came with the card rework".
+  SCATTER_CORES: [false, 0], SALVO: [false, 0], KEEP_TOKENS: [false, 2],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];

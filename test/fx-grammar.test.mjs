@@ -228,3 +228,23 @@ test('the words that came with DQ2 read (2026-12-09)', () => {
   assert.match(lineProblem('ROLL: WALK 3'), /needs a target/);
   assert.match(lineProblem('BATTLE IF WON_HALF: CHARGE ME 2'), /IF needs one of/);
 });
+
+test('the words that came with the card rework read (2026-12-26)', () => {
+  for (const line of [
+    'CORE_USED ONCE: BUFF SELF PWR 2000 TURN',
+    'PREROLL RANGE: REVEAL_CORE; DRAW ME 1 IF_NONE',
+    'POSTROLL ONCE OPTIONAL RANGE: DEACTIVATE_CORE SELF 2 UPTO; HEAL SELF 3 IF_COUNT 1; DAMAGE ENEMY 3 IF_COUNT 2; SCATTER_CORES IF_COUNT 2',
+    'POSTROLL RANGE: LADYBUG CORE',
+    'BATTLE IF OPP_EQUIPPED: BUFF SELF PWR 1000',
+    'BATTLE BONUS IF OPP_EQUIPPED: BUFF SELF PWR 1000',
+    'BATTLE: BUFF SELF DMG 1; BUFF SELF PWR 1000',
+    'PLAY: SALVO',
+    'PASSIVE: KEEP_TOKENS {Round} 6',
+    'PLAYED ONCE IF TAG ANY HP_COST FOR {Alpha} PHASE BATTLE: RECYCLE ME 1 TOP PICK',
+    'PLAYED ONCE IF TAG ANY HP_COST FOR {Alpha} PHASE BATTLE: BUFF CARD_HERO DMG 1',
+    'PLAYED IF TAG ANY HP_COST FOR_SELF: BUFF CARD_HERO PWR 1000',
+    'POSTROLL ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; TOKEN ME TR-010-1 2',
+  ]) assert.equal(lineProblem(line), '', line);
+  assert.match(lineProblem('PASSIVE: KEEP_TOKENS {Round}'), /needs 2 more/);
+  assert.match(lineProblem('CORE_SPENT: BUFF SELF PWR 1000'), /is not a WHEN/);
+});
