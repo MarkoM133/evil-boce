@@ -1231,18 +1231,22 @@ func test_a_core_makes_the_next_card_with_the_tag_cheaper_whatever_its_type() ->
 		c.holder = lead.id
 		s.cores.append(c)
 		lead.cores.append(c.id)
-		assert_eq(price.call(cid), 8)
+		assert_eq(JsonUtil.as_int(price.call(cid)), 8)
+		p.hand = PackedStringArray(["TA-049"])
+		assert_eq(engine.fx.usable_abilities(s, 0).size(), 0, "no card with the tag to save on")
+		p.hand = PackedStringArray([cid])
+		assert_eq(engine.fx.usable_abilities(s, 0).size(), 1)
 		assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": lead.id, "card": "TQ-074", "index": 0})), "")
 		if not s.pending.is_empty() and str(_ask(s).get("kind", "")) == "core":
 			assert_eq(_choose(s, 0, c.id), "")
-		assert_eq(price.call("TQ-075"), 5)
-		assert_eq(price.call("TQ-076"), 5, "an Assist with the tag too")
-		assert_eq(price.call("TQ-040"), 1, "never under 1")
+		assert_eq(JsonUtil.as_int(price.call("TQ-075")), 5)
+		assert_eq(JsonUtil.as_int(price.call("TQ-076")), 5, "an Assist with the tag too")
+		assert_eq(JsonUtil.as_int(price.call("TQ-040")), 1, "never under 1")
 		s.pending.clear()
 		s.to_act = 0
 		assert_eq(_play(s, 0, cid, lead.id), "")
 		assert_eq(p.energy, 5, "10 - 5")
-		assert_eq(price.call("TQ-075"), 8, "one card only")
+		assert_eq(JsonUtil.as_int(price.call("TQ-075")), 8, "one card only")
 
 
 func test_discard_for_last_costs_half_the_card_it_undoes() -> void:
