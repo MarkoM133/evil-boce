@@ -3,7 +3,8 @@ extends SceneTree
 ## timers, effects) in every game mode and the tool reports errors, stalls and results.
 ## godot_console --headless --fixed-fps 60 --path game -s res://tools/soak.gd --
 ##     [--modes=standard,fast,chaos,bo3,draft,grid] [--games=2] [--seed=1]
-##     [--max-minutes=40] [--stall-minutes=3] [--cores=worn]
+##     [--max-minutes=40] [--stall-minutes=3] [--cores=worn] [--saved=<name prefix>]
+## --saved plays two different decks of the data folder whose names begin so, instead of random ones.
 ## "grid" is Standard with the engine's own hex-by-hex knockback (no sim). A Best of 3 counts as one game. Minutes
 ## are game time (60 frames a second); with --fixed-fps the tool runs faster than that.
 ## Nothing is saved (dev matches). Exit code 1 when anything went wrong.
@@ -39,6 +40,7 @@ var _catcher := Catcher.new()
 var _rng := RandomNumberGenerator.new()
 var _problems: int = 0
 var _cores: String = ""
+var _saved: String = ""
 
 
 func _initialize() -> void:
@@ -53,6 +55,7 @@ func _run() -> void:
 		"max-minutes": "40",
 		"stall-minutes": "3",
 		"cores": "",
+		"saved": "",
 	}
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
@@ -68,6 +71,7 @@ func _run() -> void:
 		return
 	var catalog: CardCatalog = db.catalog
 	_cores = opts["cores"]
+	_saved = opts["saved"]
 	var limits := Vector2i(int(opts["max-minutes"]) * 3600, int(opts["stall-minutes"]) * 3600)
 	var started: int = Time.get_ticks_msec()
 	for mode: String in opts["modes"].split(",", false):
@@ -104,6 +108,14 @@ func _decks(catalog: CardCatalog, mode: String, settings: MatchSettings) -> Arra
 				push_error("draft pick refused: " + err)
 				break
 		raw = d.decks()
+	elif not _saved.is_empty():
+		var found: Array[Dictionary] = []
+		for f: String in DirAccess.get_files_at(GameSettings.data_path().path_join("decks")):
+			var k: Dictionary = JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(GameSettings.data_path().path_join("decks").path_join(f))))
+			if str(k.get("name", "")).begins_with(_saved):
+				found.append(k)
+		var at: int = _rng.randi_range(0, found.size() - 1)
+		raw = [found[at], found[(at + _rng.randi_range(1, found.size() - 1)) % found.size()]]
 	else:
 		for slot: int in 2:
 			raw.append(DeckCode.random_deck(catalog, _rng))
