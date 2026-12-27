@@ -1815,7 +1815,7 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 		shelter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var comp: CompanionState = state.shelter_of(h.id)
 		var cc: CardDef = engine.catalog.get_card(comp.card_id) if comp != null else null
-		shelter.tooltip_text = "Hidden in %s: not on the table. Activate it to come out." % (cc.name if cc != null else "its companion")
+		shelter.tooltip_text = "Hidden in %s: not on the map. Activate it to come out." % (cc.name if cc != null else "its companion")
 		top.add_child(shelter)
 	var tag: UiShape = _hero_tag(h, active, pickable, in_battle)
 	# A card effect asks for a hero (heal, swap…): the ones it may take are lit, the rest fade.
@@ -2679,7 +2679,7 @@ func _refresh_prompt() -> void:
 			_detail.text = _choice_detail(d, who, "click a lit hero on the table, or its panel.")
 		elif str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "core" and not choice_cores.is_empty():
 			_prompt.text = str(d.get("prompt", "Choose a core"))
-			_detail.text = _choice_detail(d, who, "click a lit core on the table.")
+			_detail.text = _choice_detail(d, who, "click a lit core on the map.")
 		elif str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "card" and not choice_cards.is_empty():
 			_prompt.text = str(d.get("prompt", "Choose a card"))
 			_detail.text = _choice_detail(d, who, "click a lit card in your hand.")
@@ -7581,7 +7581,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"core_deactivated", "core_to_inventory":
 			return dot + "%s puts down %s." % [_hero_b(hero), _core_b(str(e.get("core", "")))]
 		"core_returned", "core_moved", "core_scattered":
-			return dot + "%s goes back on the field." % _core_b(str(e.get("core", ""))).capitalize() if t == "core_returned" else ""
+			return dot + "%s goes back on the map." % _core_b(str(e.get("core", ""))).capitalize() if t == "core_returned" else ""
 		"core_kicked":
 			return dot + "%s lands on %s and sends it flying." % [_hero_b(hero), _core_b(str(e.get("core", "")))]
 		"mines_looked":
@@ -9798,7 +9798,7 @@ func _side_board(slot: int, right: bool) -> Control:
 	if not own and hidden > 0:
 		# Beside five known cores the whole word does not fit the row.
 		var veiled: UiShape = UiShape.chip(("%d HIDDEN" if known < 5 else "+%d ?") % hidden, Color("1b1f20"), Palette.MUTED, 11, 17.0, 6.0)
-		veiled.tooltip_text = "Cores on the field, face down"
+		veiled.tooltip_text = "Cores on the map, face down"
 		veiled.mouse_filter = Control.MOUSE_FILTER_PASS
 		flow.add_child(veiled)
 	if placed < cores.size() and not own:
@@ -10487,7 +10487,7 @@ func _board_core(c: CoreState) -> Control:
 	var hexes: Array[Vector2i] = []
 	match c.place:
 		CoreState.ON_FIELD:
-			where = "On the field, face up" if c.face_up else ("On the field, face down: only you know it" if known else "On the field, face down")
+			where = "On the map, face up" if c.face_up else ("On the map, face down: only you know it" if known else "On the map, face down")
 			if known or c.face_up:
 				hexes.append(c.hex)
 			if not c.face_up:
@@ -10498,7 +10498,7 @@ func _board_core(c: CoreState) -> Control:
 			if h != null and h.is_on_map():
 				hexes.append(h.hex)
 		CoreState.IN_INVENTORY:
-			where = "To put back on the field"
+			where = "To put back on the map"
 		_:
 			where = "Not placed yet"
 			chip.modulate = Color(1, 1, 1, 0.4)

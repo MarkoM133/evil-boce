@@ -1159,7 +1159,7 @@ function renderCombos() {
               : h('div', { class: 'combo-part-pic empty' }, '?'),
             h('figcaption', {}, p ? cardLink(p.id) : c.ingredients[i], h('span', { class: 'muted small' }, c.ingredients[i])))])),
         h('p', { class: 'combo-text' }, c.text ?? ''),
-        h('p', { class: 'muted small' }, c.id + (c.introducedIn ? ' · introduced in ' + c.introducedIn : '') + (isTable(c) ? ' · table combo: all its cards on the table, once per turn' : (c.comboKind === 'team' ? ' · both cards played for two of your heroes in the same battle' : ' · all its cards played for one hero in the same battle')))));
+        h('p', { class: 'muted small' }, c.id + (c.introducedIn ? ' · introduced in ' + c.introducedIn : '') + (isTable(c) ? ' · table combo: all its cards in play, once per turn' : (c.comboKind === 'team' ? ' · both cards played for two of your heroes in the same battle' : ' · all its cards played for one hero in the same battle')))));
   };
   return h('section', { class: 'panel combos' },
     h('div', { class: 'combos-head' }, h('h2', {}, 'Combos'), pick),
