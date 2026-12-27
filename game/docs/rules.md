@@ -659,10 +659,10 @@ The words are in `fx-keywords.md` ("Words that came with the card rework"), the 
 - **Tokens**: `play_card` takes `count` (SALVO); `RulesEngine.token_cap` (KEEP_TOKENS).
 - A core an effect deactivates after a choice is asked back in the same phase.
 
-What is left for the match scene and the HUD (none of it is drawn yet): the table combo as a card beside the hand and
-its marks in the hero block, plates and eating, the prompt for `stop_offer`, the leap among the aims, the shot's
-line, several tokens in one play, the extra ball on the table (the rules wait for a ball with the id
-`GameState.extra_ball.id` in the roll's outcome).
+The match scene and the HUD show all of it (2026-12-27): `CoreHand` and `CoreCells` the table combos, `MealFx` and
+`MealLooks` the plates, `RoundDrum` and `RoundsFx` the rounds, `MatchHud._stop_dialog` and `_grave_pick` the two
+windows, `_leap`, `_draw_shot_lines` and `_sync_extra` in `match.gd` the rest. The extra ball is a body of its own
+(id `GameState.extra_ball.id`) that never touches the hero it starts from.
 
 Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`):
 
