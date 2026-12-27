@@ -1,5 +1,6 @@
 // Deck: pravila (§8 plana), random deck (§10) i deck kod. Bez I/O, isto za app i testove.
 import { DECK_TYPES } from './parse.js';
+import { senseFill } from './deck-sense.js';
 import { deckVerdict, firstTag, hasTrait, heroAliases, norm, isColorless, tagsGiven, HEROES, TRAIT, INVALID, MIXED } from './tags.js';
 
 export const DECK_SIZE = 40;
@@ -130,11 +131,12 @@ export function checkDeck(db, deck) {
   return { ready: !problems.some(p => p.level === 'error'), problems, count, capacity, byType, byColor, curve };
 }
 
-// §10: popuni deck do 40. focusColor/focus (0..1) pomiče težinu prema jednoj boji (klizač u builderu).
+// §10: popuni deck do 40 kartama koje s ovim herojima nešto rade (deck-sense.js, isto kao igra); kad takvih
+// ponestane, bilo kojima koje smiju. focusColor/focus (0..1) pomiče težinu prema jednoj boji (klizač u builderu).
 // Karte koje traže Evolution kartu (prvi tag je trait koji ima samo evolucija) ulaze tek kad je ta
 // Evolution već u decku: bazen se računa iznova nakon svake dodane karte.
 export function randomFill(db, deck, { focusColor = null, focus = 0, rng = Math.random } = {}) {
-  const cards = { ...deck.cards };
+  const cards = senseFill(db, deck.heroes, { ...deck.cards }, { size: DECK_SIZE, limits: LIMITS, focusColor, focus, rng });
   let total = cardCount({ cards });
   const under = c => (cards[c.id] ?? 0) < LIMITS[c.type];
   const weight = color => (color === focusColor ? 1 + 4 * focus : 1);

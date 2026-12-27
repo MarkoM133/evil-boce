@@ -4,6 +4,7 @@ extends RefCounted
 ## sense"). The first tag rule says what a deck MAY hold; this says what is worth holding with these three heroes:
 ## a card whose fx asks for tags, heroes or card types counts only as far as the deck has them. Nothing here names a
 ## card: it all comes from the fx lines, the tags and the costs, so a new set needs no change.
+## The web app's Random fill has the same rules and numbers (js/deck-sense.js); change both together.
 ## DeckCode.random_deck and fill_deck use it; a deck a player builds is never judged by it.
 
 ## How many cards of a tag (or a type) in the deck make a line that asks for them worth having.
