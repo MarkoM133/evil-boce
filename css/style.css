@@ -803,8 +803,38 @@ button.mf-btn.active { border-color: var(--straw); color: var(--straw); }
 
 /* ---------- Claude u deck builderu (mockup A, 2026-12-27) ---------- */
 
-.pool-tabs button#pool-tab-claude { width: 112px; }
-.pool[data-tab=claude] { grid-template-columns: minmax(0, 1fr); }
+#ask-claude { display: inline-flex; align-items: center; gap: 9px; height: 43px; padding: 0 20px; margin-left: auto; white-space: nowrap; }
+#ask-claude .icon, .claude-col > header > .icon { color: var(--straw); }
+.claude-col .icon, #ask-claude .icon, .col-strip .icon { width: 20px; height: 20px; flex: none; }
+.col-line, .col-strip, .claude-col, .claude-col > header, #pool-more { display: none; }
+.cards-folded > .pool-pane, .deck-folded > .deck-panel { display: none; }
+/* Stupci na računalu (mockup E1, 2026-12-27; js/deck-cols.js): karte | Claude | deck. */
+@media (min-width: 981px) {
+  .with-claude { gap: 0; }
+  .with-claude > * { min-width: 0; }
+  .with-claude > .pool-pane { container-type: inline-size; position: relative; z-index: 2; }
+  .with-claude > .claude-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; background: var(--surface); border-top: 3px solid var(--straw); padding: 10px 16px 12px; }
+  .claude-col > header { display: flex; align-items: center; gap: 9px; min-height: 36px; font: italic 800 22px/1 var(--display); }
+  .claude-size { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; margin-left: auto; font-size: 16px; }
+  .claude-size:not(.big) .icon { transform: scaleX(-1); }
+  .claude-close { clip-path: none; background: none; width: 36px; height: 36px; padding: 0; color: #b5b0a8; font: 400 26px/1 var(--text); }
+  .claude-size[hidden] + .claude-close { margin-left: auto; }
+  .ask-box { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; padding: 0 8px 12px 0; container-type: inline-size; }
+  .claude-col .ask-bar { padding: 0; }
+  .claude-col .ask-bar input, .claude-col .ask-swap { background: var(--black); }
+  .claude-col .ask-stick { background: var(--surface); }
+  .with-claude > .col-line { display: block; position: relative; z-index: 1; cursor: col-resize; touch-action: none; outline: none; }
+  .col-line::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--line); }
+  .col-line::after { content: ""; position: absolute; top: calc(50% - 28px); left: 50%; width: 8px; height: 56px; margin-left: -4px; border-radius: 4px; background: #6d6964; }
+  .col-line:hover::after, .col-line:focus-visible::after { background: var(--bone); }
+  .col-line.held::before, .col-line.held::after { background: var(--straw); }
+  .cards-folded > .col-strip.cards, .deck-folded > .col-strip.deck { display: flex; }
+  .col-strip { flex-direction: column; align-items: center; gap: 14px; clip-path: none; background: var(--surface); border-top: 3px solid var(--red); padding: 10px 0; }
+  .col-strip.cards { border-top-color: var(--straw); }
+  .col-strip.deck .icon { transform: scaleX(-1); }
+  .col-strip b { writing-mode: vertical-rl; font: italic 800 21px/1 var(--display); }
+  .col-strip span:not(.icon) { margin-top: 8px; color: var(--muted); font-weight: 600; }
+}
 .ask { display: grid; gap: 28px; align-content: start; }
 .ask-turn { display: grid; gap: 12px; scroll-margin-top: 6px; }
 .ask-turn + .ask-turn { border-top: 1px solid var(--line); padding-top: 24px; }
@@ -836,6 +866,39 @@ button.mf-btn.active { border-color: var(--straw); color: var(--straw); }
 .ask-card:hover img { box-shadow: 0 0 0 2px var(--muted); }
 .ask-card b { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); font: italic 800 20px/1 var(--display); padding: 4px 10px; white-space: nowrap; background: #3a3734; color: var(--bone); }
 .ask-card.in b { background: var(--straw); color: var(--black); }
+/* Uski i široki Claude. Kontejner je samo na računalu, pa mobitel ostaje na pravilima ispod. */
+@container (max-width: 640px) {
+  .ask { gap: 18px; }
+  .ask h3 { font-size: 22px; }
+  .ask .ask-start h3 { font-size: 28px; }
+  .ask .ask-say p { font-size: 15px; }
+  .ask .ask-q { font-size: 15px; padding: 8px 12px; }
+  .ask .ask-point { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ask .ask-point .ask-side { order: 2; }
+  .ask .ask-side:not(.two) .ask-card, .ask .ask-side:not(.two) .ask-card img { width: 60px; height: 84px; }
+  .ask .ask-why strong { font-size: 18px; }
+  .ask .ask-why > span { font-size: 14.5px; }
+  .ask .ask-swap { padding: 9px 10px 16px; gap: 12px; }
+  /* karte su u uskom stupcu: ostaje pretraga, filteri su iza gumba */
+  .pool-pane:not(.filters-open) .pool-filters > :not(input) { display: none; }
+  .filters > #pool-more { display: inline-flex; align-items: center; gap: 7px; height: 39px; clip-path: none; background: var(--surface); border: 1px solid var(--line); padding: 0 14px; font: 600 16px/1 var(--text); letter-spacing: 0; }
+  #pool-more[aria-expanded=true] { border-color: var(--muted); }
+  #pool-more span { color: var(--straw); }
+  .filters .pool-filters > input[type=search] { flex: 1 1 120px; min-width: 0; }
+}
+/* Evolution karte su položene i zauzmu dva stupca, pa ih uvijek mora biti barem dva. */
+@container (max-width: 290px) {
+  .pool[data-tab=cards] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
+}
+@container (min-width: 760px) {
+  .ask .ask-points { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .ask .ask-point { border-top: 0; background: var(--black); padding: 14px 16px; gap: 16px; }
+}
+@container (min-width: 760px) and (max-width: 1000px) {
+  .ask .ask-point { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
+  .ask .ask-point .ask-side { order: 2; }
+  .ask .ask-point .ask-card, .ask .ask-point .ask-card img { width: 60px; height: 84px; }
+}
 .ask-arrow { font: 800 26px/1 var(--display); color: var(--muted); }
 .ask-why { display: grid; gap: 5px; min-width: 0; overflow-wrap: break-word; }
 .ask-why strong { font: italic 800 20px/1.12 var(--display); }
@@ -862,14 +925,15 @@ input.ask-tick { width: 26px; height: 26px; margin: 0; align-self: start; accent
 .ask-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask-chips button { clip-path: none; background: none; border: 1px solid var(--line); padding: 8px 14px; font: 16px/1.4 var(--text); letter-spacing: 0; }
 .ask-chips button:hover { background: var(--surface); border-color: var(--muted); }
-.ask-bar { display: grid; gap: 8px; padding: 12px 0 4px; }
+.ask-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0 4px; }
 .ask-bar form { display: flex; gap: 10px; }
 .ask-bar input { flex: 1; min-width: 0; font-size: 18px; padding: 12px 14px; }
 .ask-bar p { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; color: var(--muted); font-size: 13.5px; }
 @media (max-width: 980px) {
-  /* Pool, Deck i Claude su kartice iznad, pa taj izbor ovdje ne stoji dvaput. */
-  .pool-tabs button#pool-tab-claude { display: none; }
-  .pool-pane:has(> .pool[data-tab=claude]) > .filters { display: none; }
+  /* Pool, Deck i Claude su kartice iznad. */
+  #ask-claude { display: none; }
+  .view-claude .pool-pane, .view-claude .deck-panel { display: none; }
+  .view-claude .claude-col { display: block; }
   /* Ovdje se lista cijela stranica: polje za pitanje drži se dna, a gumbi za promjenu stoje ispod zamjena. */
   .ask-bar { position: sticky; bottom: 0; z-index: 3; background: var(--black); padding: 10px 0; }
   .ask .ask-stick { position: static; padding: 4px 0 0; margin-bottom: 0; }

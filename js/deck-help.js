@@ -1,4 +1,4 @@
-// The Claude tab of the deck builder (Marko 2026-12-27, mockup A): a question about the deck, the answer with its
+// Claude in the deck builder (Marko 2026-12-27, mockups A and E1): a question about the deck, the answer with its
 // proposed swaps as cards, and the button that makes them. The question goes through the shared folder to the server
 // on Marko's computer (server/deck-claude.mjs); the conversation lives with the open deck and is not saved.
 import { cleanSwaps, trySwaps, changeLabel, changedLabel, MAX_QUESTION, MAX_TURNS } from './deck-ask.js';
@@ -194,7 +194,7 @@ export function createDeckHelp(env) {
       h('div', { class: 'ask-chips' }, (cardCount(deck) ? ASK_FULL : ASK_EMPTY).map(q => h('button', { type: 'button', onclick: () => ask(deck, q) }, q))));
   }
 
-  // The answers, in the place of the cards.
+  // The answers.
   function render(box, deck) {
     readUsage();
     const { turns } = helpOf(deck);

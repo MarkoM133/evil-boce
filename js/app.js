@@ -13,6 +13,7 @@ import { isCombo, isTable } from './combo.js';
 import { renderRules } from './rules.js';
 import { heroGroups, groupedOrder } from './browse-groups.js';
 import { createDeckHelp } from './deck-help.js';
+import { createDeckCols } from './deck-cols.js';
 import { SPECIAL_CORES, coresMadeBy, makersOf, coreText, corePicture } from './special-cores.js';
 
 const DB_PATH = 'data/cards.json';
@@ -36,7 +37,8 @@ const state = {
   deckView: 'pool',
   // Filteri bazena u deck builderu: isto pravilo, unutar izbornika "ili", između njih "i".
   pool: { q: '', types: [], colors: [], sets: [], traits: [], heroQ: '', heroColors: [], heroSets: [] },
-  poolTab: null, // bazen pokazuje 'heroes', 'cards' ili 'claude'; null: heroje dok ih u decku nema 3, inače karte
+  poolTab: null, // bazen pokazuje 'heroes' ili 'cards'; null: heroje dok ih u decku nema 3, inače karte
+  claude: false, // na računalu: Claude otvoren u svom stupcu (na mobitelu je to deckView 'claude')
   focus: { color: '', value: 0.6 },
   fxProposals: null, // kako igra čita tekst karata (data/fx-proposals.json), za karticu Effect
   stats: null, // sažeci partija iz stats/ (kartica Balance); null = još nisu učitani
@@ -129,6 +131,8 @@ async function bigUrl(card) {
 
 // Ikone kao SVG: znakovi poput ⤢ i ✕ na mobitelu dolaze iz drugog fonta i ne sjednu u krug.
 const ICONS = {
+  spark: '<path fill="currentColor" stroke="none" d="M12 1.5l2.3 7.2L21.5 12l-7.2 2.3L12 22.5l-2.3-8.2L2.5 12l7.2-3.3z"/>',
+  fold: '<path d="M5 5l7 7-7 7M12 5l7 7-7 7"/>',
   zoom: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   prev: '<path d="M15 5l-7 7 7 7"/>',
@@ -2054,16 +2058,15 @@ function renderDeckEditor() {
     renderDeckChanges(),
     h('div', { id: 'deck-heroes', class: 'hero-slots' }),
     h('div', { class: 'view-switch', role: 'tablist' },
-      h('button', { id: 'sw-pool', role: 'tab', onclick: () => { if (poolTab() === 'claude') showPoolTab(null); setDeckView('pool'); } }, 'Pool'),
+      h('button', { id: 'sw-pool', role: 'tab', onclick: () => setDeckView('pool') }, 'Pool'),
       h('button', { id: 'sw-deck', role: 'tab', onclick: () => setDeckView('deck') }, 'Deck'),
-      h('button', { id: 'sw-claude', role: 'tab', onclick: () => { showPoolTab('claude'); setDeckView('pool'); } }, 'Claude')),
+      h('button', { id: 'sw-claude', role: 'tab', onclick: () => setDeckView('claude') }, 'Claude')),
     h('div', { class: 'deck-cols' },
       h('section', { class: 'pool-pane' },
         h('div', { class: 'filters' },
           h('div', { class: 'pool-tabs', role: 'tablist', 'aria-label': 'Pool' },
             h('button', { id: 'pool-tab-heroes', type: 'button', role: 'tab', onclick: () => showPoolTab('heroes') }),
-            h('button', { id: 'pool-tab-cards', type: 'button', role: 'tab', onclick: () => showPoolTab('cards') }),
-            h('button', { id: 'pool-tab-claude', type: 'button', role: 'tab', onclick: () => showPoolTab('claude') }, 'Claude')),
+            h('button', { id: 'pool-tab-cards', type: 'button', role: 'tab', onclick: () => showPoolTab('cards') })),
           h('div', { id: 'hero-filters', class: 'pool-filters' },
             h('input', { type: 'search', placeholder: 'Search heroes…', value: state.pool.heroQ, oninput: e => { state.pool.heroQ = e.target.value; renderPool(); poolToTop(); } }),
             h('div', { class: 'qf-group' }, COLOR_NAMES.map(c => h('button', { type: 'button', class: `qf-color c-${c}`, 'data-color': c, title: c, 'aria-label': c, onclick: () => {
@@ -2075,9 +2078,19 @@ function renderDeckEditor() {
             poolMenu('heroSets')),
           h('div', { id: 'card-filters', class: 'pool-filters' },
           h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); poolToTop(); } }),
-          ['types', 'colors', 'sets', 'traits'].map(poolMenu))),
-        h('div', { id: 'pool', class: 'pool', onscroll: rollDeckTop }),
+          ['types', 'colors', 'sets', 'traits'].map(poolMenu)),
+          h('button', { id: 'pool-more', type: 'button', 'aria-expanded': 'false', onclick: e => e.currentTarget.setAttribute('aria-expanded', String($('.pool-pane').classList.toggle('filters-open'))) }),
+          h('button', { id: 'ask-claude', type: 'button', onclick: () => showClaude(true) }, icon('spark'), 'Ask Claude')),
+        h('div', { id: 'pool', class: 'pool', onscroll: rollDeckTop })),
+      deckCols.cardsStrip(),
+      deckCols.cardsLine(),
+      h('section', { id: 'claude-col', class: 'claude-col', 'aria-label': 'Claude' },
+        h('header', {}, icon('spark'), h('span', {}, 'Claude'), deckCols.sizeButton(),
+          h('button', { type: 'button', class: 'claude-close', title: 'Close Claude', 'aria-label': 'Close Claude', onclick: () => showClaude(false) }, '×')),
+        h('div', { id: 'ask-box', class: 'ask-box' }),
         h('div', { id: 'deck-ask', class: 'ask-bar', hidden: true })),
+      deckCols.deckLine(),
+      deckCols.deckStrip(),
       h('section', { id: 'deck-panel', class: 'deck-panel' })),
     queueRefresh());
 }
@@ -2089,8 +2102,9 @@ function queueRefresh() {
 
 function setDeckView(v) {
   state.deckView = v;
-  $('.deck-editor')?.classList.remove('view-pool', 'view-deck');
+  $('.deck-editor')?.classList.remove('view-pool', 'view-deck', 'view-claude');
   $('.deck-editor')?.classList.add(`view-${v}`);
+  renderClaude();
   renderSwitch();
   syncHash();
 }
@@ -2100,9 +2114,11 @@ function refreshDeck() {
   shownDeckCards = state.deck.cards;
   renderHeroes();
   renderPool();
+  renderClaude();
   renderDeckPanel();
   renderDeckStatus();
   renderSwitch();
+  deckCols.apply();
   updateStrip();
   const undo = $('#undo-btn');
   if (undo) undo.disabled = !state.deck.undo?.length;
@@ -2114,12 +2130,14 @@ function refreshDeck() {
 const wideDeck = matchMedia('(min-width: 981px)');
 let poolSetUntil = 0; // do tada je scroll bazena naš (promjena filtera), ne korisnikov
 
+const appZoom = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
+
 // Koliko sredina ide gore da heroji stanu tik ispod ruba prozora (px unutar zumiranog appa).
 function measureRoll() {
   const heroes = $('#deck-heroes');
   const main = heroes?.closest('main');
   if (!main) return 0;
-  const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
+  const z = appZoom();
   const shell = main.parentElement;
   const top = shell.getBoundingClientRect().top / z + parseFloat(getComputedStyle(shell).paddingTop);
   const roll = Math.max(0, Math.round(top + (heroes.getBoundingClientRect().top - main.getBoundingClientRect().top) / z - 12));
@@ -2139,7 +2157,10 @@ function rollDeckTop(e) {
 
 // Bazen je već na početku (npr. nakon filtera): kotačić prema gore vrati vrh stranice.
 function unrollAtTop(e) {
-  if (e.deltaY < 0 && !e.target.closest('#deck-panel, .mf-panel') && $('#pool').scrollTop <= 0) $('#app').classList.remove('deck-rolled');
+  if (e.deltaY >= 0 || e.target.closest('#deck-panel, .mf-panel')) return;
+  // Dok su karte sklopljene u traku, isto vrijedi za Claudeove odgovore.
+  const list = $('.deck-cols').classList.contains('cards-folded') ? $('#ask-box') : e.target.closest('#claude-col') ? null : $('#pool');
+  if (list && list.scrollTop <= 0) $('#app').classList.remove('deck-rolled');
 }
 
 // Novi filter kreće od prve karte, a vrh stranice ostaje kakav je bio da se izbornici ne pomaknu pod mišem.
@@ -2150,19 +2171,21 @@ function poolToTop() {
   const tabs = $('.pool-tabs');
   if (tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView();
 }
-addEventListener('resize', measureRoll);
+addEventListener('resize', () => { measureRoll(); deckCols.apply(); });
+wideDeck.addEventListener('change', () => { renderClaude(); renderSwitch(); deckCols.apply(); });
 
 function renderSwitch() {
   const n = Object.values(state.deck.cards).reduce((s, x) => s + x, 0);
   const pool = $('#sw-pool');
   const deck = $('#sw-deck');
   if (!pool) return;
-  const on = state.deckView === 'deck' ? deck : poolTab() === 'claude' ? $('#sw-claude') : pool; // na mobitelu je Claude treća kartica
+  const on = { deck, claude: $('#sw-claude') }[state.deckView] ?? pool; // na mobitelu je Claude treća kartica
   for (const b of [pool, deck, $('#sw-claude')]) {
     b.className = b === on ? 'active' : '';
     b.setAttribute('aria-selected', String(b === on));
   }
   deck.textContent = `Deck ${n}/${DECK_SIZE}`;
+  $('.col-strip.deck .col-strip-n').textContent = `${n}/${DECK_SIZE}`;
 }
 
 function renderDeckStatus() {
@@ -2298,7 +2321,8 @@ function fillPoolMenu(key, options) {
   panel.querySelector('.mf-all').classList.toggle('active', !picked.length);
 }
 
-// Claude u deck builderu (deck-help.js): tab uz Heroes i Cards. Odgovor koji stigne crta se samo dok je tab otvoren.
+// Claude u deck builderu (deck-help.js): svoj stupac između karata i decka, na mobitelu treća kartica. Odgovor koji
+// stigne crta se samo dok je otvoren.
 const deckHelp = createDeckHelp({
   h, cardById, cardImg, openViewer,
   db: () => state.db,
@@ -2306,15 +2330,54 @@ const deckHelp = createDeckHelp({
   root: () => state.store?.root ?? null,
   change: cards => changeDeck(d => { d.cards = cards; }),
   redraw({ toLast = false } = {}) {
-    if (!state.deck || !$('.deck-editor') || poolTab() !== 'claude') return;
-    renderPool();
+    if (!state.deck || !$('.deck-editor') || !claudeShown()) return;
+    renderClaude();
     // Novo pitanje i odgovor: vidi se od pitanja nadolje.
     if (!toLast) return;
-    poolSetUntil = performance.now() + 150;
-    const turn = $('#pool .ask-turn:last-child');
+    const turn = $('#ask-box .ask-turn:last-child');
     if (turn && turn.previousElementSibling) turn.scrollIntoView({ block: 'start' });
   },
 });
+
+const claudeShown = () => (wideDeck.matches ? state.claude : state.deckView === 'claude');
+
+function renderClaude() {
+  const box = $('#ask-box');
+  if (!box) return;
+  $('#ask-claude').hidden = state.claude;
+  if (!claudeShown()) return;
+  deckHelp.renderBar($('#deck-ask'), state.deck, true);
+  deckHelp.render(box, state.deck);
+}
+
+function showClaude(on) {
+  state.claude = on;
+  // Nizak prozor: vrh stranice ode gore kao kad se listaju karte, inače odgovor nema gdje stati.
+  if (on && wideDeck.matches && $('.deck-cols').clientHeight < 440 && measureRoll() > 0) $('#app').classList.add('deck-rolled');
+  renderClaude();
+  deckCols.apply();
+  if (on) $('#deck-ask input')?.focus({ preventScroll: true });
+  else $('#ask-claude').focus({ preventScroll: true });
+}
+
+// Kad se stupac karata suzi ili raširi, prva vidljiva karta ostaje na svom mjestu (i kad se vrati iz trake).
+let poolAnchor = null;
+function holdPool(change) {
+  const box = $('#pool');
+  if (box.clientHeight && box.scrollTop !== poolAnchor?.top) {
+    const y = box.getBoundingClientRect().top;
+    const i = box.scrollTop > 0 ? [...box.children].findIndex(el => el.getBoundingClientRect().bottom > y + 20) : -1;
+    poolAnchor = { i, top: box.scrollTop };
+  }
+  change();
+  const el = box.children[poolAnchor?.i ?? -1];
+  if (!el || !box.clientHeight || !wideDeck.matches) return;
+  poolSetUntil = performance.now() + 150;
+  box.scrollTop += (el.getBoundingClientRect().top - box.getBoundingClientRect().top) / appZoom() - 3;
+  poolAnchor.top = box.scrollTop;
+}
+
+const deckCols = createDeckCols({ h, icon, wide: wideDeck, claudeOpen: () => state.claude, closeClaude: () => showClaude(false), hold: holdPool });
 
 let poolHeroes = ''; // heroji decka za koje vrijedi state.poolTab
 
@@ -2374,11 +2437,10 @@ function renderPool() {
     b.classList.toggle('active', t === tab);
     b.setAttribute('aria-selected', String(t === tab));
   }
-  const claude = $('#pool-tab-claude');
-  claude.classList.toggle('active', tab === 'claude');
-  claude.setAttribute('aria-selected', String(tab === 'claude'));
-  deckHelp.renderBar($('#deck-ask'), d, tab === 'claude');
-  if (tab === 'claude') return deckHelp.render(box, d);
+  $('.col-strip.cards .col-strip-n').textContent = all.length;
+  const { heroColors, heroSets, types, colors, sets: inSets, traits } = state.pool;
+  const filtersOn = (tab === 'heroes' ? [heroColors, heroSets] : [types, colors, inSets, traits]).reduce((s, x) => s + x.length, 0);
+  fill($('#pool-more'), 'Filters', filtersOn ? h('span', {}, filtersOn) : null);
   if (tab === 'heroes') return renderPoolHeroes(box);
   const count = test => all.filter(test).length;
   fillPoolMenu('types', DECK_TYPES.map(t => [t, t, count(c => c.type === t)]));
