@@ -3,7 +3,7 @@ extends SceneTree
 ## timers, effects) in every game mode and the tool reports errors, stalls and results.
 ## godot_console --headless --fixed-fps 60 --path game -s res://tools/soak.gd --
 ##     [--modes=standard,fast,chaos,bo3,draft,grid] [--games=2] [--seed=1]
-##     [--max-minutes=40] [--stall-minutes=3]
+##     [--max-minutes=40] [--stall-minutes=3] [--cores=worn]
 ## "grid" is Standard with the engine's own hex-by-hex knockback (no sim). A Best of 3 counts as one game. Minutes
 ## are game time (60 frames a second); with --fixed-fps the tool runs faster than that.
 ## Nothing is saved (dev matches). Exit code 1 when anything went wrong.
@@ -38,6 +38,7 @@ class Catcher extends Logger:
 var _catcher := Catcher.new()
 var _rng := RandomNumberGenerator.new()
 var _problems: int = 0
+var _cores: String = ""
 
 
 func _initialize() -> void:
@@ -51,6 +52,7 @@ func _run() -> void:
 		"seed": "1",
 		"max-minutes": "40",
 		"stall-minutes": "3",
+		"cores": "",
 	}
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
@@ -65,6 +67,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var catalog: CardCatalog = db.catalog
+	_cores = opts["cores"]
 	var limits := Vector2i(int(opts["max-minutes"]) * 3600, int(opts["stall-minutes"]) * 3600)
 	var started: int = Time.get_ticks_msec()
 	for mode: String in opts["modes"].split(",", false):
@@ -83,6 +86,8 @@ func _settings(mode: String) -> MatchSettings:
 		s.knockback = "grid"
 		s.mode = "custom"
 	s.resolve_map(_rng, GameSettings.MAP_SIZES)
+	if not _cores.is_empty():
+		s.core_rules = _cores
 	return s
 
 
@@ -167,6 +172,8 @@ func _game(catalog: CardCatalog, mode: String, limits: Vector2i, label: String, 
 			state.turn if state != null else -1, state.phase if state != null else "?",
 			state.pending.size() if state != null else -1, state.to_act if state != null else -1]
 		_problems += 1
+		if state != null:
+			line += "\n   waits for: %s\n   last: %s" % [JSON.stringify(state.pending).left(600), JSON.stringify(state.log.slice(-4)).left(700)]
 	print(line)
 	_report(label, _catcher.take())
 	node.queue_free()

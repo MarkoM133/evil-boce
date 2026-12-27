@@ -79,6 +79,8 @@ func test_version_mismatch_is_rejected() -> void:
 
 func test_lobby_match_moves_and_redaction() -> void:
 	_start_host()
+	# With cores of the players' own: what is face down is hidden (mines: test_core_mines.gd).
+	host.settings.core_rules = MatchSettings.CORES_WORN
 	host.set_my_deck(_deck(true))
 	_start_client("Guest")
 	await _settle()

@@ -115,7 +115,8 @@ func _events(s: GameState, type: String) -> Array:
 
 func test_the_worn_cores_stay_the_rule_until_asked() -> void:
 	assert_eq(MatchSettings.new().core_rules, MatchSettings.CORES_WORN)
-	assert_eq(MatchSettings.standard().core_rules, MatchSettings.CORES_WORN)
+	assert_eq(MatchSettings.standard().core_rules, MatchSettings.CORES_SPENT, "the rule since 2026-12-27")
+	assert_eq(MatchSettings.from_dict({}).core_rules, MatchSettings.CORES_WORN, "a save or replay from before keeps its own")
 	assert_eq(MatchSettings.standard().mode_of(), "standard")
 	assert_eq(MatchSettings.new().core_cap(), 3)
 	var spent: MatchSettings = MatchSettings.from_dict(_settings().to_dict())

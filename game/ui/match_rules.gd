@@ -47,7 +47,7 @@ const COLUMNS: Array = [
 			["timer_seconds", "Move timer", "Seconds for each move. When it runs out the game makes the safe move: pass, keep, stay, a missed roll.", [0, 15, 20, 30, 45, 60, 90]],
 		]],
 		["SERIES", [
-			["series_wins", "Series", "Wins that take the match. The loser starts the next game; stages and cores are picked again, the decks stay.", [1, 2, 3]],
+			["series_wins", "Series", "Wins that take the match. The loser starts the next game; stages are picked again, the decks stay.", [1, 2, 3]],
 		]],
 	],
 	[
@@ -55,7 +55,7 @@ const COLUMNS: Array = [
 			["manual_setup", "Placement", "Who puts the stages and cores on the map before the first turn.", [true, false]],
 			["stages_to_win", "Stages to win", "Stages a player must hold at once to win.", [2, 3, 4]],
 			["stage_claim", "Stage claims", "Shared ring: each stage has one ring of places for both sides. The energy left at the end of the turn goes into the stage under your hero: it fills the empty places, then takes the other side's, and the whole ring claims the stage. Separate (the rule before 2026-11-10): each side fills its own and the first to the goal claims it. In both, the other side knocking your last hero off the stage costs you half your energy there. Stay (the first rule): two turns in a row on a stage, two heroes on it, or the battle there won.", [MatchSettings.CLAIM_RING, MatchSettings.CLAIM_ENERGY, MatchSettings.CLAIM_STAY]],
-			["core_rules", "Cores", "From the decks: every player brings cores and a hero wears them. Spent: eight open cores lie on the table for everyone, +3000 Power, +3 DMG, +3 KB or +2 energy; a hero carries two and spends one when it needs it.", [MatchSettings.CORES_WORN, MatchSettings.CORES_SPENT]],
+			["core_rules", "Cores", "Spent: eight open cores lie on the table for everyone, +3000 Power, +3 DMG, +3 KB or +2 energy; a hero carries two and spends one when it needs it. From the decks (the rule before 2026-12-27): every player brings cores and a hero wears them.", [MatchSettings.CORES_SPENT, MatchSettings.CORES_WORN]],
 			["core_carry", "Cores carried", "Spent cores: how many one hero can carry; 0 plays without cores.", [0, 1, 2, 3]],
 			["core_bochet", "Bochet's cores", "Spent cores: every third turn Evil Bochet throws one stronger core on the table. It opens a turn later and is used once.", [true, false]],
 			["core_mines", "Mines", "Spent cores: before the first turn every player secretly plants two mines under cores, and fills them up every third turn.", [true, false]],

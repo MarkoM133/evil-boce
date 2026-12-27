@@ -12,7 +12,7 @@ Ostale pretpostavke Marko je odlučio 2026-11-02 (u `rules.md`, odjeljak Energy 
 
 Odgovori od 1. 12. (Team Bucciarati, WT 4) su u GDD-u i u igri.
 
-## Novi coreovi (pravila u engineu od 25. 12. 2026, opcija `core_rules = "spent"`)
+## Novi coreovi (pravila u engineu od 25. 12. 2026, zadano od 27. 12., `core_rules = "spent"`)
 
 Marko je 25. 12. odgovorio na sve osim zadnje stavke; odluke su u GDD-u 10a i u engineu.
 

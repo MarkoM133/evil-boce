@@ -55,7 +55,7 @@ func _ready() -> void:
 	if _in_series:
 		_opponent = series.opponent
 	var title: String = ("Game %d" % (series.games + 1)) if _in_series else "New match"
-	var subtitle: String = ("Series %s. The decks stay; pick your stages and cores." % series.score()) if _in_series else "Decks, stages and cores, then start."
+	var subtitle: String = ("Series %s. The decks stay; pick your stages." % series.score()) if _in_series else "Decks and stages, then start."
 	var frame: Dictionary = MenuScreen.build(self, db, title, subtitle,
 		func() -> void: get_tree().change_scene_to_file(MENU_SCENE), CONTENT_W)
 	var content: VBoxContainer = frame["content"]
@@ -261,8 +261,8 @@ func _refresh_compact() -> void:
 	else:
 		var d: Dictionary = p2.saved_deck()
 		var deck: String = "a random deck" if d.is_empty() else str(d.get("name", "its deck"))
-		var picked: bool = not "".join(p2.loadout.stages).is_empty() or not "".join(p2.loadout.cores).is_empty()
-		_compact_why.text = "Plays %s, with %s stages and cores." % [deck, "the chosen" if picked else "random"]
+		var picked: bool = not "".join(p2.loadout.stages).is_empty() or not _rules.settings.spent_cores() and not "".join(p2.loadout.cores).is_empty()
+		_compact_why.text = "Plays %s, with %s stages%s." % [deck, "the chosen" if picked else "random", "" if _rules.settings.spent_cores() else " and cores"]
 	for c: Node in _compact_heroes.get_children():
 		_compact_heroes.remove_child(c)
 		c.queue_free()
@@ -297,6 +297,7 @@ func _lock_cards() -> void:
 	var chaos: bool = _rules.settings.mode == "chaos"
 	var drafted: bool = _rules.settings.mode == "draft"
 	for card: PlayerCard in _cards:
+		card.set_core_rules(_rules.settings)
 		var a: bool = card.set_locked_random(chaos)
 		var b: bool = card.set_drafted(drafted)
 		card.set_sideboard_mode(_rules.settings.series_wins > 1 and not _in_series and not drafted and not chaos)

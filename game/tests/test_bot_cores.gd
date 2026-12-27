@@ -85,3 +85,27 @@ func test_a_ball_that_stopped_nowhere_is_thrown_again() -> void:
 			s.hero(THEIRS).hex = Vector2i(4, 0)
 		s.pending = [{"type": RulesEngine.DECISION_ROLL_OFFER, "player": 0, "hero": MINE, "at": 0, "abilities": [], "cards": [], "cores": ["core:t"]}]
 		assert_eq(_move(s, Bot.Level.EASY).type, Move.SPEND_CORE if far else Move.PASS)
+
+
+func test_the_bot_picks_the_core_that_falls_off_whom_it_beat() -> void:
+	for level: Bot.Level in [Bot.Level.EASY, Bot.Level.HARD] as Array[Bot.Level]:
+		var s: GameState = _battle("pwr")
+		var carried: Array[String] = []
+		for kind: String in ["en", "dmg"]:
+			var c := CoreState.new()
+			c.id = "core:" + kind
+			c.kind = kind
+			c.owner = -1
+			c.place = CoreState.ON_HERO
+			c.holder = THEIRS
+			c.face_up = true
+			s.cores.append(c)
+			s.hero(THEIRS).cores.append(c.id)
+			carried.append(c.id)
+		s.pending = [{"type": RulesEngine.DECISION_DROP_CORE, "player": 0, "battle": 0, "options": carried}]
+		var m: Move = _move(s, level)
+		assert_not_null(m, "a match against a bot stood still here")
+		assert_eq(m.type, Move.CHOOSE)
+		if level == Bot.Level.HARD:
+			assert_eq(str(m.data["value"]), "core:dmg", "the one that would hurt it most")
+		assert_eq(engine.apply(s, m), "")

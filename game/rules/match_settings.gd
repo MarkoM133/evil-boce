@@ -11,7 +11,7 @@ var core_slots: int = 3
 ## How cores work. CORES_WORN (GDD 7.4, the game so far): the players bring core cards, a hero wears up to
 ## `core_slots` of them and has their bonus while it does. CORES_SPENT (GDD 10a, 2026-12-25): the game lays its
 ## own eight cores, a hero carries up to `core_carry` and each is spent once, in place of a card (docs/rules.md).
-## `new()` and Standard keep the worn cores until the table can show the new ones.
+## Spent is the rule since 2026-12-27 (Marko), worn an option; `new()` keeps the worn ones (old saves and replays).
 var core_rules: String = CORES_WORN
 ## Cores one hero carries with CORES_SPENT; 0 plays without cores.
 var core_carry: int = 2
@@ -137,6 +137,8 @@ static func standard() -> MatchSettings:
 	s.knockback = "physics"
 	# The shared ring is the rule since 2026-11-10 (Marko); separate energy and Stay are options.
 	s.stage_claim = CLAIM_RING
+	# Spent cores are the rule since 2026-12-27 (Marko); the worn ones of the decks are an option.
+	s.core_rules = CORES_SPENT
 	return s
 
 
@@ -152,7 +154,7 @@ const MODE_LINES: Dictionary[String, String] = {
 	"standard": "A 23 × 23 map, three stages to win, stages claimed with energy, no timer.",
 	"fast": "30 seconds a move, 20 cards, two stages to win, a 17 × 17 map.",
 	"chaos": "Random heroes and decks, random stages and cores dropped on a random map.",
-	"bo3": "Best of 3: first to two wins. The loser starts the next game; stages and cores are picked again.",
+	"bo3": "Best of 3: first to two wins. The loser starts the next game; stages are picked again.",
 	"draft": "Draft: heroes in turn, then four packs of cards picked one by one; decks of 20.",
 	"custom": "Your own mix of rules.",
 }

@@ -744,7 +744,7 @@ func _refresh() -> void:
 	var in_series: bool = series != null and series.games > 0 and not series.is_over()
 	_series.visible = in_series
 	if in_series and not watching:
-		_series.text = "SERIES %s  ·  GAME %d NEXT  ·  THE DECKS STAY, PICK YOUR STAGES AND CORES" % [series.score(), series.games + 1]
+		_series.text = "SERIES %s  ·  GAME %d NEXT  ·  THE DECKS STAY, PICK YOUR STAGES" % [series.score(), series.games + 1]
 		if my_slot >= 0 and my_slot < series.decks.size():
 			var want: Dictionary = JsonUtil.as_dict(series.decks[my_slot])
 			var have: Dictionary = JsonUtil.as_dict(_card.built.get("cards", {}))
@@ -760,6 +760,8 @@ func _refresh() -> void:
 	_rules.set_editable(host != null and not in_series)
 	if host == null:
 		_rules.set_settings(MatchSettings.from_dict(client.settings if client != null else {}))
+	_card.set_core_rules(_rules.settings)
+	_opp.set_core_rules(_rules.settings)
 	# Chaos (GDD 13): everyone plays random decks, stages and cores; a locked card is sent again.
 	var locked_a: bool = not watching and _card.set_locked_random(_rules.settings.mode == "chaos")
 	var locked_b: bool = not watching and _card.set_drafted(_rules.settings.mode == "draft")

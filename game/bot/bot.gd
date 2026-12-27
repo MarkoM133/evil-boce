@@ -60,7 +60,9 @@ func next_move(engine: RulesEngine, s: GameState, slot: int, positions: Dictiona
 			return _plant(engine, s, slot) if engine.plant_index(s, slot) >= 0 else null
 		if JsonUtil.as_int(d.get("player", -1), -1) != slot:
 			return null
-		return _decide(engine, s, slot, d)
+		var answer: Move = _decide(engine, s, slot, d)
+		# A choice it has no idea about never stops the match: what the clock would play.
+		return answer if answer != null else MatchClock.timeout_move(engine, s, slot, rng, {})
 	match s.phase:
 		GameState.PHASE_SETUP_STAGES, GameState.PHASE_SETUP_CORES:
 			if s.setup_turn == slot:
@@ -314,6 +316,19 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 			return _damage_split(engine, s, slot, d)
 		RulesEngine.DECISION_STAGE_ENERGY:
 			return _energy_split(engine, s, slot, d)
+		RulesEngine.DECISION_DROP_CORE:
+			# The core that falls off the side it beat: the one that would hurt it most. Easy takes any.
+			var fall: Array = JsonUtil.as_array(d.get("options", []))
+			if fall.is_empty():
+				return null
+			if hard():
+				var worst: Callable = func(id: Variant) -> int:
+					var k: CoreState = s.core(str(id))
+					return 0 if k == null or k.is_bochet() else 1 + ["dmg", "pwr", "kb", "en"].find(k.kind)
+				fall = fall.duplicate()
+				fall.sort_custom(func(a: Variant, b: Variant) -> bool: return JsonUtil.as_int(worst.call(a)) < JsonUtil.as_int(worst.call(b)))
+				return Move.make(Move.CHOOSE, slot, {"value": fall[0]})
+			return Move.make(Move.CHOOSE, slot, {"value": fall[rng.randi_range(0, fall.size() - 1)]})
 		RulesEngine.DECISION_RETURN_CORE:
 			var c: CoreState = s.core(str(d.get("core", "")))
 			var cells: Array[Vector2i] = s.map().cells()

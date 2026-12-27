@@ -5192,7 +5192,7 @@ func _watch_balls(delta: float) -> void:
 			or state.awaiting_roll or not state.pending_knockbacks.is_empty() or not _sliding.is_empty():
 		return
 	for h: HeroState in state.heroes:
-		if not h.is_on_map() or h.is_ko():
+		if not h.is_on_map() or h.is_ko() or _carried.has(h.id):
 			continue
 		var b: BallBody = _bodies[h.id]
 		if b.motion != BallBody.Motion.RESTING:

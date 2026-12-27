@@ -503,10 +503,10 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
 - **Not built**: a
   mark on the table for a locked stage, a copied ability or a walk on offer (the log says them).
 
-## Spent cores (`MatchSettings.core_rules = "spent"`; decided 2026-12-23/25, rules built 2026-12-25, an option)
+## Spent cores (`MatchSettings.core_rules = "spent"`; decided 2026-12-23/25, rules built 2026-12-25; the rule of Standard since 2026-12-27)
 
 The cores as they were (core cards the players bring, worn in slots for a lasting bonus) are `core_rules = "worn"`,
-still the rule of `MatchSettings.new()` and of Standard: the table cannot show the new ones yet. With
+an option since 2026-12-27 and still what `MatchSettings.new()` and settings saved without the key mean. With
 `core_rules = "spent"`:
 
 - **The game's own cores.** No core card enters the match (`PlayerState.core_cards` is kept but unused) and nobody

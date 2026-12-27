@@ -55,6 +55,8 @@ var _locked: bool = false
 var _deck_locked: bool = false
 ## Draft: heroes and cards come from the draft; stages and cores are still picked here.
 var _drafted: bool = false
+## Said in the place of the core picks when nobody brings cores (spent cores); "" while they are picked here.
+var _table_cores: String = ""
 ## Best of 3: the sideboard of the saved deck (up to 10, remembered by the deck's name), built
 ## before a series; in a series `swap_handler` opens the swap between games.
 var sideboard: Dictionary = {}
@@ -266,6 +268,17 @@ func set_locked_random(on: bool) -> bool:
 	return true
 
 
+## Whether this side brings its own cores (worn ones), or the game lays them for everyone and none are picked.
+func set_core_rules(s: MatchSettings) -> void:
+	var note: String = ""
+	if s.spent_cores():
+		note = "EIGHT ON THE TABLE FOR EVERYONE" if s.core_cap() > 0 else "NONE IN THIS MATCH"
+	if note == _table_cores:
+		return
+	_table_cores = note
+	_rebuild()
+
+
 ## The saved deck picked, the random deck built here, or {} for one drawn at the start.
 func saved_deck() -> Dictionary:
 	return decks[deck_index - 1] if deck_index > 0 and deck_index <= decks.size() else built
@@ -405,7 +418,11 @@ func _rebuild() -> void:
 	var cores_title: Label = UiTheme.label("CORES", 15, Palette.GOLD)
 	cores_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cores.add_child(cores_title)
-	for k: int in Loadout.CORE_KINDS.size():
+	if not _table_cores.is_empty():
+		var note: Label = UiTheme.label(_table_cores, 13, Palette.MUTED, false)
+		note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cores.add_child(note)
+	for k: int in (Loadout.CORE_KINDS.size() if _table_cores.is_empty() else 0):
 		var lab: Label = UiTheme.label(Loadout.CORE_KINDS[k].to_upper(), 13, Palette.MUTED, false)
 		lab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		cores.add_child(lab)
