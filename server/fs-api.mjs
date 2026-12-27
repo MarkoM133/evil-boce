@@ -14,6 +14,8 @@ const WRITE = [
   new RegExp(`^data/locks/${NAME}\\.json$`),
   new RegExp(`^data/fx-requests/${NAME}\\.json$`),
   new RegExp(`^data/text-requests/${NAME}\\.json$`),
+  // Pitanje Claudeu u deck builderu (2026-12-27).
+  new RegExp(`^data/deck-requests/${NAME}\\.json$`),
   /^data\/fx-wishlist\.json$/,
   // Pojmovi pravila (Card editor › Words › Terms, 2026-11-21).
   /^data\/terms\.json$/,
@@ -28,8 +30,8 @@ const WRITE = [
   /^data\/card-frames\/[a-z0-9-]{1,30}\/layout\.json$/,
   new RegExp(`^data/sets/[A-Za-z0-9-]{1,20}/${NAME}${IMG}$`),
 ];
-// Što smije brisati: samo lockove (editor ih pušta kad zatvoriš kartu).
-const REMOVE = [new RegExp(`^data/locks/${NAME}\\.json$`)];
+// Što smije brisati: lockove (editor ih pušta kad zatvoriš kartu) i pitanje Claudeu na koje se više ne čeka odgovor.
+const REMOVE = [new RegExp(`^data/locks/${NAME}\\.json$`), new RegExp(`^data/deck-requests/${NAME}\\.json$`)];
 // Koje foldere smije izlistati: lockove, i art (stranica karte nudi zamijenjeni art za vraćanje, 2026-11-16).
 const LIST = ['data/locks', 'data/art', 'data/art/emblems'];
 

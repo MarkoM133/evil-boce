@@ -801,6 +801,90 @@ button.mf-btn.active { border-color: var(--straw); color: var(--straw); }
   .deck-name { font-size: 26px; }
 }
 
+/* ---------- Claude u deck builderu (mockup A, 2026-12-27) ---------- */
+
+.pool-tabs button#pool-tab-claude { width: 112px; }
+.pool[data-tab=claude] { grid-template-columns: minmax(0, 1fr); }
+.ask { display: grid; gap: 28px; align-content: start; }
+.ask-turn { display: grid; gap: 12px; scroll-margin-top: 6px; }
+.ask-turn + .ask-turn { border-top: 1px solid var(--line); padding-top: 24px; }
+.ask-q { justify-self: end; max-width: min(92%, 60ch); margin: 0; background: var(--surface-2); padding: 10px 16px; font-size: 17px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ask-say { display: grid; gap: 6px; }
+.ask h3 { margin: 0; font: italic 800 26px/1.12 var(--display); text-wrap: balance; }
+.ask p { margin: 0; }
+.ask-say p { color: #cfcac1; max-width: 78ch; font-size: 16.5px; line-height: 1.5; }
+.ask-say p.muted { color: var(--muted); }
+.ask-swaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; }
+.ask-swap { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; background: var(--surface); padding: 9px 12px 16px; }
+.ask-swap.wide { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; }
+.ask-swap.wide .ask-cards { grid-row: 2; grid-column: 1 / -1; }
+.ask-swap.off .ask-cards, .ask-swap.off .ask-why { opacity: .4; }
+.ask-cards { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wide .ask-cards { flex-wrap: wrap; gap: 16px 10px; }
+.ask-side { display: flex; gap: 8px; }
+.wide .ask-side { flex-wrap: wrap; gap: 16px 8px; }
+/* dvije karte koje izlaze stoje u širini jedne */
+.ask-side.two { gap: 5px; }
+.ask-side.two .ask-card { width: 36px; }
+.ask-side.two .ask-card img { width: 36px; }
+.ask-side.two .ask-card b { font-size: 17px; padding: 4px 6px; }
+.ask-card, .ask-card:hover { position: relative; flex: none; width: 74px; height: 104px; padding: 0; clip-path: none; background: none; cursor: zoom-in; }
+.ask-card img { display: block; width: 74px; height: 104px; object-fit: cover; border-radius: 5px; background: var(--surface-2); }
+/* heroji i evolucije su položeni: vidi se njihova slika (lijevo), ne sredina karte */
+.ask-card.lying img { object-position: 4% 50%; }
+.ask-card.out img { filter: grayscale(.85) brightness(.6); }
+.ask-card:hover img { box-shadow: 0 0 0 2px var(--muted); }
+.ask-card b { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); font: italic 800 20px/1 var(--display); padding: 4px 10px; white-space: nowrap; background: #3a3734; color: var(--bone); }
+.ask-card.in b { background: var(--straw); color: var(--black); }
+.ask-arrow { font: 800 26px/1 var(--display); color: var(--muted); }
+.ask-why { display: grid; gap: 5px; min-width: 0; overflow-wrap: break-word; }
+.ask-why strong { font: italic 800 20px/1.12 var(--display); }
+.ask-why > span { color: #bdb8af; font-size: 15px; line-height: 1.4; max-width: 78ch; }
+input.ask-tick { width: 26px; height: 26px; margin: 0; align-self: start; accent-color: var(--straw); cursor: pointer; }
+.ask-points { display: grid; }
+.ask-point { display: grid; grid-template-columns: 238px minmax(0, 1fr); gap: 22px; align-items: center; border-top: 1px solid var(--line); padding: 12px 0; }
+.ask-point:not(:has(.ask-card)) { grid-template-columns: minmax(0, 1fr); }
+.ask-point:not(:has(.ask-card)) .ask-side { display: none; }
+.ask-actions { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; font-size: 15px; }
+.ask-actions .warn, .ask-done { color: var(--straw); }
+/* Gumb za promjenu vidi se i dok je popis zamjena duži od ekrana. */
+.ask-stick { position: sticky; bottom: -12px; z-index: 2; background: var(--black); padding: 10px 0 12px; }
+.ask .ask-stick { margin-bottom: -12px; }
+.ask-wait { height: 4px; max-width: 420px; background: var(--surface-2); overflow: hidden; margin: 4px 0; }
+.ask-wait span { display: block; height: 100%; width: 38%; background: var(--straw); }
+@media (prefers-reduced-motion: no-preference) {
+  .ask-wait span { animation: ask-wait 1.6s ease-in-out infinite alternate; }
+}
+@keyframes ask-wait { from { transform: translateX(0); } to { transform: translateX(163%); } }
+.ask-start { display: grid; gap: 14px; padding: 8vh 0 24px; }
+.ask-start h3 { font-size: 38px; }
+.ask-start p { color: #cfcac1; font-size: 16.5px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask-chips button { clip-path: none; background: none; border: 1px solid var(--line); padding: 8px 14px; font: 16px/1.4 var(--text); letter-spacing: 0; }
+.ask-chips button:hover { background: var(--surface); border-color: var(--muted); }
+.ask-bar { display: grid; gap: 8px; padding: 12px 0 4px; }
+.ask-bar form { display: flex; gap: 10px; }
+.ask-bar input { flex: 1; min-width: 0; font-size: 18px; padding: 12px 14px; }
+.ask-bar p { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; color: var(--muted); font-size: 13.5px; }
+@media (max-width: 980px) {
+  /* Pool, Deck i Claude su kartice iznad, pa taj izbor ovdje ne stoji dvaput. */
+  .pool-tabs button#pool-tab-claude { display: none; }
+  .pool-pane:has(> .pool[data-tab=claude]) > .filters { display: none; }
+  /* Ovdje se lista cijela stranica: polje za pitanje drži se dna, a gumbi za promjenu stoje ispod zamjena. */
+  .ask-bar { position: sticky; bottom: 0; z-index: 3; background: var(--black); padding: 10px 0; }
+  .ask .ask-stick { position: static; padding: 4px 0 0; margin-bottom: 0; }
+}
+@media (max-width: 760px) {
+  .ask h3 { font-size: 23px; }
+  /* iznad donje trake s karticama */
+  .ask-bar { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding: 10px 0 6px; gap: 6px; }
+  .ask-bar p { font-size: 12px; }
+  .ask-start { padding-top: 12px; }
+  .ask-start h3 { font-size: 30px; }
+  .ask-swap { gap: 10px; }
+  .ask-point { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+
 /* ---------- slika preko cijelog ekrana ---------- */
 
 body.viewer-open { overflow: hidden; }

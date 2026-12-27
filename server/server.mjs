@@ -7,6 +7,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFxWorker } from './fx-claude.mjs';
+import { startDeckWorker } from './deck-claude.mjs';
 import { handleFs } from './fs-api.mjs';
 import { inside, repoFile } from './static-path.mjs';
 
@@ -27,6 +28,8 @@ async function loadConfig() {
     port: Number(process.env.PORT || cfg.port || 5100),
     // Ključ za Claude prijedloge fx-a (server/fx-claude.mjs); samo ovdje, nikad u gitu ni u pregledniku.
     anthropicApiKey: cfg.anthropicApiKey || '',
+    // Claude u deck builderu (server/deck-claude.mjs): najviše toliko dolara mjesečno.
+    deckClaudeMonthly: Number(cfg.deckClaudeMonthly) > 0 ? Number(cfg.deckClaudeMonthly) : undefined,
     // Spremanje preko servera (mobitel, Marko 2026-11-05): nacrti, fx, wishlist, art. "serverWrites": false ga gasi.
     serverWrites: cfg.serverWrites !== false,
     hosts: (process.env.HOST ? process.env.HOST.split(',') : cfg.hosts || ['127.0.0.1']).map(s => s.trim()).filter(Boolean),
@@ -267,3 +270,4 @@ function listen(host, retry = false) {
 
 for (const host of cfg.hosts) listen(host);
 startFxWorker({ root: ROOT, drive: cfg.drive, apiKey: cfg.anthropicApiKey });
+startDeckWorker({ drive: cfg.drive, apiKey: cfg.anthropicApiKey, limit: cfg.deckClaudeMonthly });

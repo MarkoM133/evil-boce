@@ -12,6 +12,7 @@ import { createEditor, EDIT_TYPES, PAGES as EDITOR_PAGE_IDS } from './editor.js'
 import { isCombo, isTable } from './combo.js';
 import { renderRules } from './rules.js';
 import { heroGroups, groupedOrder } from './browse-groups.js';
+import { createDeckHelp } from './deck-help.js';
 import { SPECIAL_CORES, coresMadeBy, makersOf, coreText, corePicture } from './special-cores.js';
 
 const DB_PATH = 'data/cards.json';
@@ -35,7 +36,7 @@ const state = {
   deckView: 'pool',
   // Filteri bazena u deck builderu: isto pravilo, unutar izbornika "ili", između njih "i".
   pool: { q: '', types: [], colors: [], sets: [], traits: [], heroQ: '', heroColors: [], heroSets: [] },
-  poolTab: null, // bazen pokazuje 'heroes' ili 'cards'; null: heroje dok ih u decku nema 3, inače karte
+  poolTab: null, // bazen pokazuje 'heroes', 'cards' ili 'claude'; null: heroje dok ih u decku nema 3, inače karte
   focus: { color: '', value: 0.6 },
   fxProposals: null, // kako igra čita tekst karata (data/fx-proposals.json), za karticu Effect
   stats: null, // sažeci partija iz stats/ (kartica Balance); null = još nisu učitani
@@ -2053,14 +2054,16 @@ function renderDeckEditor() {
     renderDeckChanges(),
     h('div', { id: 'deck-heroes', class: 'hero-slots' }),
     h('div', { class: 'view-switch', role: 'tablist' },
-      h('button', { id: 'sw-pool', role: 'tab', onclick: () => setDeckView('pool') }, 'Pool'),
-      h('button', { id: 'sw-deck', role: 'tab', onclick: () => setDeckView('deck') }, 'Deck')),
+      h('button', { id: 'sw-pool', role: 'tab', onclick: () => { if (poolTab() === 'claude') showPoolTab(null); setDeckView('pool'); } }, 'Pool'),
+      h('button', { id: 'sw-deck', role: 'tab', onclick: () => setDeckView('deck') }, 'Deck'),
+      h('button', { id: 'sw-claude', role: 'tab', onclick: () => { showPoolTab('claude'); setDeckView('pool'); } }, 'Claude')),
     h('div', { class: 'deck-cols' },
       h('section', { class: 'pool-pane' },
         h('div', { class: 'filters' },
           h('div', { class: 'pool-tabs', role: 'tablist', 'aria-label': 'Pool' },
             h('button', { id: 'pool-tab-heroes', type: 'button', role: 'tab', onclick: () => showPoolTab('heroes') }),
-            h('button', { id: 'pool-tab-cards', type: 'button', role: 'tab', onclick: () => showPoolTab('cards') })),
+            h('button', { id: 'pool-tab-cards', type: 'button', role: 'tab', onclick: () => showPoolTab('cards') }),
+            h('button', { id: 'pool-tab-claude', type: 'button', role: 'tab', onclick: () => showPoolTab('claude') }, 'Claude')),
           h('div', { id: 'hero-filters', class: 'pool-filters' },
             h('input', { type: 'search', placeholder: 'Search heroes…', value: state.pool.heroQ, oninput: e => { state.pool.heroQ = e.target.value; renderPool(); poolToTop(); } }),
             h('div', { class: 'qf-group' }, COLOR_NAMES.map(c => h('button', { type: 'button', class: `qf-color c-${c}`, 'data-color': c, title: c, 'aria-label': c, onclick: () => {
@@ -2073,7 +2076,8 @@ function renderDeckEditor() {
           h('div', { id: 'card-filters', class: 'pool-filters' },
           h('input', { type: 'search', placeholder: 'Search the pool…', value: state.pool.q, oninput: e => { state.pool.q = e.target.value; renderPool(); poolToTop(); } }),
           ['types', 'colors', 'sets', 'traits'].map(poolMenu))),
-        h('div', { id: 'pool', class: 'pool', onscroll: rollDeckTop })),
+        h('div', { id: 'pool', class: 'pool', onscroll: rollDeckTop }),
+        h('div', { id: 'deck-ask', class: 'ask-bar', hidden: true })),
       h('section', { id: 'deck-panel', class: 'deck-panel' })),
     queueRefresh());
 }
@@ -2153,10 +2157,11 @@ function renderSwitch() {
   const pool = $('#sw-pool');
   const deck = $('#sw-deck');
   if (!pool) return;
-  pool.className = state.deckView === 'pool' ? 'active' : '';
-  deck.className = state.deckView === 'deck' ? 'active' : '';
-  pool.setAttribute('aria-selected', String(state.deckView === 'pool'));
-  deck.setAttribute('aria-selected', String(state.deckView === 'deck'));
+  const on = state.deckView === 'deck' ? deck : poolTab() === 'claude' ? $('#sw-claude') : pool; // na mobitelu je Claude treća kartica
+  for (const b of [pool, deck, $('#sw-claude')]) {
+    b.className = b === on ? 'active' : '';
+    b.setAttribute('aria-selected', String(b === on));
+  }
   deck.textContent = `Deck ${n}/${DECK_SIZE}`;
 }
 
@@ -2293,6 +2298,24 @@ function fillPoolMenu(key, options) {
   panel.querySelector('.mf-all').classList.toggle('active', !picked.length);
 }
 
+// Claude u deck builderu (deck-help.js): tab uz Heroes i Cards. Odgovor koji stigne crta se samo dok je tab otvoren.
+const deckHelp = createDeckHelp({
+  h, cardById, cardImg, openViewer,
+  db: () => state.db,
+  deck: () => state.deck,
+  root: () => state.store?.root ?? null,
+  change: cards => changeDeck(d => { d.cards = cards; }),
+  redraw({ toLast = false } = {}) {
+    if (!state.deck || !$('.deck-editor') || poolTab() !== 'claude') return;
+    renderPool();
+    // Novo pitanje i odgovor: vidi se od pitanja nadolje.
+    if (!toLast) return;
+    poolSetUntil = performance.now() + 150;
+    const turn = $('#pool .ask-turn:last-child');
+    if (turn && turn.previousElementSibling) turn.scrollIntoView({ block: 'start' });
+  },
+});
+
 let poolHeroes = ''; // heroji decka za koje vrijedi state.poolTab
 
 function poolTab() {
@@ -2306,6 +2329,7 @@ function showPoolTab(tab) {
   state.poolTab = tab;
   renderPool();
   renderHeroes();
+  renderSwitch();
   poolToTop();
 }
 
@@ -2350,6 +2374,11 @@ function renderPool() {
     b.classList.toggle('active', t === tab);
     b.setAttribute('aria-selected', String(t === tab));
   }
+  const claude = $('#pool-tab-claude');
+  claude.classList.toggle('active', tab === 'claude');
+  claude.setAttribute('aria-selected', String(tab === 'claude'));
+  deckHelp.renderBar($('#deck-ask'), d, tab === 'claude');
+  if (tab === 'claude') return deckHelp.render(box, d);
   if (tab === 'heroes') return renderPoolHeroes(box);
   const count = test => all.filter(test).length;
   fillPoolMenu('types', DECK_TYPES.map(t => [t, t, count(c => c.type === t)]));
