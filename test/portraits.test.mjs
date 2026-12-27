@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { cutOf, startPic, tidyFrame, portraitState, withPortrait, withoutPortrait, movePortraits, hasPortrait, mayFrame, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H,
+import { cutOf, cutStyle, startPic, tidyFrame, portraitState, withPortrait, withoutPortrait, movePortraits, hasPortrait, mayFrame, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H,
   ASSIST_AREA, ASSIST_ASPECT, ASSIST_MIN_H, PIC_AREA, toPic, toCard } from '../js/portraits.js';
 
 const hero = { id: 'OP1-001', type: 'Hero', art: 'art/OP1-001.aa.png' };
@@ -117,4 +117,19 @@ test('an Assist may have a frame and needs none', () => {
   assert.equal(portraitState({ ...assist, art: 'art/OP1-040.bb.png' }, doc), 'old');
   assert.equal(maxHeight(750, 1050, ASSIST_ASPECT, ASSIST_AREA) <= ASSIST_AREA[3], true);
   assert.deepEqual(withoutPortrait(withPortrait(doc, hero, { x: 0.2, y: 0.3, h: 0.4 }), 'OP1-040').cards, { 'OP1-001': { x: 0.2, y: 0.3, h: 0.4, art: 'art/OP1-001.aa.png|0.5,0.5,1' } });
+});
+
+test('the cut as a CSS background shows the same part of the card', () => {
+  for (const a of [0.6, 1.58]) for (const f of [{ x: 0.2, y: 0.3, h: 0.4 }, { x: 0.4, y: 0.9, h: 0.2 }, null]) {
+    const [x, y, w, h] = cutOf(700, 500, a, f);
+    const s = cutStyle(700, 500, a, f);
+    const [size, px, py] = [s.backgroundSize, ...s.backgroundPosition.split(' ')].map(v => parseFloat(v) / 100);
+    // A box 100 wide: the picture is size × 100 wide, and a position of p% hides p% of what does not fit.
+    const [bw, bh] = [100, 100 / a];
+    const k = (size * bw) / 700;
+    assert.ok(Math.abs(k * w - bw) < 0.05);
+    assert.ok(Math.abs((700 * k - bw) * px - x * k) < 0.05);
+    assert.ok(Math.abs((500 * k - bh) * py - y * k) < 0.05);
+    assert.ok(Math.abs(k * h - bh) < 0.05);
+  }
 });

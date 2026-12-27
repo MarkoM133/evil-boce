@@ -68,6 +68,13 @@ export function cutOf(W, H, aspect, frame, area = ART_AREA) {
   return [clamp(f.x * W - w / 2, ax, ax + aw - w), clamp(f.y * H - h / 2, ay, ay + ah - h), w, h];
 }
 
+// The same cut as CSS for a box of this aspect with the card picture as its background, in percent of the box.
+export function cutStyle(W, H, aspect, frame) {
+  const [x, y, w, h] = cutOf(W, H, aspect, frame);
+  const at = (from, room) => `${round(room > 0 ? (from / room) * 100 : 0)}%`;
+  return { backgroundSize: `${round((W / w) * 100)}% auto`, backgroundPosition: `${at(x, W - w)} ${at(y, H - h)}` };
+}
+
 // A frame on a W × H card as the same place on its art, and back. `box`: the art's box on the card in pixels
 // (layout.artBox), `crop`: the card's artCrop; the art is laid on the card as drawArt (render.js) lays it.
 function artOnCard(art, crop, [bx, by, bw, bh]) {

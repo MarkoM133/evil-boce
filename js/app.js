@@ -14,6 +14,7 @@ import { renderRules } from './rules.js';
 import { heroGroups, groupedOrder } from './browse-groups.js';
 import { createDeckHelp } from './deck-help.js';
 import { createDeckCols } from './deck-cols.js';
+import { cutStyle, frameOf, emptyPortraits, PLACES } from './portraits.js';
 import { SPECIAL_CORES, coresMadeBy, makersOf, coreText, corePicture } from './special-cores.js';
 
 const DB_PATH = 'data/cards.json';
@@ -330,6 +331,7 @@ async function useStore(store) {
   state.db = await store.readDb();
   state.changelog = await store.readChangelog();
   state.fxProposals = await store.readFxProposals().catch(() => null);
+  state.portraits = await store.readPortraits().catch(() => emptyPortraits());
   state.traits = await store.readTraits().catch(() => emptyTraits());
   setTraits(state.db, state.traits.traits);
   state.decks = await store.listDecks();
@@ -345,6 +347,7 @@ async function useStore(store) {
 
 async function reloadDb() {
   state.db = await state.store.readDb();
+  state.portraits = await state.store.readPortraits().catch(() => emptyPortraits());
   state.traits = await state.store.readTraits().catch(() => emptyTraits());
   setTraits(state.db, state.traits.traits);
   state.changelog = await state.store.readChangelog();
@@ -689,14 +692,28 @@ function stripCopies(n) {
   return Math.max(2, Math.ceil(innerWidth / zoom() / list) + 1);
 }
 
+// The picture of hero `c` in a slanted slice, by its frame from Card editor › Portraits (Marko 2026-12-27, mockup
+// hero-strip). The cut follows the size the box really has on the page (the phone's row is lower).
+function heroFace(c, place) {
+  const art = h('span', { class: 'slice-art' });
+  if (c) imageFor(c, true).then(async u => {
+    if (!u) return;
+    const img = new Image();
+    img.src = u;
+    await img.decode();
+    const aspect = art.offsetHeight ? art.offsetWidth / art.offsetHeight : PLACES[place].aspect; // out of sight: about right
+    Object.assign(art.style, cutStyle(img.naturalWidth, img.naturalHeight, aspect, frameOf(state.portraits?.cards?.[c.id], place)));
+    art.style.backgroundImage = `url("${u}")`;
+  }).catch(() => {});
+  return art;
+}
+
 function heroStrip() {
   const heroes = heroCards(state.db).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   if (!heroes.length) return null;
   const w = sliceWidth();
   const copies = stripCopies(heroes.length);
   const slices = Array.from({ length: copies }, (_, copy) => heroes.map(c => {
-    const art = h('span', { class: `slice-art${c.landscape ? ' wide-art' : ''}` });
-    imageFor(c, true).then(u => { if (u) art.style.backgroundImage = `url("${u}")`; });
     // Ponovljene kopije su samo ukras: čitač ekrana i Tab vide svakog heroja jednom.
     return h('button', {
       class: `slice c-edge-${c.color}`,
@@ -708,7 +725,7 @@ function heroStrip() {
       tabindex: copy ? -1 : null,
       // Na Decks heroj ide u deck, inače se otvori u pregledu.
       onclick: () => { if (state.tab === 'decks') { pickHeroFromStrip(c); return; } state.tab = 'browse'; state.selected = c.id; render(); },
-    }, art, h('span', { class: 'slice-name' }, c.name));
+    }, heroFace(c, 'pick'), h('span', { class: 'slice-name' }, c.name));
   }));
   const track = h('div', { class: 'strip-track' }, slices.flat());
   const strip = h('div', { class: 'hero-strip', id: 'hero-strip', 'data-copies': copies }, track);
@@ -1976,9 +1993,7 @@ function renderDeckList() {
 function deckHeroes(x) {
   return h('span', { class: 'deck-heroes', 'aria-hidden': 'true' }, [0, 1, 2].map(i => {
     const c = cardById(x.heroes?.[i]);
-    const art = h('span', { class: `slice-art${c?.landscape ? ' wide-art' : ''}` });
-    if (c) imageFor(c, true).then(u => { if (u) art.style.backgroundImage = `url("${u}")`; });
-    return h('span', { class: `deck-hero${c ? ` c-edge-${c.color}` : ' empty'}` }, art);
+    return h('span', { class: `deck-hero${c ? ` c-edge-${c.color}` : ' empty'}` }, heroFace(c, 'end'));
   }));
 }
 

@@ -363,7 +363,7 @@ export function createEditor(env) {
 
   async function savePortrait(card, face) {
     const { frame, own, pic } = face.result();
-    ed.portraits = withPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card, frame, own, pic);
+    env.state.portraits = ed.portraits = withPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card, frame, own, pic);
     await writeJson(PORTRAITS_PATH, ed.portraits);
     await logHistory(card.id, 'portrait').catch(() => {});
     env.toast(`${isAssist(card) ? 'Picture' : 'Portrait'} of ${card.name || card.id} saved. The game shows it at its next start.`);
@@ -1397,6 +1397,7 @@ export function createEditor(env) {
       for (const back of undo.reverse()) await back().catch(() => { left += 1; });
       store().dropImageUrls?.();
       [ed.portraits, ed.drafts, ed.notes, ed.history, ed.intent, ed.order] = await Promise.all([readJson(PORTRAITS_PATH, emptyPortraits()), readDrafts(), readJson(NOTES_PATH, { cards: {} }), readJson(HISTORY_PATH, { cards: {} }), readJson(INTENT_PATH, { cards: {} }), readJson(ORDER_PATH, { sets: {} })]);
+      env.state.portraits = ed.portraits;
       throw new Error(left ? `The codes could not be changed (${e.message || e}), and ${left} files could not be put back. Save nothing until somebody has looked at the folder.`
         : `The codes could not be changed (${e.message || e}). Everything is as it was; try again in a minute.`);
     }
@@ -1440,7 +1441,7 @@ export function createEditor(env) {
       if (path === NOTES_PATH) ed.notes = doc; else if (path === HISTORY_PATH) ed.history = doc; else ed.intent = doc;
     }
     const faces = await readJson(PORTRAITS_PATH, emptyPortraits());
-    if (moved.some(id => faces.cards?.[id])) await steps.write(PORTRAITS_PATH, ed.portraits = movePortraits(faces, plan, renamed));
+    if (moved.some(id => faces.cards?.[id])) await steps.write(PORTRAITS_PATH, env.state.portraits = ed.portraits = movePortraits(faces, plan, renamed));
     const orders = order ?? renameOrder(await readJson(ORDER_PATH, { sets: {} }), plan);
     if (Object.keys(orders.sets).length) await steps.write(ORDER_PATH, ed.order = orders);
     ed.answers = renameKeys(ed.answers, plan);
@@ -4326,7 +4327,7 @@ export function createEditor(env) {
   const frames = createFramesView({ h, state: env.state, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast, drafts: () => ed.drafts, onSaved: name => { delete ed.tpls[name]; ed.thumbs.clear(); } });
   const portraits = createPortraitsView({ h, cards: allCards, doc: () => ed.portraits, pictureOf, artOf, canWrite, save: savePortrait, remove: removePortrait, go: id => go(id), guard: env.guard, render: env.render,
     // Another computer may have saved one since.
-    refresh: () => { readJson(PORTRAITS_PATH, emptyPortraits()).then(x => { if (JSON.stringify(x) !== JSON.stringify(ed.portraits)) { ed.portraits = x; env.render(); } }).catch(() => {}); } });
+    refresh: () => { readJson(PORTRAITS_PATH, emptyPortraits()).then(x => { if (JSON.stringify(x) !== JSON.stringify(ed.portraits)) { env.state.portraits = ed.portraits = x; env.render(); } }).catch(() => {}); } });
   const sets = createSetsView({
     h, state: env.state, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast,
     cards: allCards, drafts: () => ed.drafts, locks: () => ed.locks, thumbInto, go: id => go(id), newCard, nextId,

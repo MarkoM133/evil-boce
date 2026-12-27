@@ -211,10 +211,8 @@ select option { background: var(--surface); color: var(--bone); }
 .slice:focus-visible { outline: 2px solid var(--straw); outline-offset: -2px; }
 .slice-art {
   position: absolute;
-  inset: 0 -30%;
+  inset: 0 -11%; /* what the slant uncovers; the cut comes from the hero's portrait (heroFace in app.js) */
   transform: skewX(14deg);
-  background-size: 100% auto;
-  background-position: 50% 24%;
   filter: brightness(.5) saturate(.75);
   transition: filter .2s ease-out;
 }
@@ -524,9 +522,9 @@ td.now { font-weight: 600; }
 .deck-item-count.full { color: var(--bone); }
 /* tri kose kriške heroja, kao traka na vrhu */
 .deck-heroes { display: flex; gap: 2px; padding-left: 4px; }
-.deck-hero { position: relative; width: 18px; height: 46px; overflow: hidden; transform: skewX(-12deg); background: var(--surface-2); --edge: var(--c-none); }
-.deck-hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--edge); }
-.deck-hero .slice-art { inset: 0 -60%; transform: skewX(12deg); background-size: 260% auto; background-position: 50% 17%; filter: brightness(.85); }
+.deck-hero { position: relative; width: 18px; height: 46px; overflow: hidden; transform: skewX(-12deg); background: var(--surface-2); }
+.deck-hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--edge, var(--c-none)); }
+.deck-hero .slice-art { inset: 0 -30%; transform: skewX(12deg); filter: brightness(.85); }
 .deck-hero.empty { background: repeating-linear-gradient(45deg, var(--surface), var(--surface) 3px, var(--black) 3px, var(--black) 6px); }
 .deck-item:hover .deck-hero .slice-art, .deck-item.active .deck-hero .slice-art { filter: none; }
 .code-import { border-top: 1px solid var(--line); padding-top: 10px; }
@@ -1222,9 +1220,6 @@ button.version-link:focus-visible { outline: 2px solid var(--straw); outline-off
 /* odabrani heroj u decku */
 .hero-panel img, .hero-slot.wide .hero-panel img { object-fit: cover; }
 .hero-slot.wide .hero-panel img { aspect-ratio: 7 / 5; }
-/* kriške s licem: crtež je lijevih ~44 % slike */
-.slice-art.wide-art { background-size: 230% auto; background-position: 0% 30%; }
-.deck-hero .slice-art.wide-art { background-size: 520% auto; background-position: 6% 28%; }
 
 /* ---------- balans (statistika partija) ---------- */
 
