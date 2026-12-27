@@ -9631,6 +9631,9 @@ func _bug_corner_top() -> float:
 func _highlight_shot() -> void:
 	if _replay != null or _demo or not is_inside_tree():
 		return
+	# Without a window nothing is ever drawn: the wait below would never end, and Godot crashes on it at exit.
+	if DisplayServer.get_name() == "headless":
+		return
 	var vp := SubViewport.new()
 	vp.size = Vector2i(960, 540)
 	vp.world_3d = get_viewport().world_3d

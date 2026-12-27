@@ -9,6 +9,9 @@ signal peer_joined(peer: int)
 signal peer_left(peer: int)
 signal link_failed(reason: String)
 
+## How long the other side may be silent before it counts as gone, in milliseconds (a slow computer loading the match).
+const PATIENCE_MS: int = 15000
+
 var peer: ENetMultiplayerPeer
 var is_server: bool = false
 var connected: bool = false
@@ -22,7 +25,9 @@ func host(port: int, max_clients: int = 7) -> String:
 		return "cannot listen on port %d (%s)" % [port, error_string(err)]
 	is_server = true
 	connected = true
-	peer.peer_connected.connect(func(id: int) -> void: peer_joined.emit(id))
+	peer.peer_connected.connect(func(id: int) -> void:
+		_be_patient(id)
+		peer_joined.emit(id))
 	peer.peer_disconnected.connect(func(id: int) -> void: peer_left.emit(id))
 	return ""
 
@@ -35,6 +40,13 @@ func join(address: String, port: int) -> String:
 		return "cannot connect to %s:%d (%s)" % [address, port, error_string(err)]
 	is_server = false
 	return ""
+
+
+## A table that loads for a while answers nothing; ENet by itself gives the other side up after 5 seconds.
+func _be_patient(id: int) -> void:
+	var p: ENetPacketPeer = peer.get_peer(id)
+	if p != null:
+		p.set_timeout(0, PATIENCE_MS, 2 * PATIENCE_MS)
 
 
 func close() -> void:
@@ -86,6 +98,7 @@ func _process(_delta: float) -> void:
 		var status: MultiplayerPeer.ConnectionStatus = peer.get_connection_status()
 		if status == MultiplayerPeer.CONNECTION_CONNECTED and not connected:
 			connected = true
+			_be_patient(1)
 			peer_joined.emit(1)
 		elif status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			var was: bool = connected
