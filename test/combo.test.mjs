@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decorate, comboColors, combosOf, isIngredient, comboProblems, touchedIngredients, nextComboId } from '../js/combo.js';
+import { decorate, comboColors, combosOf, isIngredient, comboProblems, touchedIngredients, nextComboId, ingredientList, ingredientTypes, isTable } from '../js/combo.js';
 import { applyDrafts } from '../js/importer.js';
 import { DECK_TYPES } from '../js/parse.js';
 
@@ -56,4 +56,27 @@ test('Publish keeps the combo fields, makes the combo landscape, and a combo nev
 test('a token is never part of a combo (GDD 10, 2026-11-14)', () => {
   const cards = [{ id: 'A1', name: 'One', type: 'Action', color: 'Red' }, { id: 'A1-1', name: 'Spark', type: 'Action', color: 'Red', token: true }];
   assert.match(comboProblems(cards, { ingredients: ['A1', 'A1-1'], extraCost: 1 }).join(' '), /token/);
+});
+
+test('a table combo is two or three different Assists and Equipment, paid for on its own (Marko 2026-12-26)', () => {
+  const on = [...cards, { id: 'OP1-013', name: 'Sandai Kitetsu', type: 'Equipment', color: 'None' }, { id: 'OP1-014', name: 'Enma', type: 'Equipment', color: 'None' },
+    { id: 'OP1-010', name: 'Rayleigh', type: 'Assist', color: 'Red' }];
+  const c = (ingredients, x = 3) => ({ id: 'CB-009', type: 'Combo', comboKind: 'table', ingredients, extraCost: x });
+  assert.deepEqual(comboProblems(on, c(['OP1-012', 'OP1-013', 'OP1-014'])), []);
+  assert.deepEqual(comboProblems(on, c(['OP1-010', 'OP1-014'])), []);
+  assert.match(comboProblems(on, c(['OP1-012', '']))[0], /two or three/);
+  assert.match(comboProblems(on, c(['OP1-012', 'OP1-012']))[0], /different/);
+  assert.match(comboProblems(on, c(['OP1-012', 'OP1-024']))[0], /only Assist and Equipment/);
+  assert.match(comboProblems(on, { ...c(['OP1-012', 'OP1-013']), extraCost: undefined })[0], /No cost/);
+  assert.equal(isTable(c([])), true);
+  assert.equal(isTable(cards[4]), false);
+  assert.deepEqual(ingredientTypes('table'), ['Assist', 'Equipment']);
+  assert.deepEqual(ingredientTypes(null), ['Action', 'Assist']);
+  // The third place is kept only when it is filled, and only for a table combo.
+  assert.deepEqual(ingredientList(['A', 'B', 'C'], 'table'), ['A', 'B', 'C']);
+  assert.deepEqual(ingredientList(['A', 'B', ''], 'table'), ['A', 'B']);
+  assert.deepEqual(ingredientList(['A', 'B', 'C'], 'team'), ['A', 'B']);
+  assert.deepEqual(ingredientList(undefined, 'solo'), ['', '']);
+  assert.deepEqual(decorate(c(['OP1-012', 'OP1-013', 'OP1-014']), on).comboColors, ['Yellow']);
+  assert.equal(decorate(c(['OP1-012', 'OP1-013', 'OP1-014']), on).ingredientNames.length, 3);
 });

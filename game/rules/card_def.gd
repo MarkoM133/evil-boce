@@ -175,7 +175,8 @@ static func from_card(c: Dictionary) -> CardDef:
 	d.ability_names = JsonUtil.as_strings(c.get("abilityNames", []))
 	d.ingredients = JsonUtil.as_strings(c.get("ingredients", []))
 	d.extra_cost = JsonUtil.as_int(c.get("extraCost", 0))
-	d.combo_kind = "team" if str(c.get("comboKind", "")).to_lower() == "team" else "solo"
+	var combo_word: String = str(c.get("comboKind", "")).to_lower()
+	d.combo_kind = combo_word if combo_word in ["team", "table"] else "solo"
 	d.introduced_in = str(c.get("introducedIn", "")) if c.get("introducedIn") != null else ""
 	var bonus: Dictionary = JsonUtil.as_dict(c.get("bonus", {}))
 	for k: Variant in bonus:
@@ -229,8 +230,8 @@ func to_record() -> Dictionary:
 	if type == "Combo":
 		rec["ingredients"] = Array(ingredients)
 		rec["extraCost"] = extra_cost
-		if combo_kind == "team":
-			rec["comboKind"] = "team"
+		if combo_kind != "solo":
+			rec["comboKind"] = combo_kind
 		if not introduced_in.is_empty():
 			rec["introducedIn"] = introduced_in
 	if terrain != Terrain.Type.NONE and parse_terrain(text) == Terrain.Type.NONE:

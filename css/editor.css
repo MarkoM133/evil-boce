@@ -680,11 +680,13 @@ button.link.ce-fx-more { font: 500 13px var(--text); color: var(--muted); justif
 
 /* Combo form (2026-11-07): two card slots with the swap between them, a picker, a big view. */
 .ce-combo-slots { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; }
+/* The third card of a table combo stands under the two. */
+.ce-combo-slots.table > :last-child { grid-column: 1 / -1; justify-self: center; width: calc(50% - 32px); }
 .ce-combo-slot { display: grid; gap: 6px; justify-items: center; text-align: center; min-width: 0; padding: 10px; border: 1px solid var(--line); }
 .ce-combo-slot.picking { border-color: var(--straw); }
 .ce-combo-label { font: 700 12px var(--text); letter-spacing: .08em; color: var(--muted); }
 .ce-combo-name { overflow-wrap: anywhere; }
-.ce-combo-links { display: flex; gap: 14px; justify-content: center; }
+.ce-combo-links { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; }
 .ce-combo-pic-btn { padding: 0; background: none; clip-path: none; cursor: zoom-in; }
 .ce-combo-pic { display: block; width: 170px !important; max-width: 100%; height: auto; border-radius: 6px; }
 .ce-combo-pic-btn:hover .ce-combo-pic { outline: 2px solid var(--bone); }
@@ -704,7 +706,7 @@ button.ce-combo-pic.empty { aspect-ratio: 1500 / 2100; display: grid; place-item
 .ce-pack-zoom { padding: 0; border: 0; background: none; cursor: zoom-in; display: block; line-height: 0; }
 .ce-pack-big { cursor: zoom-out; }
 .ce-pack-big img { max-width: min(90vw, 720px); max-height: 90vh; width: auto; height: auto; border-radius: 6px; box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
-@media (max-width: 700px) { .ce-combo-slots { grid-template-columns: minmax(0, 1fr); } .ce-combo-swap { justify-self: center; transform: rotate(90deg); } }
+@media (max-width: 700px) { .ce-combo-slots { grid-template-columns: minmax(0, 1fr); } .ce-combo-slots.table > :last-child { width: auto; justify-self: stretch; } .ce-combo-swap { justify-self: center; transform: rotate(90deg); } }
 /* The Combos tab's New card tile has the shape of a landscape combo card. */
 .ce-tile-new.wide { min-height: 0; aspect-ratio: 2100 / 1500; }
 

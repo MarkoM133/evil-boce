@@ -18,7 +18,7 @@ import { PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isAssist, portra
 import { createPortraitsView, createFaceEdit, createAssistEdit, drawAssist, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
-import { decorate, comboProblems, touchedIngredients, INGREDIENT_TYPES } from './combo.js';
+import { decorate, comboProblems, touchedIngredients, ingredientTypes, ingredientList, TABLE } from './combo.js';
 import { planMove, targetCode, renameKeys, moveDrafts } from './card-move.js';
 import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves } from './art-files.js';
 import { BALL_COLORS, DEFAULT_ACCENT, heroDefaultColor, ballColors, pieceCard } from './look.js';
@@ -2308,8 +2308,8 @@ export function createEditor(env) {
 
   // ---------- combo: utori, tražilica, povećanje (Marko 2026-11-07) ----------
 
-  function comboSlot(k, c, colourName) {
-    const label = k === 0 ? 'FIRST CARD · LEFT COLOUR' : 'SECOND CARD · RIGHT COLOUR';
+  function comboSlot(k, c, colourName, remove = null) {
+    const label = ['FIRST CARD · LEFT COLOUR', 'SECOND CARD · RIGHT COLOUR', 'THIRD CARD · OPTIONAL'][k];
     const open = () => { ed.comboPick = k; ed.comboQ = ''; env.render(); };
     let pic;
     if (c) {
@@ -2326,10 +2326,11 @@ export function createEditor(env) {
       c ? h('span', { class: 'small muted' }, `${c.id} · ${c.type} · ${colourName(c)}`) : null,
       h('span', { class: 'ce-combo-links' },
         h('button', { type: 'button', class: 'link', onclick: open }, c ? 'Change' : 'Pick'),
-        c ? h('button', { type: 'button', class: 'link', onclick: () => go(c.id) }, 'Open card') : null));
+        c ? h('button', { type: 'button', class: 'link', onclick: () => go(c.id) }, 'Open card') : null,
+        c && remove ? h('button', { type: 'button', class: 'link', onclick: remove }, 'Remove') : null));
   }
 
-  // Tražilica s mrežom sličica: ime, kod ili tekst; samo Action i Assist.
+  // Tražilica s mrežom sličica: ime, kod ili tekst; samo Action i Assist, a za Table combo Assist i Equipment.
   function comboPicker(pool, ing, colourName, choose) {
     const k = ed.comboPick;
     const grid = h('div', { class: 'ce-combo-grid' });
@@ -2341,7 +2342,7 @@ export function createEditor(env) {
         thumbInto(cv, c, 120);
         return h('button', { type: 'button', class: `ce-combo-option${c.id === ing[k] ? ' current' : ''}`, title: `${c.name} · ${c.id}`, onclick: () => choose(k, c.id) },
           cv, h('span', { class: 'small' }, c.name), h('span', { class: 'small muted' }, `${c.id} · ${colourName(c)}`));
-      }) : [h('p', { class: 'small muted' }, 'No Action or Assist card matches.')]));
+      }) : [h('p', { class: 'small muted' }, `No ${ingredientTypes(ed.work?.comboKind).join(' or ')} card matches.`)]));
     };
     // Zatvaranje (Marko 2026-11-07): klik bilo gdje izvan tražilice ili Esc. Bez ponovnog crtanja forme,
     // da klik izvan stigne do polja na koje je kliknut.
@@ -2361,8 +2362,8 @@ export function createEditor(env) {
       if (!box.isConnected) return off();
       if (e.key === 'Escape' && !document.querySelector('.ce-combo-big')) { e.preventDefault(); close(); }
     };
-    const input = h('input', { type: 'search', placeholder: `${k === 0 ? 'First' : 'Second'} card: name, code or text…`, value: ed.comboQ ?? '',
-      'aria-label': k === 0 ? 'Search the first card' : 'Search the second card',
+    const input = h('input', { type: 'search', placeholder: `${['First', 'Second', 'Third'][k]} card: name, code or text…`, value: ed.comboQ ?? '',
+      'aria-label': `Search the ${['first', 'second', 'third'][k]} card`,
       oninput: e => { ed.comboQ = e.target.value; fill(); } });
     fill();
     const box = h('div', { class: 'ce-combo-picker' },
@@ -2497,31 +2498,36 @@ export function createEditor(env) {
         chips(w, 1, traits, []),
       ];
     } else if (w.type === 'Combo') {
-      // Sastojci: Action i Assist karte (Equipment i ability heroja nisu dio para), po imenu i kodu.
-      const pool = allCards().filter(c => INGREDIENT_TYPES.includes(c.type) && !c.token).sort((a, b) => a.name.localeCompare(b.name));
-      const ing = w.ingredients ?? ['', ''];
+      // Sastojci po imenu i kodu: Action i Assist karte (ability heroja nije dio para); Table combo Assist i Equipment.
+      const table = w.comboKind === TABLE;
+      const pool = allCards().filter(c => ingredientTypes(w.comboKind).includes(c.type) && !c.token).sort((a, b) => a.name.localeCompare(b.name));
+      const ing = ingredientList(w.ingredients, w.comboKind);
       const colourName = c => (c.color === 'None' ? 'Colorless' : c.color);
-      const choose = (k, id) => { const next = [ing[0] ?? '', ing[1] ?? '']; next[k] = id; ed.comboPick = null; ed.comboQ = ''; set('ingredients', next); env.render(); };
+      const choose = (k, id) => { const next = [...ing]; next[k] = id; ed.comboPick = null; ed.comboQ = ''; set('ingredients', ingredientList(next, w.comboKind)); env.render(); };
+      // Another kind takes other cards: a third one goes with Table, the rest stay and Checks says which do not fit.
+      const chooseKind = v => { set('comboKind', v === 'solo' ? null : v); set('ingredients', ingredientList(ing, v)); ed.comboPick = null; ed.comboQ = ''; env.render(); };
       const setCodes = sets.list().map(s => s.code);
       body = [
         h('h2', {}, 'Combo'),
         field('NAME', h('input', { value: w.name ?? '', oninput: e => set('name', e.target.value) })),
         h('div', { class: 'ce-row' }, code,
-          field('EXTRA ENERGY (X)', num(w.extraCost, e => set('extraCost', e.target.value === '' ? null : Number(e.target.value)), { min: 0, max: 10 })),
-          // Solo or Team (Marko 2026-11-22): Solo is one hero playing both cards and has no mark; Team is two heroes, one card
-          // each, and the card shows two figures in the colours of its cards beside COMBO.
-          field('HEROES', seg([['solo', 'Solo'], ['team', 'Team']], w.comboKind === 'team' ? 'team' : 'solo', v => { set('comboKind', v === 'team' ? 'team' : null); env.render(); })),
+          field(table ? 'COST (X)' : 'EXTRA ENERGY (X)', num(w.extraCost, e => set('extraCost', e.target.value === '' ? null : Number(e.target.value)), { min: 0, max: 10 })),
           field('INTRODUCED IN', h('select', { onchange: e => set('introducedIn', e.target.value) }, h('option', { value: '' }, '–'),
             setCodes.map(c => h('option', { value: c, selected: c === w.introducedIn }, c))))),
+        // Solo or Team (Marko 2026-11-22): Solo is one hero playing both cards and has no mark; Team is two heroes, one card
+        // each, and the card shows two figures in the colours of its cards beside COMBO.
+        // Table (Marko 2026-12-26): two or three cards that already lie on the table.
+        field('KIND', seg([['solo', 'Solo'], ['team', 'Team'], ['table', 'Table']], w.comboKind || 'solo', chooseKind)),
         // Dvije karte comboa (Marko 2026-11-07): dva utora, zamjena u sredini; klik na sliku je poveća (s Open card),
         // Change otvara tražilicu s mrežom sličica, Open otvara kartu.
-        h('div', { class: 'ce-combo-slots' },
+        h('div', { class: `ce-combo-slots${table ? ' table' : ''}` },
           comboSlot(0, pool.find(x => x.id === ing[0]), colourName),
           h('button', { type: 'button', class: 'ce-combo-swap', disabled: !ing[0] && !ing[1], title: 'Swap the two cards: the first gives the left colour of the rim and the COMBO tag', 'aria-label': 'Swap the two cards',
-            onclick: () => { set('ingredients', [ing[1] ?? '', ing[0] ?? '']); env.render(); } }, '⇄'),
-          comboSlot(1, pool.find(x => x.id === ing[1]), colourName)),
+            onclick: () => { set('ingredients', ingredientList([ing[1], ing[0], ing[2]], w.comboKind)); env.render(); } }, '⇄'),
+          comboSlot(1, pool.find(x => x.id === ing[1]), colourName),
+          table ? comboSlot(2, pool.find(x => x.id === ing[2]), colourName, () => { set('ingredients', ingredientList(ing.slice(0, 2), w.comboKind)); env.render(); }) : null),
         ed.comboPick == null ? null : comboPicker(pool, ing, colourName, choose),
-        h('p', { class: 'small muted' }, w.comboKind === 'team' ? 'Team: two of your heroes in the same battle play one card each; the player may pay X more energy and this card comes on top of them, for both heroes. The card shows two figures beside COMBO. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.' : 'Solo: one hero plays both cards in the same battle; the player may pay X more energy and this card comes on top of them, for that hero. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.'),
+        h('p', { class: 'small muted' }, table ? 'Table: two or three different cards that already lie on the table, Assists and the Equipment of one hero. With all of them there the player pays X and fires it, once per turn. The cards stay unless the text says they go to the graveyard. The rim takes the colours of the cards. Combo cards never go in a deck or a pack.' : w.comboKind === 'team' ? 'Team: two of your heroes in the same battle play one card each; the player may pay X more energy and this card comes on top of them, for both heroes. The card shows two figures beside COMBO. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.' : 'Solo: one hero plays both cards in the same battle; the player may pay X more energy and this card comes on top of them, for that hero. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.'),
         h('h2', {}, 'Effect text'),
         ...text,
       ];
@@ -3043,7 +3049,7 @@ export function createEditor(env) {
     if (w.type === 'Combo') {
       const bad = comboProblems(allCards(), w);
       for (const p of bad) out.push([false, p]);
-      if (!bad.length) out.push([true, `${decorate(cardOf(w), allCards()).ingredientNames.join(' + ')}, +${w.extraCost} energy`]);
+      if (!bad.length) out.push([true, `${decorate(cardOf(w), allCards()).ingredientNames.join(' + ')}, ${w.comboKind === TABLE ? '' : '+'}${w.extraCost} energy`]);
       if (!w.introducedIn) out.push([false, 'Pick the set it comes out with (Introduced in)']);
     }
     if (w.type === 'Core') {

@@ -9,7 +9,7 @@ import { renderTools } from './tools.js';
 import { aggregate, filterMatches, ranked, cardsVersions, RESULTS } from './stats.js';
 import * as fs from './fsdir.js';
 import { createEditor, EDIT_TYPES, PAGES as EDITOR_PAGE_IDS } from './editor.js';
-import { isCombo } from './combo.js';
+import { isCombo, isTable } from './combo.js';
 import { renderRules } from './rules.js';
 import { heroGroups, groupedOrder } from './browse-groups.js';
 import { SPECIAL_CORES, coresMadeBy, makersOf, coreText, corePicture } from './special-cores.js';
@@ -1144,7 +1144,7 @@ function renderCombos() {
     return h('article', { class: 'combo-row' },
       h('button', { class: 'combo-card', type: 'button', onclick: () => showCard(c.id), 'aria-label': c.name }, cardImg(c, { alt: c.name })),
       h('div', { class: 'combo-body' },
-        h('h3', {}, c.name, h('span', { class: 'combo-x' }, '+' + (c.extraCost ?? 0) + ' energy')),
+        h('h3', {}, c.name, h('span', { class: 'combo-x' }, (isTable(c) ? '' : '+') + (c.extraCost ?? 0) + ' energy')),
         h('div', { class: 'combo-parts' }, parts.map((p, i) => [
           i ? h('span', { class: 'combo-plus', 'aria-hidden': 'true' }, '+') : null,
           h('figure', { class: 'combo-part' },
@@ -1152,13 +1152,13 @@ function renderCombos() {
               : h('div', { class: 'combo-part-pic empty' }, '?'),
             h('figcaption', {}, p ? cardLink(p.id) : c.ingredients[i], h('span', { class: 'muted small' }, c.ingredients[i])))])),
         h('p', { class: 'combo-text' }, c.text ?? ''),
-        h('p', { class: 'muted small' }, c.id + (c.introducedIn ? ' · introduced in ' + c.introducedIn : '') + ' · both cards played for two of your heroes in the same battle')));
+        h('p', { class: 'muted small' }, c.id + (c.introducedIn ? ' · introduced in ' + c.introducedIn : '') + (isTable(c) ? ' · table combo: all its cards on the table, once per turn' : ' · both cards played for two of your heroes in the same battle'))));
   };
   return h('section', { class: 'panel combos' },
     h('div', { class: 'combos-head' }, h('h2', {}, 'Combos'), pick),
-    h('p', { class: 'muted' }, deck ? 'The combos ' + deck.name + ' can make: both cards are in the deck.' : 'Every combo. A combo turns two cards played for two of your heroes in the same battle into a stronger card, for extra energy.'),
+    h('p', { class: 'muted' }, deck ? 'The combos ' + deck.name + ' can make: all its cards are in the deck.' : 'Every combo. A combo turns two cards played for two of your heroes in the same battle into a stronger card, for extra energy; a table combo is fired from cards that lie on the table.'),
     shown.length ? h('div', { class: 'combo-list' }, shown.map(row))
-      : h('p', { class: 'muted' }, deck ? 'This deck has no combo: none has both its cards in it.' : 'No combos yet. They are made in Card editor › Sets › Combos and come here after Publish.'));
+      : h('p', { class: 'muted' }, deck ? 'This deck has no combo: none has all its cards in it.' : 'No combos yet. They are made in Card editor › Sets › Combos and come here after Publish.'));
 }
 
 function renderCoverage() {

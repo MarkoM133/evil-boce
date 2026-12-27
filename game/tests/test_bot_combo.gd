@@ -102,3 +102,17 @@ func test_hard_keeps_the_cards_when_the_combo_costs_more_than_it_gives() -> void
 	engine.apply(left, Move.make(Move.PASS, 0))
 	assert_true(bot.evaluate(engine, took, 0) < bot.evaluate(engine, left, 0), "the energy is worth more in the stage")
 	assert_eq(m.type, Move.PASS, "Hard plays the two cards as they are")
+
+
+## Marko 2026-12-26: a table combo is fired from the cards that lie on the table; two played cards never offer it.
+func test_a_table_combo_is_never_offered_for_two_played_cards() -> void:
+	var s: GameState = _offer_state()
+	assert_not_null(s)
+	var card: String = str(s.pending[0]["card"])
+	s.pending.clear()
+	assert_false(engine._combo_offer(s, 0, card).is_empty(), "the pair makes a combo")
+	var combo: CardDef = catalog.get_card("TC-001")
+	var was: String = combo.combo_kind
+	combo.combo_kind = "table"
+	assert_true(engine._combo_offer(s, 0, card).is_empty())
+	combo.combo_kind = was

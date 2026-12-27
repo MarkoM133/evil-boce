@@ -1189,7 +1189,7 @@ func _fill_combos() -> void:
 		b.theme_type_variation = &"Gold" if (i == 1) == show_all else &""
 	var shown: int = 0
 	for c: CardDef in engine.catalog.of_type("Combo"):
-		var makes: bool = has_deck and c.ingredients.size() == 2 and mine.has(c.ingredients[0]) and mine.has(c.ingredients[1])
+		var makes: bool = has_deck and c.ingredients.size() >= 2 and Array(c.ingredients).all(func(id: String) -> bool: return mine.has(id))
 		if has_deck and not makes and not show_all:
 			continue
 		_combo_list.add_child(_combo_row(c, makes or not has_deck, has_deck, mine))
@@ -1220,7 +1220,7 @@ func _combo_row(c: CardDef, lit: bool, has_deck: bool, mine: PackedStringArray) 
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 4)
 	row.add_child(col)
-	col.add_child(UiTheme.label("%s   +%d ENERGY" % [c.name.to_upper(), c.extra_cost], 26, Palette.FG))
+	col.add_child(UiTheme.label(("%s   %d ENERGY   TABLE COMBO" if c.combo_kind == "table" else "%s   +%d ENERGY") % [c.name.to_upper(), c.extra_cost], 26, Palette.FG))
 	var parts := HBoxContainer.new()
 	parts.add_theme_constant_override("separation", 12)
 	col.add_child(parts)

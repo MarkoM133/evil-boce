@@ -246,6 +246,20 @@ func test_a_record_keeps_the_combos_its_cards_make() -> void:
 	assert_eq(_start().record.catalog().of_type("Combo").size(), 0)
 
 
+
+## Marko 2026-12-26: a table combo is made of two or three cards that lie on the table. Its kind is read and written
+## back.
+func test_a_table_combo_keeps_its_kind() -> void:
+	var rec: Dictionary = {"id": "TC-009", "name": "Three", "type": "Combo", "comboKind": "table", "extraCost": 3,
+		"ingredients": ["TA-040", "TA-042", "TX-010"], "fx": "BATTLE: BUFF SELF DMG 1", "fxStatus": "ok"}
+	var three: CardDef = CardDef.from_card(rec)
+	assert_eq(three.combo_kind, "table")
+	assert_eq(three.ingredients.size(), 3)
+	assert_eq(CardDef.from_card(three.to_record()).combo_kind, "table", "the record keeps it")
+	assert_eq(CardDef.from_card({"id": "TC-010", "type": "Combo", "comboKind": "team"}).combo_kind, "team")
+	assert_eq(CardDef.from_card({"id": "TC-011", "type": "Combo"}).combo_kind, "solo")
+
+
 ## Code review 2026-11-13: every list parsed every replay (2 MB each). A header is read from its file once and
 ## kept (ReplayStore.HEADERS) for as long as the file is the same.
 func test_a_replays_header_is_read_once_and_again_when_the_file_changes() -> void:

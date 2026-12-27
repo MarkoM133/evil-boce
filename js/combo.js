@@ -9,6 +9,18 @@ export const isCombo = c => c?.type === COMBO;
 
 // Kombinacije koje može tvoriti karta: Action, i Assist kad se igra u battleu (Equipment i ability nisu dio para).
 export const INGREDIENT_TYPES = ['Action', 'Assist'];
+// Table combo (Marko 2026-12-26): two or three cards that already lie on the table, Assists and the Equipment of one
+// hero. With all of them there its player pays X and fires it, once per turn. X is its whole price, not an extra.
+export const TABLE = 'table';
+export const TABLE_TYPES = ['Assist', 'Equipment'];
+export const isTable = c => isCombo(c) && c.comboKind === TABLE;
+export const ingredientTypes = kind => (kind === TABLE ? TABLE_TYPES : INGREDIENT_TYPES);
+
+// The cards of a combo as the form keeps them: always two places, the third (a table combo only) just when it is filled.
+export function ingredientList(list, kind) {
+  const [a, b, c] = list ?? [];
+  return kind === TABLE && c ? [a ?? '', b ?? '', c] : [a ?? '', b ?? ''];
+}
 
 // Combo karte koje imaju ovu kartu za sastojak.
 export function combosOf(cards, id) {
@@ -51,17 +63,23 @@ export function nextComboId(cards) {
   return `${COMBO_SET}-${String((n.length ? Math.max(...n) : 0) + 1).padStart(3, '0')}`;
 }
 
+// Table combo: two or three different cards, Assists and Equipment.
 // Problemi comboa za Checks: točno dva sastojka (smiju biti dvije iste karte, Marko 2026-11-21), Action ili Assist, X barem 0.
 export function comboProblems(cards, combo) {
   const out = [];
   const ing = combo.ingredients ?? [];
-  if (ing.length !== 2 || !ing[0] || !ing[1]) out.push('A combo needs exactly two cards');
+  const table = combo.comboKind === TABLE;
+  if (table) {
+    if (ing.length < 2 || ing.length > 3 || ing.some(id => !id)) out.push('A table combo needs two or three cards');
+    // Two copies of one card cannot both be asked for: the game looks for each card by its code.
+    if (new Set(ing.filter(Boolean)).size < ing.filter(Boolean).length) out.push('A table combo needs different cards');
+  } else if (ing.length !== 2 || !ing[0] || !ing[1]) out.push('A combo needs exactly two cards');
   for (const id of [...new Set(ing.filter(Boolean))]) {
     const c = cards.find(x => x.id === id);
     if (!c) out.push(`${id} is not a card`);
-    else if (!INGREDIENT_TYPES.includes(c.type)) out.push(`${c.name} is ${c.type}: only Action and Assist cards make a combo`);
+    else if (!ingredientTypes(combo.comboKind).includes(c.type)) out.push(`${c.name} is ${c.type}: only ${ingredientTypes(combo.comboKind).join(' and ')} cards make a ${table ? 'table combo' : 'combo'}`);
     else if (c.token) out.push(`${c.name} is a token: a token is never part of a combo`);
   }
-  if (!(Number(combo.extraCost) >= 0)) out.push('No extra cost (X)');
+  if (!(Number(combo.extraCost) >= 0)) out.push(table ? 'No cost (X)' : 'No extra cost (X)');
   return out;
 }

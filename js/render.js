@@ -918,12 +918,15 @@ function renderCombo(canvas, card, tpl, art) {
   if (L.cost) {
     const [bx, by, bw, bh] = L.cost.box;
     const [x, y, r] = [bx + bw / 2 + 8, by + bh / 2, 78];
-    drawCostDiamond(ctx, `+${card.extraCost ?? 0}`, { x, y, r, edge: 16, line: 9, size: 74, nudge: -3 }, comboGradient(ctx, colors, x - r, y - r, x + r, y + r));
+    // A table combo is paid for on its own, so its number has no plus.
+    drawCostDiamond(ctx, `${card.comboKind === 'table' ? '' : '+'}${card.extraCost ?? 0}`, { x, y, r, edge: 16, line: 9, size: 74, nudge: -3 }, comboGradient(ctx, colors, x - r, y - r, x + r, y + r));
   }
   // Oznaka COMBO kao u Card Studiju (Marko 2026-11-07): gladak prijelaz boja sastojaka, podebljana slova, crna ili bijela
   // prema boji (Marko 2026-12-16).
   if (L.tag) {
-    const [tx, ty, tw, th] = L.tag.box;
+    const table = card.comboKind === 'table';
+    const [tx, ty, , th] = L.tag.box;
+    const tw = Math.round(L.tag.box[2] * (table ? 1.75 : 1));
     roundRect(ctx, tx, ty, tw, th, Math.round(th * 0.18));
     const [ca, cb] = [colors[0], colors[1] ?? colors[0]].map(c => COMBO_RIM[c] ?? COMBO_RIM.None);
     const g = ctx.createLinearGradient(tx, ty, tx + tw, ty);
@@ -933,7 +936,7 @@ function renderCombo(canvas, card, tpl, art) {
     ctx.fill();
     ctx.save();
     ctx.letterSpacing = `${Math.round(th * 0.04)}px`;
-    fitLine(ctx, 'COMBO', { box: [tx, ty, tw, th], size: L.tag.size ?? 48, min: 24 }, { font: TEXT_FONT, color: inkOn(ca, cb), bold: true });
+    fitLine(ctx, table ? 'TABLE COMBO' : 'COMBO', { box: [tx, ty, tw, th], size: L.tag.size ?? 48, min: 24 }, { font: TEXT_FONT, color: inkOn(ca, cb), bold: true });
     ctx.restore();
     // Team (Marko 2026-11-22, mockup B4): beside COMBO a dark pill with two figures in the colours of the two cards (a
     // colourless card gives a white one). A solo combo, one hero playing both cards, has no mark.
@@ -943,7 +946,7 @@ function renderCombo(canvas, card, tpl, art) {
   if (t.atMin) warnings.push('The text only fits at the smallest size; shorten it.');
   const names = card.ingredientNames?.length ? card.ingredientNames : (card.ingredients ?? []);
   if (names.length) fitLine(ctx, names.join('  +  '), L.ingredients, { font: TITLE_FONT, color: '#ffffff', bold: true });
-  else warnings.push('Pick the two cards that make the combo.');
+  else warnings.push('Pick the cards that make the combo.');
   fitLine(ctx, card.id ?? '', L.code, { font: TITLE_FONT, color: '#ffffff', bold: true });
   return warnings;
 }

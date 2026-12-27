@@ -32,7 +32,7 @@ export function cardBlock(c, cards = []) {
   const head = [`**${c.id} ${c.name}**`, c.type];
   if (c.token) head.push('Token');
   if (c.subtype) head.push(c.subtype);
-  if (isCombo(c) && c.comboKind) head.push(c.comboKind === 'team' ? 'Team' : 'Solo');
+  if (isCombo(c) && c.comboKind) head.push({ team: 'Team', table: 'Table' }[c.comboKind] ?? 'Solo');
   if (c.color) head.push(colorOf(c));
   if (c.type === 'Evolution') head.push(`razina ${c.evo ?? 1}`, `baza ${c.hero ?? '?'}`);
   if (c.tempTurns) head.push(`Temporary ${c.tempTurns}`);
@@ -48,7 +48,7 @@ export function cardBlock(c, cards = []) {
   if (c.terrain) rows.push(`  Teren: ${c.terrain}`);
   if (isCombo(c)) {
     const names = (c.ingredients ?? []).map(id => { const x = cards.find(k => k.id === id); return x ? `${x.name} (${id})` : id; });
-    rows.push(`  Sastojci: ${names.join(' + ')} · dodatno +${c.extraCost ?? 0} energije · uvedeno u ${c.introducedIn || '?'}`);
+    rows.push(`  Sastojci: ${names.join(' + ')} · ${c.comboKind === 'table' ? `cijena ${c.extraCost ?? 0}` : `dodatno +${c.extraCost ?? 0} energije`} · uvedeno u ${c.introducedIn || '?'}`);
   }
   const inCombos = combosOf(cards, c.id);
   if (inCombos.length) rows.push(`  Combo (iskra uz kod): ${inCombos.map(x => `${x.id} ${x.name}`).join(', ')}`);

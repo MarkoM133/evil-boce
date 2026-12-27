@@ -5649,6 +5649,9 @@ func _combo_offer(s: GameState, slot: int, cid: String) -> Dictionary:
 	var hero: String = ""
 	var options: Array = []
 	for combo: CardDef in catalog.of_type("Combo"):
+		# A table combo is made of what lies on the table, never of two cards played.
+		if combo.combo_kind == "table":
+			continue
 		if combo.ingredients.size() != 2 or not combo.ingredients.has(cid) or not combo.is_ready():
 			continue
 		var other: String = combo.ingredients[1] if combo.ingredients[0] == cid else combo.ingredients[0]
