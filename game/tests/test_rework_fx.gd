@@ -771,6 +771,31 @@ func test_whoever_touches_a_meal_first_eats_it() -> void:
 	assert_eq(engine.meals_of(s, 0).size(), 0)
 
 
+func test_a_trap_on_a_meal_springs_on_the_opponent_that_gets_it() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 3, 2)
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 5)
+	# The trap of player 0: player 1's hero eats and is hurt.
+	var curry: CoreState = _meal(s, CoreState.CURRY, 0, 2)
+	s.turn_mods.append({"kind": "core_trap", "core": curry.id, "player": 0, "amount": 3})
+	engine.pick_core(s, e, curry)
+	assert_eq(JsonUtil.as_int(e.turn_bonus.get("pwr", 0)), 1000, "it still eats")
+	assert_eq(e.hp, engine.max_hp(s, e) - 3)
+	assert_eq(_events(s, "core_trap").size(), 1)
+	# A friend of the trap's player eats in peace.
+	var own: CoreState = _meal(s, CoreState.CURRY, 0, 2)
+	s.turn_mods.append({"kind": "core_trap", "core": own.id, "player": 0, "amount": 3})
+	engine.pick_core(s, b, own)
+	assert_eq(b.hp, engine.max_hp(s, b))
+	# Served by its cook: the hero that gets the meal gets the trap, not the cook.
+	var served: CoreState = _meal(s, CoreState.CURRY, 0, 2)
+	s.turn_mods.append({"kind": "core_trap", "core": served.id, "player": 1, "amount": 3})
+	engine.pick_core(s, a, served)
+	assert_eq(b.hp, engine.max_hp(s, b) - 3)
+	assert_eq(a.hp, engine.max_hp(s, a))
+
+
 func test_the_cook_serves_the_nearest_friendly_hero_in_range() -> void:
 	var s: GameState = _state()
 	var a: HeroState = s.hero(ALPHA)

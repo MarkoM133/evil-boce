@@ -2216,6 +2216,8 @@ func _take_meal(s: GameState, h: HeroState, c: CoreState) -> bool:
 			s.event("buff", {"hero": eater.id, "stat": "pwr", "amount": MEAL_POWER, "by": "meal"})
 		CoreState.DESSERT:
 			draw(s, s.player(eater.owner), 1)
+	# A trap on it springs on the hero that got the meal, as on any core.
+	_spring_core_traps(s, eater, c)
 	return true
 
 

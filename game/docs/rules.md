@@ -685,6 +685,7 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
     by the rules of a core knocked off in a battle (`_core_flight`); a core in its crystal, a meal and a Ladybug are
     not landed on (Marko 2026-12-27). DMG of the landing hits every hero beside it, its own side's too, before the
     knockback; the leaping hero's own DMG is a line of its own on the card (Marko 2026-12-27).
+12. A trap on a meal (`TRAP_CORE`) springs on the hero that gets the meal: one its cook serves is hurt, the cook is not.
 
 ## Assumptions
 

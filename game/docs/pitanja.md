@@ -30,3 +30,5 @@ Marko je 25. 12. odgovorio na sve osim zadnje stavke; odluke su u GDD-u 10a i u 
 ## Revizija karata (pravila u engineu od 27. 12. 2026)
 
 Marko je 27. 12. odgovorio na sve; odluke su u GDD-u i u `rules.md`, "The card rework".
+
+- **Life Giver na mealu koji kuhar posluži:** tko dobije 3 DMG, kuhar koji je dotaknuo meal ili heroj koji ga dobije? Engine zasad: heroj koji ga dobije.
