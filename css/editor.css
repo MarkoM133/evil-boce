@@ -1076,6 +1076,9 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 /* Portraits: Edit portrait on a card and the page with every hero (2026-12-22) */
 .ce-stage.wide.face-mode { max-width: 760px; }
 .ce-face-drag { cursor: move; touch-action: none; }
+/* The wheel zooms over the picture, so the picture and everything under it fit the window without scrolling (Marko
+   2026-12-27: a tall art of an Assist pushed Save out of reach). */
+.ce-stage.face-mode .ce-face-drag { width: auto; max-width: 100%; max-height: max(200px, calc(100vh / var(--z) - 460px)); }
 .ce-face-previews { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
 .ce-face-cell { display: grid; gap: 6px; }
 .ce-face-label { font: 600 12px var(--text); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
