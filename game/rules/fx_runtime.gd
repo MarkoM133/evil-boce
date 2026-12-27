@@ -2674,7 +2674,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var aim: Dictionary = JsonUtil.as_dict(s.aims.get(player, {}))
 			if me == null or not me.is_on_map() or not aim.has("leapt"):
 				return "a leap is made where an aim goes"
-			engine.leap(s, me, JsonUtil.as_hex(aim["leapt"]), args[1].to_int(), s.team_of(player))
+			engine.leap(s, me, JsonUtil.as_hex(aim["leapt"]), args[1].to_int(), s.team_of(player), args[2].to_int() if args.size() > 2 else 0, str(ctx.get("card", "")))
 			return ""
 		"KICK":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):

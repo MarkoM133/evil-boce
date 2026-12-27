@@ -176,7 +176,7 @@ const VERBS: Dictionary[String, Array] = {
 	"BAN_TAG": [false, 1],      # BAN_TAG {Tag}  (passive: opponents play no card with the tag in a battle this hero is in)
 	"STOP_MOVES": [false, 3],   # STOP_MOVES {Name} <reach> <energy>  (passive, on an Assist: when an opponent's card or ability would move a hero within reach of the hero called that, its player may pay that much Energy and the card or ability has no effect)
 	"SWAY": [true, 0],          # SWAY <target>  (this turn those heroes' balls sway as they roll)
-	"LEAP": [false, 2],         # LEAP <reach> <knockback>  (ROLL line of a card played where an aim goes: in place of its throw SELF lands on an empty hex up to that far away, and every hero next to it there is knocked back that many hexes, away from it)
+	"LEAP": [false, 2],         # LEAP <reach> <knockback> [<dmg>]  (ROLL line of a card played where an aim goes: in place of its throw SELF lands on an empty hex up to that far away, and every hero next to it there, its own side's too, takes the DMG and is knocked back that many hexes, away from it)
 	"EXTRA_BALL": [false, 1],   # EXTRA_BALL <wt>  (ROLL line, after the hero's roll: the player throws one more ball of that weight from the hero's space; it hits heroes like any ball, takes no cores and leaves the map when it stops)
 	"SALVO": [false, 0],        # SALVO  (on a token card: any number of it may be played as one play)
 	"KEEP_TOKENS": [false, 2],  # KEEP_TOKENS {Token name} <n>  (passive: the player's tokens called that stay at the end of the turn, n at most)

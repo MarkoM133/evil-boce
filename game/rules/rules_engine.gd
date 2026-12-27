@@ -1887,7 +1887,7 @@ func roll_extra_ball(s: GameState, slot: int, wt: int, card: String) -> String:
 # "Roll Phase: Instead of rolling, your Hero lands on an empty space up to n spaces away." The card is picked where
 # an aim goes, in secret like a walk (aim {leap: hex, card: id}), and is played and paid as the throws go off.
 
-## The card's LEAP line ("" args when it has none): [reach, knockback].
+## The card's LEAP line ("" args when it has none): [reach, knockback] and, when it hurts, the DMG.
 func _leap_of(card: CardDef) -> PackedStringArray:
 	if card != null:
 		for e: FxEffect in card.effects_when("ROLL"):
@@ -1929,14 +1929,14 @@ func leap_options(s: GameState, slot: int) -> Array[Dictionary]:
 		seen.append(cid)
 		var hexes: Array[Vector2i] = leap_hexes(s, h, leap[0].to_int())
 		if not hexes.is_empty():
-			out.append({"card": cid, "kb": leap[1].to_int(), "hexes": hexes.map(func(a: Vector2i) -> Variant: return Hex.to_json(a))})
+			out.append({"card": cid, "kb": leap[1].to_int(), "dmg": leap[2].to_int() if leap.size() > 2 else 0, "hexes": hexes.map(func(a: Vector2i) -> Variant: return Hex.to_json(a))})
 	return out
 
 
 ## Hero `h` lands on `to` (the nearest free hex when it was taken meanwhile); every hero next to it there, its own
-## side's too, is knocked back `kb` hexes, away from it. It picks up nothing: a core it lands on flies `kb` hexes in a
+## side's too, takes `dmg` DMG and is knocked back `kb` hexes, away from it (one the hit KOs is not). It picks up nothing: a core it lands on flies `kb` hexes in a
 ## random direction (Marko 2026-12-27), as one knocked off a hero does.
-func leap(s: GameState, h: HeroState, to: Vector2i, kb: int, by_team: int) -> void:
+func leap(s: GameState, h: HeroState, to: Vector2i, kb: int, by_team: int, dmg: int = 0, card: String = "") -> void:
 	to = _walk_end(s, h, to)
 	if to != h.hex:
 		var from: StageState = begin_move(s, h)
@@ -1953,6 +1953,8 @@ func leap(s: GameState, h: HeroState, to: Vector2i, kb: int, by_team: int) -> vo
 	for o: HeroState in s.heroes:
 		if o != h and o.is_on_map() and not o.is_hidden() and Hex.distance(o.hex, h.hex) - (1 if o.big else 0) - (1 if h.big else 0) <= 1:
 			near.append(o)
+	for o: HeroState in near:
+		hero_damage(s, o, dmg, false, h.id, card, by_team)
 	for o: HeroState in near:
 		knockback(s, o, Hex.direction_towards(h.hex, o.hex), kb, by_team)
 

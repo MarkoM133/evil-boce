@@ -57,6 +57,7 @@ const CARDS: Array = [
 	{"id": "TF-041", "name": "Last Look", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"],
 		"fx": "WOULD_KO: DISCARD_PICK OPP 1; DRAW ME 1"},
 	# The rest.
+	{"id": "TF-042", "name": "Meteor", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "ROLL: LEAP 6 3 1; DAMAGE SELF 1"},
 	{"id": "TF-050", "name": "Arrowhead", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: COST ME -2 EVOLUTION TURN NEXT"},
 	{"id": "TF-051", "name": "Alpha, Costly", "type": "Evolution", "color": "Red", "cost": 5, "evo": 1, "hero": "Alpha",
 		"stats": {"hp": 12, "dmg": 4, "pwr": 3000, "rng": 3, "kb": 2}, "fx": "PLAY: MIN_COST 4"},
@@ -612,6 +613,25 @@ func test_a_would_ko_action_is_offered_as_the_hero_falls_and_the_hero_still_fall
 	assert_eq(s.player(1).hand, PackedStringArray(["TX-010"]))
 	assert_true(s.player(1).graveyard.has("TF-031"))
 	assert_eq(s.player(0).hand.size(), 2, "TX-010 and the card drawn")
+
+
+func test_a_leap_that_would_ko_waits_for_the_answer_before_anyone_is_thrown() -> void:
+	for answer: int in [0, 1]:
+		var s: GameState = _state(GameState.PHASE_PREROLL)
+		s.choices = {0: true, 1: true}
+		s.settings.knockback = "grid"
+		engine._set_phase(s, GameState.PHASE_ROLL)
+		var e: HeroState = _near(s, ECHO, ALPHA, 0, 4)
+		e.hp = 1
+		s.player(0).hand = PackedStringArray(["TF-042", "TX-010"])
+		s.player(1).hand = PackedStringArray(["TF-041"])
+		assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"leap": Hex.to_json(s.hero(ALPHA).hex + Hex.DIRECTIONS[0] * 3), "card": "TF-042"})), "")
+		assert_eq(engine.apply(s, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+		assert_eq(JsonUtil.as_int(_ask(s).get("player", -1)), 1, "its player answers first")
+		assert_false(e.is_ko())
+		assert_eq(_choose(s, 1, answer), "")
+		assert_true(e.is_ko(), "it falls either way")
+		assert_eq(e.is_on_map(), false)
 
 
 func _play_from_hand(s: GameState, slot: int, card: String) -> String:

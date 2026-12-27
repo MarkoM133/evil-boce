@@ -678,7 +678,8 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
 10. The guard is asked when any hero the card could move stands within reach, whoever's hero that is.
 11. The hero that leaps picks up nothing. A core it lands on flies as far as the heroes beside it, in a random direction,
     by the rules of a core knocked off in a battle (`_core_flight`); a core in its crystal, a meal and a Ladybug are
-    not landed on (Marko 2026-12-27).
+    not landed on (Marko 2026-12-27). DMG of the landing hits every hero beside it, its own side's too, before the
+    knockback; the leaping hero's own DMG is a line of its own on the card (Marko 2026-12-27).
 
 ## Assumptions
 

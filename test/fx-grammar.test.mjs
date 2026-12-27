@@ -254,6 +254,7 @@ test('the words that came with the card rework read (2026-12-26)', () => {
     'PASSIVE: STOP_MOVES {Echo} 5 2',
     'PREROLL: SWAY SELF; BUFF SELF PWR 3000 TURN; BUFF SELF KB 3 TURN',
     'ROLL: LEAP 6 3; DAMAGE SELF 1',
+    'ROLL: LEAP 6 3 1; DAMAGE SELF 1',
     'ROLL: EXTRA_BALL 3',
     'ROLL: REVERSE_ROLL',
   ]) assert.equal(lineProblem(line), '', line);

@@ -22,6 +22,7 @@ const WALK_SURE: float = 6.0
 const LEAP_ENERGY: float = 4.0
 const LEAP_HIT: float = 12.0
 const LEAP_OUT: float = 40.0
+const LEAP_DMG: float = 6.0
 
 var level: Level = Level.EASY
 var rng := RandomNumberGenerator.new()
@@ -733,7 +734,7 @@ func _best_leap(engine: RulesEngine, s: GameState, h: HeroState) -> Dictionary:
 		var price: float = engine.card_cost(s, s.player(h.owner), card, h) * LEAP_ENERGY
 		for x: Variant in JsonUtil.as_array(o["hexes"]):
 			var a: Vector2i = JsonUtil.as_hex(x)
-			var hits: float = _leap_hits(s, h, a, JsonUtil.as_int(o["kb"], 0))
+			var hits: float = _leap_hits(s, h, a, JsonUtil.as_int(o["kb"], 0), JsonUtil.as_int(o.get("dmg", 0), 0))
 			if hits <= 0.0:
 				continue
 			var v: float = _walk_value(engine, s, h, a) + hits - price
@@ -743,14 +744,14 @@ func _best_leap(engine: RulesEngine, s: GameState, h: HeroState) -> Dictionary:
 	return best
 
 
-## What hero `h` landing on `a` does to those beside it, who fly `kb` hexes away.
-func _leap_hits(s: GameState, h: HeroState, a: Vector2i, kb: int) -> float:
+## What hero `h` landing on `a` does to those beside it, who take `dmg` and fly `kb` hexes away.
+func _leap_hits(s: GameState, h: HeroState, a: Vector2i, kb: int, dmg: int = 0) -> float:
 	var out: float = 0.0
 	for o: HeroState in s.heroes:
 		if o == h or not o.is_on_map() or o.is_hidden() or Hex.distance(o.hex, a) - (1 if o.big else 0) - (1 if h.big else 0) > 1:
 			continue
 		var over: bool = not s.map().contains(o.hex + Hex.DIRECTIONS[Hex.direction_towards(a, o.hex)] * kb)
-		out += (LEAP_OUT if over else LEAP_HIT) * (-1.0 if s.same_team(o, h) else 1.0)
+		out += (LEAP_OUT if over or dmg >= o.hp else LEAP_HIT + dmg * LEAP_DMG) * (-1.0 if s.same_team(o, h) else 1.0)
 	return out
 
 

@@ -60,6 +60,7 @@ const CARDS: Array = [
 	{"id": "TR-060", "name": "Tipsy", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"],
 		"fx": "PREROLL: SWAY SELF; BUFF SELF PWR 3000 TURN; BUFF SELF KB 3 TURN"},
 	{"id": "TR-061", "name": "Skyfall", "type": "Action", "color": "Red", "cost": 4, "traits": ["General"], "fx": "ROLL: LEAP 6 3; DAMAGE SELF 1"},
+	{"id": "TR-071", "name": "Meteor", "type": "Action", "color": "Red", "cost": 4, "traits": ["General"], "fx": "ROLL: LEAP 6 3 1; DAMAGE SELF 1"},
 	{"id": "TR-062", "name": "Cannonball", "type": "Action", "color": "Red", "cost": 3, "traits": ["General"], "fx": "ROLL: EXTRA_BALL 3"},
 	# Cards that cost their hero HP, and the cards in play that watch for them.
 	{"id": "TR-020", "name": "Bloodprice", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 1000},
@@ -1072,6 +1073,34 @@ func test_a_leap_is_taken_where_an_aim_goes_and_made_as_the_throws_go_off() -> v
 	assert_eq(b.hex, b_at + Hex.DIRECTIONS[2] * 3, "and so does its own side's hero")
 	assert_false(engine._rollers(s).has(a), "it is not thrown as well")
 	assert_eq(_events(s, "leapt").size(), 1)
+
+
+func test_a_leap_with_dmg_hurts_everyone_beside_the_landing_before_they_fly() -> void:
+	var s: GameState = _roll_phase()
+	var a: HeroState = s.hero(ALPHA)
+	var to: Vector2i = a.hex + Hex.DIRECTIONS[0] * 5
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 6)
+	var b: HeroState = _put(s, BRAVO, 0, 0)
+	b.hex = to + Hex.DIRECTIONS[2]
+	var e_at: Vector2i = e.hex
+	var b_at: Vector2i = b.hex
+	var was: Array[int] = [a.hp, b.hp, e.hp]
+	s.player(0).hand.append("TR-071")
+	assert_eq(JsonUtil.as_int(engine.leap_options(s, 0)[0]["dmg"]), 1)
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"leap": Hex.to_json(to), "card": "TR-071"})), "")
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+	assert_eq([a.hp, b.hp, e.hp], [was[0] - 1, was[1] - 1, was[2] - 1], "itself, its own side and the opponent")
+	assert_eq(e.hex, e_at + Hex.DIRECTIONS[0] * 3)
+	assert_eq(b.hex, b_at + Hex.DIRECTIONS[2] * 3)
+	# One the hit KOs is off the table and flies nowhere.
+	var t: GameState = _roll_phase()
+	var f: HeroState = _near(t, ECHO, ALPHA, 0, 6)
+	f.hp = 1
+	t.player(0).hand.append("TR-071")
+	assert_eq(engine.apply(t, Move.make(Move.AIM, 0, {"leap": Hex.to_json(to), "card": "TR-071"})), "")
+	assert_eq(engine.apply(t, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+	assert_true(f.is_ko())
+	assert_eq(_events(t, "ko").size(), 1)
 
 
 func test_a_leap_is_not_offered_after_the_roll_or_without_the_energy() -> void:
