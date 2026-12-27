@@ -247,10 +247,11 @@ export function createEditor(env) {
   }
   window.addEventListener('beforeunload', e => { if (ed.dirty && ed.work) e.preventDefault(); });
 
-  function go(id) {
+  // `walk`: the cards of the Publish tab the card is opened from, for ‹ › (reviewOrder).
+  function go(id, walk = null) {
     if (ed.dirty && id !== ed.id && !confirm('Discard the unsaved changes to this card?')) return;
     ed.dirty = false;
-    if (id && !PAGES.includes(id) && (!ed.id || PAGES.includes(env.state.editId ?? 'sets'))) ed.from = env.state.editId ?? 'sets';
+    if (id && !PAGES.includes(id) && (!ed.id || PAGES.includes(env.state.editId ?? 'sets'))) { ed.from = env.state.editId ?? 'sets'; ed.walk = walk; }
     env.go(id);
   }
 
@@ -258,7 +259,10 @@ export function createEditor(env) {
 
   // Pregled karta po karta (Marko 2026-11-03, iz mockupa): Prev / Next idu redom kojim je karta otvorena (mreža seta s
   // filterima, ili popis nacrta u Publishu). Looks good je maknut 2026-11-15: status je pločica u traci karte.
+  // From a Publish tab only that tab's cards, as they were when the card was opened: one that got its art or its Ready
+  // on the way stays in the row (Marko 2026-12-27).
   function reviewOrder(id) {
+    if (ed.from === 'publish' && ed.walk?.includes(id)) return ed.walk;
     let ids = ed.from === 'publish' ? draftList().map(x => x.id) : sets.order();
     if (!ids.includes(id)) {
       const set = setOf(id);
@@ -275,6 +279,11 @@ export function createEditor(env) {
     return !!to;
   }
 
+
+  async function saveAndNext() {
+    await saveDraft();
+    if (!ed.dirty) step(1);
+  }
 
   // ← i → listaju karte dok se ne tipka (polja, popisi, tekst).
   if (!globalThis.__ceArrows) {
@@ -419,6 +428,9 @@ export function createEditor(env) {
       h('div', { class: 'ce-top-actions' }, lockChip, readyToggle(w), reviewNav(w), cardMenu(w),
         w.type === 'Core' ? null : h('button', { class: 'ghost ce-act', type: 'button', title: 'Undo', 'aria-label': 'Undo', disabled: !ed.undo.length, onclick: undo }, h('span', { class: 'ce-act-ico', 'aria-hidden': 'true' }, '↶'), h('span', { class: 'ce-act-lbl' }, 'Undo')),
         h('button', { class: 'ghost ce-act', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => go(ed.from) }, h('span', { class: 'ce-act-ico', 'aria-hidden': 'true' }, '✕'), h('span', { class: 'ce-act-lbl' }, 'Close')),
+        ed.from === 'publish' && ed.walk?.includes(w.id) && ed.walk.indexOf(w.id) < ed.walk.length - 1
+          ? h('button', { class: 'ghost ce-act', type: 'button', disabled: !canWrite() || lockBusy(), title: 'Save this card and open the next one of the list', 'aria-label': 'Save and next', onclick: () => env.guard(saveAndNext) },
+            h('span', { class: 'ce-act-ico', 'aria-hidden': 'true' }, '⇥'), h('span', { class: 'ce-act-lbl' }, 'Save & next')) : null,
         h('button', { class: 'primary', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(saveDraft) }, 'Save')));
     return h('div', { class: 'ce-full' }, top, lockBand, readOnlyNote(),
       h('div', { class: `ce-cols${WIDE.includes(w.type) ? ' wide' : ''}`, onwheel: wheelToColumn }, renderSide(), renderCentre(), renderForm()));
@@ -3912,10 +3924,11 @@ export function createEditor(env) {
       .filter(([k, , n]) => k === 'ready' || n);
     if (!tabs.some(([k]) => k === ed.pubTab)) ed.pubTab = 'ready';
     const cardOfRow = ({ id, d, base }) => ({ ...withDraft(base ?? {}, d), id });
+    const walk = { wip: wipList, art: artList, draft: draftList2, lock: lockList, ready }[ed.pubTab].map(x => x.id);
     const mini = (x, note, action = null, extra = []) => {
       const card = cardOfRow(x);
       // The whole row opens the card in the editor (Marko 2026-11-15).
-      return h('div', { class: 'ce-pub-mini', role: 'link', tabindex: 0, title: `Open ${x.id} in the editor`, onclick: () => go(x.id), onkeydown: e => { if (e.key === 'Enter') go(x.id); } },
+      return h('div', { class: 'ce-pub-mini', role: 'link', tabindex: 0, title: `Open ${x.id} in the editor`, onclick: () => go(x.id, walk), onkeydown: e => { if (e.key === 'Enter') go(x.id, walk); } },
         h('figure', {}, thumb(card, WIDE.includes(card.type) ? 84 : 60)),
         h('div', { class: 'ce-pub-body' }, h('h4', {}, card.name || x.id, h('small', {}, ` ${x.id}`)), h('p', { class: 'muted small' }, note), ...extra),
         action ?? h('span', { class: 'link accent' }, 'Open'));
@@ -3934,7 +3947,7 @@ export function createEditor(env) {
           h('p', { class: 'muted small' }, `${d.who || '–'} · ${when(d.updated)}`),
           ...changeChips(d, base),
           !card.art && card.type !== 'Core' ? h('p', { class: 'muted small' }, 'No art: the old picture stays.') : null),
-        h('button', { class: 'link accent', type: 'button', onclick: () => go(id) }, 'Open in editor'));
+        h('button', { class: 'link accent', type: 'button', onclick: () => go(id, walk) }, 'Open in editor'));
     };
     const toTab = k => () => { ed.pubTab = k; env.render(); };
     let body;
