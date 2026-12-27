@@ -908,6 +908,7 @@ const navOf = tab => (tab === 'coverage' ? 'balance' : tab === 'import' || tab =
 
 // Podstranice otvorene grupe (Card editor: Sets, Publish, Words, Frames; Balance: Balance, Coverage). Na računalu
 // stoje ispod svoje stavke u izborniku, na mobitelu kao red na vrhu stranice (renderMain).
+const dot = title => h('span', { class: 'tab-dot', role: 'img', 'aria-label': title, title });
 function navSub(key) {
   const items = NAV.find(([k]) => k === key)?.[2];
   if (!items) return null;
@@ -915,7 +916,8 @@ function navSub(key) {
     const id = state.editId ?? 'sets';
     const active = key === 'editor' ? state.tab === 'editor' && (EDITOR_GROUP[id] ?? id) === k : state.tab === k;
     const n = key === 'editor' && k === 'publish' ? cardEditor.waiting() : 0;
-    // Publish: nacrti koji čekaju Objavu; Words: riječi koje čekaju igru (fx wishlist), običan sivi broj (Marko 2026-12-27).
+    // Publish: nacrti koji čekaju Objavu; Words: riječi koje čekaju igru (fx wishlist). Words i Portraits ne koče Objavu, pa
+    // imaju samo žutu točku; broj je u opisu (Marko 2026-12-27, mockup series-icons, 3).
     const wish = key === 'editor' && k === 'traits' ? cardEditor.wishes() : 0;
     // Portraits (2026-12-22): heroes the game still cuts blindly.
     const faces = key === 'editor' && k === 'portraits' ? cardEditor.portraits() : 0;
@@ -924,8 +926,8 @@ function navSub(key) {
       replaceNext = false;
       render();
     } }, label, n ? h('span', { class: 'tab-badge', title: 'Drafts waiting for Publish' }, n) : null,
-      wish ? h('span', { class: 'tab-badge alt', title: 'Words waiting for the game (fx wishlist)' }, wish) : null,
-      faces ? h('span', { class: 'tab-badge alt', title: 'Portraits to check' }, faces) : null);
+      wish ? dot(`${wish} ${plural(wish, 'word', 'words')} waiting for the game (fx wishlist)`) : null,
+      faces ? dot(`${faces} ${plural(faces, 'portrait', 'portraits')} to check`) : null);
   }));
 }
 

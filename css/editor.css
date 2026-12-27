@@ -492,7 +492,7 @@ button.link.ce-fx-more { font: 500 13px var(--text); color: var(--muted); justif
 /* Kartice spojenih podstranica (Publish | Waiting for the game, Tags | Phrases) i drugi brojač u izborniku. */
 .ce-page-tabs { margin-bottom: 18px; }
 /* Words and Portraits: a plain grey number, the straw pill is Publish's alone (Marko 2026-12-27). */
-.tabs-sub .tab-badge.alt { background: none; color: var(--muted); font-weight: 600; min-width: 0; padding: 0; margin-left: 2px; }
+.tabs-sub .tab-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--straw); margin-left: 2px; }
 
 /* Pregled karta po karta u traci stranice karte */
 .ce-review { display: inline-flex; align-items: center; gap: 2px; margin-right: 8px; }
@@ -998,6 +998,7 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 .ce-settab .ce-pin { margin-left: -8px; visibility: hidden; }
 .ce-settab:hover .ce-pin, .ce-settab:focus-within .ce-pin, .ce-settab.temp .ce-pin { visibility: visible; }
 @media (hover: none) { .ce-settab .ce-pin { visibility: visible; } }
+.ce-series-ic { flex: none; display: inline-grid; align-self: center; }
 .ce-count { font: 600 12px var(--text); color: var(--muted); font-style: normal; }
 .ce-allsets { clip-path: none; background: var(--surface-2); color: var(--bone); display: inline-flex; gap: 8px; align-items: center; padding: 8px 12px; font-size: 16px; white-space: nowrap; }
 .ce-allsets:hover:not(:disabled), .ce-allsets.open { background: #2a2a2a; }

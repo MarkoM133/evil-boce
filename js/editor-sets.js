@@ -4,6 +4,7 @@
 // (Syncthing, ne git); "default" je paket za Draft iz više setova. Igra će ih čitati u Draftu.
 import * as fs from './fsdir.js';
 import { fxProblems } from './fx-grammar.js';
+import { seriesIcon } from './series-icons.js';
 import { createOrderView } from './order-view.js';
 import { SPECIAL_CORES, makersOf, coreText, corePicture } from './special-cores.js';
 
@@ -176,6 +177,8 @@ export function createSetsView(ctx) {
   const ROWS_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M1 2.5h14V7H1zM1 9h4.2v4.5H1zM6.4 9h4.2v4.5H6.4z" fill="currentColor"/></svg>';
   const countOf = code => ctx.cards().filter(c => c.id.startsWith(`${code}-`) && !c.token).length;
 
+  const iconOf = name => { const svg = seriesIcon(name); return svg ? h('span', { class: 'ce-series-ic', innerHTML: svg }) : null; };
+
   function togglePin(code, list) {
     const now = pins(list);
     store(PINS_KEY, now.includes(code) ? now.filter(c => c !== code) : list.map(s => s.code).filter(c => c === code || now.includes(c)));
@@ -227,7 +230,7 @@ export function createSetsView(ctx) {
     const fill = () => {
       const q = (v.allQ ?? '').trim().toLowerCase();
       tabsBox.replaceChildren(...groups.map(([name, mine]) => h('button', { type: 'button', role: 'tab', class: !q && name === series ? 'active' : '', onclick: () => { series = v.allSeries = name; v.allQ = ''; search.value = ''; fill(); } },
-        name, h('span', { class: 'ce-count' }, mine.length))));
+        iconOf(name), name, h('span', { class: 'ce-count' }, mine.length))));
       const shown = q ? list.filter(s => `${s.name} ${s.code} ${seriesOf(s)}`.toLowerCase().includes(q)) : groups.find(([n]) => n === series)?.[1] ?? [];
       tiles.replaceChildren(...(shown.length ? shown.map(tile) : [h('p', { class: 'muted small' }, 'No set by that name.')]));
     };
@@ -267,7 +270,7 @@ export function createSetsView(ctx) {
       v.series ??= groups[0]?.[0] ?? null;
       nav = h('nav', { class: 'ce-settabs' },
         groups.map(([name, mine]) => h('button', { type: 'button', class: cur && seriesOf(cur) === name ? 'active' : name === v.series ? 'near' : '',
-          onclick: () => { v.series = name; if (!cur || seriesOf(cur) !== name) v.code = mine[0].code; ctx.render(); } }, name, h('span', { class: 'ce-count' }, mine.length))),
+          onclick: () => { v.series = name; if (!cur || seriesOf(cur) !== name) v.code = mine[0].code; ctx.render(); } }, iconOf(name), name, h('span', { class: 'ce-count' }, mine.length))),
         others, h('span', { class: 'ce-settab-rest' }, prefButton(), newSetButton(list)));
       // The same place, the way back: the pinned row with All sets.
       end = [h('button', { type: 'button', class: 'ce-allsets ce-topins', title: 'Back to the pinned sets, with the rest under All sets', onclick: () => setMode('pins') },
@@ -355,7 +358,7 @@ export function createSetsView(ctx) {
         h('div', { class: 'ce-set-title' },
           h('p', { class: 'muted small' }, `Card editor / Sets / ${s.code}`),
           h('h1', {}, s.name, wipChip(s.code)),
-          h('p', { class: 'muted' }, special ? `${all.length} cards` : `Set ${String(s.number).padStart(2, '0')} · ${all.filter(c => !c.token).length} cards${all.some(c => c.token) ? ` · ${all.filter(c => c.token).length} tokens` : ''} · ${s.packSize ?? DEFAULT_PACK} per pack`)),
+          h('p', { class: 'muted' }, special ? `${all.length} cards` : `Set ${String(s.number).padStart(2, '0')} · ${all.filter(c => !c.token).length} cards${all.some(c => c.token) ? ` · ${all.filter(c => c.token).length} ${all.filter(c => c.token).length === 1 ? 'token' : 'tokens'}` : ''} · ${s.packSize ?? DEFAULT_PACK} per pack`)),
         h('div', { class: 'ce-page-actions' },
           redrawButton(`${s.code}-`, 'Redraw pictures'),
           special ? null : orderButton(s.code),
