@@ -209,6 +209,9 @@ var _mine_fx: MineFx
 ## Plates and eating; the meals this roll has shown already (the log tells of them later); how much of the log has been
 ## read for them; the plates that have just been put down: core -> seconds since.
 var _meal_fx: MealFx
+## Fired rounds circling their hero; how many of them have fallen as undone already: "card|hero" -> n.
+var _rounds_fx: RoundsFx
+var _rounds_undone: Dictionary[String, int] = {}
 var _meals_shown: Dictionary[String, bool] = {}
 var _meal_log: int = -1
 var _meal_new: Dictionary[String, float] = {}
@@ -506,6 +509,11 @@ func _ready() -> void:
 		if state != null and state.hero(id) != null and not _runner.is_running() and not _launching:
 			_sync_hero(state.hero(id)))
 	add_child(_meal_fx)
+	_rounds_fx = RoundsFx.new()
+	_rounds_fx.name = "RoundsFx"
+	_rounds_fx.ball = func(id: String) -> BallBody: return _bodies.get(id)
+	_rounds_fx.hit.connect(func(_at: Vector3) -> void: cam.shake(0.08, 0.08))
+	add_child(_rounds_fx)
 	_arrival = CoreArrival.new()
 	_arrival.name = "CoreArrival"
 	_arrival.shake = func(k: float) -> void: cam.shake(k, 0.25)
@@ -862,6 +870,9 @@ func _build_hud() -> void:
 			hud.ask_play(slot, data, q, func(with: Dictionary) -> void: _apply(Move.make(Move.PLAY_CARD, slot, with)))
 			return
 		_apply(Move.make(Move.PLAY_CARD, slot, data)))
+	hud.salvo_pressed.connect(func(slot: int, cid: String, hero_id: String, count: int) -> void:
+		_flash_target(hero_id)
+		_apply(Move.make(Move.PLAY_CARD, slot, {"card": cid, "hero": hero_id, "count": count})))
 	hud.targeting_changed.connect(_refresh_target_fx)
 	# Knight Armor (Marko's pick W1): CONFIRM WALK sends the walk as this player's aim, secret like a throw.
 	hud.walk_confirmed.connect(func(slot: int, to: Vector2i) -> void:
@@ -5370,6 +5381,8 @@ func _show_at_once() -> void:
 		_bochet.reset()
 	get_tree().call_group("ghost_cards", "queue_free")
 	_ghosts.clear()
+	_rounds_fx.clear()
+	_rounds_undone.clear()
 	_ko_due.clear()
 	_walk_due.clear()
 	_walks_shown.clear()
@@ -8322,10 +8335,20 @@ func _leave_cam_later() -> void:
 
 ## A battle was decided: once the banner has had its moment, the winners light up.
 func _on_battle_resolved(index: int, winner_team: int) -> void:
+	# Fired rounds wait for the bands to go: behind them nobody would see where they end up.
+	if not _rounds_fx.is_empty():
+		_rounds_fx.battle_over()
+		await get_tree().process_frame
+		while is_inside_tree() and hud.is_announcing() and not _rounds_fx.is_empty():
+			await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		if winner_team < 0:
+			_rounds_fx.drop_all()
 	if winner_team < 0 or index < 0 or index >= state.battles.size():
 		return
 	var ids: PackedStringArray = JsonUtil.as_strings(state.battles[index].get("heroes", []))
-	await get_tree().create_timer(0.5 * GameSettings.anim_scale()).timeout
+	await get_tree().create_timer((0.5 if _rounds_fx.is_empty() else 0.1) * GameSettings.anim_scale()).timeout
 	# The blow: every loser a winner reaches takes the strongest winner's colour burst.
 	var strongest: HeroState = null
 	for hid: String in ids:
@@ -8333,6 +8356,19 @@ func _on_battle_resolved(index: int, winner_team: int) -> void:
 		if w != null and state.team_of(w.owner) == winner_team and _views.has(w.id) \
 				and (strongest == null or engine.stat(state, w, "pwr") > engine.stat(state, strongest, "pwr")):
 			strongest = w
+	# The rounds go first, one after another, and the blow lands with the last.
+	if not _rounds_fx.is_empty():
+		var won := PackedStringArray()
+		var lost := PackedStringArray()
+		for hid: String in ids:
+			var f: HeroState = state.hero(hid)
+			if f != null and state.team_of(f.owner) == winner_team:
+				won.append(hid)
+			elif f != null:
+				lost.append(hid)
+		var secs: float = _rounds_fx.finish(won, lost)
+		if secs > 0.0:
+			await get_tree().create_timer(secs).timeout
 	if strongest != null:
 		for hid: String in ids:
 			var l: HeroState = state.hero(hid)
@@ -8951,6 +8987,11 @@ func _ghost_card(card_id: String, hero_id: String) -> void:
 		return
 	var at: Vector3 = _bodies[hero_id].global_position
 	var in_battle: bool = state.phase == GameState.PHASE_BATTLE
+	# A round fired in a battle circles its hero instead (RoundsFx, pick S2).
+	if in_battle and _is_round(card_id):
+		_rounds_fx.add(hero_id, card_id)
+		_mark_undone.call_deferred()
+		return
 	var n: int = 0
 	for g: Dictionary in _ghosts:
 		if str(g["hero"]) == hero_id:
@@ -8995,6 +9036,12 @@ func _mark_undone() -> void:
 		if JsonUtil.as_bool(x.get("negated", false)):
 			var k: String = "%s|%s" % [x.get("card", ""), x.get("hero", "")]
 			undone[k] = undone.get(k, 0) + 1
+	for k: String in undone:
+		var parts: PackedStringArray = k.split("|")
+		var fell: int = _rounds_undone.get(k, 0)
+		if _is_round(parts[0]) and undone[k] > fell:
+			_rounds_fx.drop(parts[1], parts[0], undone[k] - fell)
+			_rounds_undone[k] = undone[k]
 	for g: Dictionary in _ghosts:
 		var k: String = "%s|%s" % [g.get("card", ""), g["hero"]]
 		if undone.get(k, 0) <= 0:
@@ -9032,8 +9079,19 @@ func _stamp_undone(card: Sprite3D) -> void:
 	t.tween_property(card, "scale", Vector3.ONE, 0.18 * GameSettings.anim_scale())
 
 
+## A token that may be played any number at once is a round of a gun.
+func _is_round(card_id: String) -> bool:
+	var c: CardDef = engine.catalog.get_card(card_id)
+	return c != null and c.token and c.effects.any(func(e: FxEffect) -> bool: return e.has_verb("SALVO"))
+
+
 ## Battle ghosts go once their battle is over (another battle, another phase or turn).
 func _clear_ghosts() -> void:
+	if not _rounds_fx.is_empty() and (state.phase != GameState.PHASE_BATTLE or state.battle_index < 0 or state.battle_index >= state.battles.size() \
+			or JsonUtil.as_bool(state.battles[state.battle_index].get("resolved", false))):
+		_rounds_fx.battle_over()
+	if state.phase != GameState.PHASE_BATTLE:
+		_rounds_undone.clear()
 	var keep: Array[Dictionary] = []
 	for g: Dictionary in _ghosts:
 		var node: Sprite3D = g["node"]

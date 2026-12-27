@@ -18,6 +18,8 @@ signal keep_pressed(slot: int, keep: bool)
 signal no_hero_pressed(slot: int)
 ## A card from the hand goes on `hero_id` ("" lets the engine pick, when it can only go one way).
 signal card_pressed(slot: int, card_id: String, hero_id: String)
+## `count` of one token fired as one play (the cylinder over its pile).
+signal salvo_pressed(slot: int, card_id: String, hero_id: String, count: int)
 ## Choosing a hero for a card started, changed or ended (target_heroes empty).
 signal targeting_changed
 ## The battle camera switch (next to the battle bar) was clicked.
@@ -3169,6 +3171,7 @@ func _process(delta: float) -> void:
 	if _hand_box == null or state == null:
 		return
 	_place_core_hand()
+	_place_drum()
 	_place_energy_rows()
 	_place_grave()
 	_fit_tug()
@@ -3386,8 +3389,19 @@ func _refresh_hand() -> void:
 	var my_round: bool = _in_card_round() and state.to_act == slot and state.pending.is_empty()
 	var focus: String = focus_hero(slot) if focus_heroes(slot).size() > 1 else ""
 	# The tokens come after the cards (a little apart), so a card's index is the same as in the hand.
-	var cards: PackedStringArray = p.playable_cards()
+	var all: PackedStringArray = p.playable_cards()
 	var hand_n: int = p.hand.size()
+	# Tokens that may be fired several at once lie as one pile (Marko 2026-12-27): its first copy stands for all.
+	var cards := PackedStringArray()
+	var at_index: PackedInt32Array = PackedInt32Array()
+	var piles: Dictionary[String, int] = {}
+	for i: int in all.size():
+		if i >= hand_n and _is_salvo(slot, all[i]):
+			piles[all[i]] = piles.get(all[i], 0) + 1
+			if piles[all[i]] > 1:
+				continue
+		cards.append(all[i])
+		at_index.append(i)
 	var n: int = cards.size()
 	var step: float = minf(176.0 if mulligan else 104.0, (HAND_WIDTH - 40.0) / maxf(float(n), 1.0))
 	var keys: PackedStringArray = hand_keys(slot, cards)
@@ -3397,6 +3411,8 @@ func _refresh_hand() -> void:
 				played_copy_last(before, key)
 				break
 		hand_leaving = -1
+	if not _salvo.is_empty() and piles.get(str(_salvo["cid"]), 0) < 2:
+		close_salvo()
 	for i: int in n:
 		var cid: String = cards[i]
 		var check: Dictionary = _play_check(slot, cid) if my_round else {}
@@ -3408,7 +3424,8 @@ func _refresh_hand() -> void:
 			playable = goes_on.has(focus)
 			why = "" if playable else "not for %s" % hero_name(state.hero(focus)).get_slice(",", 0)
 			goes_on = PackedStringArray([focus]) if playable else goes_on
-		var card: Control = _hand_card(slot, cid, playable, my_round, why, goes_on, i)
+		var many: int = piles.get(cid, 0) if i >= hand_n else 0
+		var card: Control = _hand_card(slot, cid, playable, my_round, why, goes_on, at_index[i], many)
 		var t: float = i - (n - 1) * 0.5
 		var gap: float = 0.0 if hand_n >= n else (TOKEN_GAP * 0.5 if i >= hand_n else -TOKEN_GAP * 0.5)
 		card.position = Vector2(_hand.size.x * 0.5 + t * step + gap - CARD_SIZE.x * 0.5, 16.0 + (0.0 if mulligan else t * t * 2.0))
@@ -3438,8 +3455,15 @@ func _refresh_hand() -> void:
 				fly.tween_property(face, "position:y", 0.0, 0.45).set_delay(0.12 * i).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 				fly.tween_property(face, "modulate:a", 1.0, 0.2).set_delay(0.12 * i)
 		# The card a hero is being chosen for stays up.
-		if cid == target_cid and slot == target_slot and (target_index < 0 or target_index == i):
+		if cid == target_cid and slot == target_slot and (target_index < 0 or target_index == at_index[i]):
 			_lift(card, true, true)
+		if many > 1 and not _salvo.is_empty() and str(_salvo["cid"]) == cid:
+			if playable:
+				_salvo["heroes"] = goes_on
+				_drum.holds(many)
+				_lift(card, true, true)
+			else:
+				close_salvo()
 	if mulligan and not _hand_dealt:
 		_mulligan_ready_at = Time.get_ticks_msec() + int((0.12 * maxf(float(n) - 1.0, 0.0) + 0.45 + 0.15) * 1000.0)
 	if mulligan:
@@ -3568,7 +3592,88 @@ func _play_check(slot: int, cid: String, as_turn: bool = false) -> Dictionary:
 	return {"ok": ok, "why": "" if ok else why, "heroes": heroes, "why_by": why_by}
 
 
+# --- a pile of rounds (Marko 2026-12-27, pick R1) ------------------------------------------
+
+## The pile whose cylinder is open: {"slot", "cid", "heroes"}; {} when none.
+var _salvo: Dictionary = {}
+var _drum: RoundDrum
+
+
+## A token that says it may be played any number at once (SALVO).
+func _is_salvo(slot: int, cid: String) -> bool:
+	return engine.salvo_error(state, slot, cid, 1).is_empty()
+
+
+## A click on the pile: the cylinder over it, or away again.
+func open_salvo(slot: int, cid: String, heroes: PackedStringArray, many: int) -> void:
+	if not _salvo.is_empty():
+		var same: bool = str(_salvo["cid"]) == cid
+		close_salvo()
+		if same:
+			return
+	cancel_targeting()
+	_salvo = {"slot": slot, "cid": cid, "heroes": heroes}
+	_drum = RoundDrum.new()
+	_drum.gain = func(n: int) -> String: return salvo_gain(cid, n)
+	add_child(_drum)
+	_drum.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_place_drum()
+	_drum.load_rounds(many)
+	var drum: RoundDrum = _drum
+	drum.closed.connect(drum.queue_free)
+	drum.fired.connect(func(n: int) -> void:
+		var s: Dictionary = _salvo
+		_salvo = {}
+		_fire_salvo(JsonUtil.as_int(s["slot"]), cid, JsonUtil.as_strings(s["heroes"]), n))
+
+
+func close_salvo() -> void:
+	if _salvo.is_empty():
+		return
+	_salvo = {}
+	_drum.shut()
+
+
+## Plays `n` of them on the hero they can go on; with more than one the player picks it first.
+func _fire_salvo(slot: int, cid: String, heroes: PackedStringArray, n: int) -> void:
+	if heroes.size() > 1:
+		_card_chosen(slot, cid, heroes)
+		target_count = n
+		return
+	salvo_pressed.emit(slot, cid, heroes[0] if heroes.size() == 1 else "", n)
+
+
+## The cylinder stands over its pile wherever the hand has it.
+func _place_drum() -> void:
+	if _salvo.is_empty() or _drum == null:
+		return
+	for c: Node in _hand.get_children():
+		var card := c as Control
+		if card != null and not card.is_queued_for_deletion() and str(card.get_meta("cid", "")) == str(_salvo["cid"]):
+			var top: Vector2 = card.get_global_rect().position + Vector2(CARD_SIZE.x * 0.5, 0)
+			_drum.pile = (top - _drum.global_position).clamp(Vector2(110, 0), Vector2(size.x - 110.0, size.y - 60.0))
+			return
+
+
+## What `n` of a token give, in a few words: "+5 DMG   +5000 POWER".
+func salvo_gain(cid: String, n: int) -> String:
+	var card: CardDef = engine.catalog.get_card(cid)
+	var out := PackedStringArray()
+	if card == null:
+		return ""
+	for e: FxEffect in card.effects:
+		for a: Dictionary in e.actions:
+			var args: PackedStringArray = a["args"]
+			if str(a["verb"]) == "BUFF" and str(a["target"]) == "SELF" and args.size() >= 2:
+				out.append("+%d %s" % [args[1].to_int() * n, {"PWR": "POWER", "KB": "KNOCKBACK", "RNG": "RANGE"}.get(args[0], args[0])])
+	return "   ".join(out)
+
+
 # --- choosing a hero for a card (mockup HUD 2) -----------------------------------------
+
+## How many of the targeted token go at once (_fire_salvo).
+var target_count: int = 1
+
 
 ## A playable card was clicked: with one hero to go on (or none to name) it is played at once;
 ## with more, the player picks one on the table or in the roster.
@@ -3598,6 +3703,7 @@ func cancel_targeting() -> void:
 	if target_cid.is_empty():
 		return
 	target_cid = ""
+	target_count = 1
 	target_index = -1
 	target_slot = -1
 	target_heroes = PackedStringArray()
@@ -3613,7 +3719,11 @@ func play_target(hero_id: String) -> bool:
 	var slot: int = target_slot
 	var cid: String = target_cid
 	var index: int = target_index
+	var many: int = target_count
 	cancel_targeting()
+	if many > 1:
+		salvo_pressed.emit(slot, cid, hero_id, many)
+		return true
 	hand_leaving = index
 	card_pressed.emit(slot, cid, hero_id)
 	return true
@@ -3660,7 +3770,7 @@ static func _card_rect(tex: Texture2D) -> Rect2:
 ## One card of the hand: its image, the cost on a diamond, and how it can be used now; `why`
 ## (shown on hover) says what keeps it from being played.
 func _hand_card(slot: int, cid: String, playable: bool, my_round: bool, why: String = "",
-		heroes: PackedStringArray = PackedStringArray(), index: int = -1) -> Control:
+		heroes: PackedStringArray = PackedStringArray(), index: int = -1, many: int = 0) -> Control:
 	var c: CardDef = engine.catalog.get_card(cid)
 	# A lost battle's hit: every card may take 1 DMG (up to the spare part); picked ones are marked.
 	var hurting: bool = damage_picking(slot)
@@ -3779,6 +3889,8 @@ func _hand_card(slot: int, cid: String, playable: bool, my_round: bool, why: Str
 		var chip: UiShape = UiShape.chip("1 DMG" if hurt_it else "PICK", Palette.ACCENT if hurt_it else Palette.GOLD, Palette.FG if hurt_it else Color.BLACK, 14, 24.0, 8.0)
 		chip.position = Vector2(CARD_SIZE.x * 0.5 - chip.custom_minimum_size.x * 0.5, pic.position.y - 30.0)
 		face.add_child(chip)
+	if many > 1:
+		face.add_child(RoundDrum.Pile.new(many, CARD_SIZE))
 	root.mouse_entered.connect(func() -> void:
 		_hovered(cid)
 		if GameSettings.hover_text():
@@ -3805,7 +3917,9 @@ func _hand_card(slot: int, cid: String, playable: bool, my_round: bool, why: Str
 			return
 		if playable and e is InputEventMouseButton:
 			var mb := e as InputEventMouseButton
-			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and many > 1:
+				open_salvo(slot, cid, heroes, many)
+			elif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 				# A click (let go where pressed) plays as before; a drag carries it to a hero (_input).
 				_drag = {"slot": slot, "cid": cid, "index": index, "heroes": heroes, "from": get_global_mouse_position()}
 				_dragging = false
@@ -3930,6 +4044,20 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _drag.is_empty() and _drag_input(event):
 		return
+	# The cylinder: its rounds and FIRE; a click anywhere else but on its pile, or Esc, puts it away.
+	if not _salvo.is_empty():
+		var mb := event as InputEventMouseButton
+		var key := event as InputEventKey
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			if _drum.press(_drum.get_local_mouse_position()):
+				get_viewport().set_input_as_handled()
+				return
+			if _hover_cid != str(_salvo["cid"]):
+				close_salvo()
+		elif key != null and key.pressed and not key.echo and GameSettings.logical_key(key.keycode) == KEY_ESCAPE:
+			close_salvo()
+			get_viewport().set_input_as_handled()
+			return
 	if _focus_wheel(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -7149,7 +7277,14 @@ func log_bbcode() -> String:
 	var turn_at: int = -1
 	var phase_at: String = ""
 	var ctx: Dictionary = {}
+	# A salvo is one line: the plays it is made of are not told again.
+	var volley: Dictionary = {}
 	for e: Dictionary in state.log:
+		if str(e.get("type", "")) == "salvo":
+			volley = {"card": e.get("card", ""), "left": JsonUtil.as_int(e.get("count", 0))}
+		elif str(e.get("type", "")) == "action" and JsonUtil.as_int(volley.get("left", 0)) > 0 and e.get("card", "") == volley["card"]:
+			volley["left"] = JsonUtil.as_int(volley["left"]) - 1
+			continue
 		var line: String = _log_line(e, ctx)
 		if line.is_empty():
 			continue
@@ -7484,6 +7619,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"fx_skipped":
 			return dot + "%s does nothing: %s." % [_card_b(str(e.get("card", ""))), _esc(str(e.get("why", "")))]
 		# Team Bucciarati (2026-11-30): the plain sentence, with a dot.
+		"salvo":
+			return dot + "%s plays %d × %s on %s." % [_who(slot), JsonUtil.as_int(e.get("count", 1)), _card_b(str(e.get("card", ""))), _hero_b(hero)]
 		"meal_placed", "meal_served", "meal_eaten", "meal_left":
 			return dot + _esc(_describe(e)) + "."
 		"special_core_placed", "special_core_used", "bodies_swapped", "bodies_back", "rewound", "infected", "cured", "cloud_placed", \

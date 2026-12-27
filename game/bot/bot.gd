@@ -800,6 +800,10 @@ func _play_moves(engine: RulesEngine, s: GameState, slot: int, cid: String) -> A
 				out.append(Move.make(Move.PLAY_CARD, slot, {"card": cid, key: id}))
 			return out
 	out.append(Move.make(Move.PLAY_CARD, slot, {"card": cid}))
+	# Rounds of a gun: all of them at once as well.
+	var many: int = s.player(slot).tokens.count(cid)
+	if many > 1 and engine.salvo_error(s, slot, cid, many).is_empty():
+		out.append(Move.make(Move.PLAY_CARD, slot, {"card": cid, "count": many}))
 	return out
 
 
