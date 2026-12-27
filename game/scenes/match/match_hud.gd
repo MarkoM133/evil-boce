@@ -7581,6 +7581,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + "%s puts down %s." % [_hero_b(hero), _core_b(str(e.get("core", "")))]
 		"core_returned", "core_moved", "core_scattered":
 			return dot + "%s goes back on the field." % _core_b(str(e.get("core", ""))).capitalize() if t == "core_returned" else ""
+		"core_kicked":
+			return dot + "%s lands on %s and sends it flying." % [_hero_b(hero), _core_b(str(e.get("core", "")))]
 		"mines_looked":
 			return dot + _esc(_describe(e)) + "."
 		"core_revealed":

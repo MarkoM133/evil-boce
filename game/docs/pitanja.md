@@ -40,6 +40,4 @@ Engine je ovdje morao sam odlučiti; precrtaj što ne valja (isto je u `rules.md
 - **Treće jelo:** ne nastaje. Karta za 2 jela uz jedno na stolu napravi jedno; uz dva se ne može odigrati.
 - **Metak u ravnoj liniji:** zaustavlja ga zid, heroj ili pratilac na ravnoj liniji polja; nema dometa.
 - **Zaustavljena karta („it has no effect”):** propadne joj cijeli tekst; brojke u kutiji i plaćena cijena ostaju.
-- **Zaustavljanje pomicanja, „a Hero who is within 5 spaces”:** pita se kad bi karta mogla pomaknuti bilo kojeg heroja u dometu, i protivnikovog vlastitog.
-- **Skok umjesto bacanja:** heroj ne smije sletjeti na polje s coreom (ne skuplja ništa ni pri slijetanju).
 

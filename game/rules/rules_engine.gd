@@ -1897,15 +1897,17 @@ func _leap_of(card: CardDef) -> PackedStringArray:
 	return PackedStringArray()
 
 
-## The empty hexes `h` may land on with a leap of `reach`: free for it, with no core on them.
+## The hexes `h` may land on with a leap of `reach`: free of heroes, walls and companions. A core there is sent
+## flying (leap); one in its crystal, a meal and a Ladybug are not landed on.
 func leap_hexes(s: GameState, h: HeroState, reach: int) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	if h == null or not h.is_on_map():
 		return out
 	for a: Vector2i in s.map().cells():
 		var far: int = Hex.distance(a, h.hex)
-		if far >= 1 and far <= reach and s.is_free(a, h.big, h) and s.core_at(a) == null:
-			out.append(a)
+		if far >= 1 and far <= reach and s.is_free(a, h.big, h):
+			if not Hex.spiral(a, 1 if h.big else 0).any(func(x: Vector2i) -> bool: return s.core_at(x) != null and (s.core_at(x).locked or not s.core_at(x).special.is_empty())):
+				out.append(a)
 	return out
 
 
@@ -1932,7 +1934,8 @@ func leap_options(s: GameState, slot: int) -> Array[Dictionary]:
 
 
 ## Hero `h` lands on `to` (the nearest free hex when it was taken meanwhile); every hero next to it there, its own
-## side's too, is knocked back `kb` hexes, away from it. It picks up nothing on the way.
+## side's too, is knocked back `kb` hexes, away from it. It picks up nothing: a core it lands on flies `kb` hexes in a
+## random direction (Marko 2026-12-27), as one knocked off a hero does.
 func leap(s: GameState, h: HeroState, to: Vector2i, kb: int, by_team: int) -> void:
 	to = _walk_end(s, h, to)
 	if to != h.hex:
@@ -1940,6 +1943,8 @@ func leap(s: GameState, h: HeroState, to: Vector2i, kb: int, by_team: int) -> vo
 		s.event("leapt", {"hero": h.id, "from": Hex.to_json(h.hex), "to": Hex.to_json(to)})
 		h.hex = to
 		s.event("moved", {"hero": h.id, "hex": Hex.to_json(to), "by": "leap"})
+		for a: Vector2i in s.footprint(h):
+			_kick_core(s, h, s.core_at(a), kb)
 		arrive(s, h)
 		end_move(s, h, from, by_team)
 	if h.is_ko() or not h.is_on_map():
@@ -1950,6 +1955,19 @@ func leap(s: GameState, h: HeroState, to: Vector2i, kb: int, by_team: int) -> vo
 			near.append(o)
 	for o: HeroState in near:
 		knockback(s, o, Hex.direction_towards(h.hex, o.hex), kb, by_team)
+
+
+## Core `c` under hero `h`, which has just landed on it, flies `steps` hexes in a random direction.
+func _kick_core(s: GameState, h: HeroState, c: CoreState, steps: int) -> void:
+	if c == null or c.locked or not c.special.is_empty():
+		return
+	var up: bool = c.face_up
+	var f: Dictionary = _core_flight(s, h, c.hex, s.random_int(6), steps, s.settings.spent_cores())
+	s.event("core_kicked", {"core": c.id, "hero": h.id, "path": f["path"]})
+	_core_comes_down(s, c, f, "leap")
+	# A worn core lies face down until it is taken.
+	if not s.settings.spent_cores():
+		c.face_up = up
 
 
 # --- Zipper (GDD 10, JO1, 2026-11-30) ----------------------------------------------------
@@ -4214,20 +4232,28 @@ func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 	c.fell_from = h.id
 	var dir: int = s.random_int(6)
 	var steps: int = 2 + s.random_int(3)
-	var at: Vector2i = h.hex
+	var f: Dictionary = _core_flight(s, h, h.hex, dir, steps, true)
+	s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
+		"dir": dir, "steps": steps, "path": f["path"]})
+	_core_comes_down(s, c, f, "knocked")
+
+
+## The way a core flies from hex `at` under hero `from`, `steps` hexes in direction `way`: back from a wall and from
+## a hero that has no room for it (`caught` false: from any hero), into the hands of one that has.
+## {"path": hexes from the first, "at", "over": off the table, "taker": hero or null}.
+func _core_flight(s: GameState, from: HeroState, at: Vector2i, way: int, steps: int, caught: bool) -> Dictionary:
 	var path: Array = [Hex.to_json(at)]
-	var way: int = dir
 	var over: bool = false
 	var taker: HeroState = null
 	for _i: int in steps:
 		var next: Vector2i = Hex.neighbor(at, way)
-		var hit: HeroState = s.hero_at(next, h)
-		if s.wall_at(next) or (hit != null and hit.cores.size() >= s.settings.core_cap()):
+		var hit: HeroState = s.hero_at(next, from)
+		if s.wall_at(next) or (hit != null and (not caught or hit.cores.size() >= s.settings.core_cap())):
 			way = (way + 3) % 6
 			next = Hex.neighbor(at, way)
-			hit = s.hero_at(next, h)
+			hit = s.hero_at(next, from)
 			# Boxed in on that side too: it falls where it is.
-			if s.wall_at(next) or (hit != null and hit.cores.size() >= s.settings.core_cap()):
+			if s.wall_at(next) or (hit != null and (not caught or hit.cores.size() >= s.settings.core_cap())):
 				break
 		at = next
 		path.append(Hex.to_json(at))
@@ -4235,11 +4261,16 @@ func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 		taker = hit
 		if over or taker != null:
 			break
-	s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
-		"dir": dir, "steps": steps, "path": path})
-	if over:
+	return {"path": path, "at": at, "over": over, "taker": taker}
+
+
+## Core `c` comes down where its flight `f` (_core_flight) ends; `why` goes into its event.
+func _core_comes_down(s: GameState, c: CoreState, f: Dictionary, why: String) -> void:
+	if f["over"]:
 		fling_core(s, c, "edge")
 		return
+	var at: Vector2i = f["at"]
+	var taker: HeroState = f["taker"]
 	if taker != null:
 		c.hex = at
 		c.place = CoreState.ON_FIELD
@@ -4252,7 +4283,7 @@ func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 	c.hex = spots[s.random_int(spots.size())]
 	c.place = CoreState.ON_FIELD
 	c.face_up = true
-	s.event("core_scattered", {"core": c.id, "hex": Hex.to_json(c.hex), "why": "knocked"})
+	s.event("core_scattered", {"core": c.id, "hex": Hex.to_json(c.hex), "why": why})
 
 
 ## The activated hero leaving the map mid-turn leaves its player with Pass or an Assist (pass_only); in a battle,

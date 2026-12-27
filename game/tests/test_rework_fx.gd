@@ -1186,3 +1186,82 @@ func test_the_bot_throws_the_extra_ball_at_the_nearest_opponent() -> void:
 	assert_gt(Vector2(JsonUtil.as_float(d[0]), JsonUtil.as_float(d[1])).dot(way), 0.95)
 	assert_eq(engine.apply(s, m), "")
 	assert_true(s.awaiting_roll)
+
+
+# --- a leap onto a core (Marko 2026-12-27) ---------------------------------------------------------------
+
+func _core_on(s: GameState, a: Vector2i) -> CoreState:
+	var c := CoreState.new()
+	c.id = "core:t"
+	c.card_id = "CR1-001"
+	c.kind = "pwr"
+	s.cores.append(c)
+	c.place = CoreState.ON_FIELD
+	c.hex = a
+	return c
+
+
+func test_a_core_a_leap_lands_on_flies_off_and_is_not_picked_up() -> void:
+	var seen: Dictionary[String, bool] = {}
+	for seed_: int in range(1, 40):
+		var s: GameState = _roll_phase()
+		s.settings.core_rules = MatchSettings.CORES_SPENT
+		s.rng_state = seed_ * 7919
+		var a: HeroState = s.hero(ALPHA)
+		var to: Vector2i = a.hex + Hex.DIRECTIONS[0] * 5
+		var c: CoreState = _core_on(s, to)
+		# A hero right beside the core may catch it.
+		var e: HeroState = _near(s, ECHO, ALPHA, 0, 6)
+		s.player(0).hand.append("TR-061")
+		assert_true(JsonUtil.as_array(engine.leap_options(s, 0)[0]["hexes"]).has(Hex.to_json(to)))
+		assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"leap": Hex.to_json(to), "card": "TR-061"})), "")
+		assert_eq(engine.apply(s, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+		assert_eq(a.hex, to)
+		assert_eq(a.cores.size(), 0, "it picks up nothing")
+		assert_eq(_events(s, "core_kicked").size(), 1)
+		var path: Array = JsonUtil.as_array(_events(s, "core_kicked")[0]["path"])
+		assert_eq(JsonUtil.as_hex(path[0]), to)
+		assert_true(path.size() <= 4, "as far as the heroes beside it: 3")
+		var took: Array[Dictionary] = _events(s, "core_activated")
+		if not took.is_empty():
+			# It flies off the table a moment later, and the core falls off it as at any ring-out.
+			assert_eq(str(took[0]["hero"]), e.id)
+			assert_eq(path.size(), 2)
+			seen["caught"] = true
+		else:
+			assert_eq(c.place, CoreState.ON_FIELD)
+			assert_ne(c.hex, to)
+			seen["lands"] = true
+	assert_true(seen.has("caught"), "some fly into the hero beside it")
+	assert_true(seen.has("lands"), "some come down on the table")
+
+
+func test_a_worn_core_flies_off_a_hero_and_keeps_its_face() -> void:
+	for seed_: int in range(1, 20):
+		var s: GameState = _roll_phase()
+		s.settings.core_rules = MatchSettings.CORES_WORN
+		s.rng_state = seed_ * 104729
+		var a: HeroState = s.hero(ALPHA)
+		var to: Vector2i = a.hex + Hex.DIRECTIONS[0] * 5
+		var c: CoreState = _core_on(s, to)
+		c.face_up = false
+		_near(s, ECHO, ALPHA, 0, 6)
+		s.player(0).hand.append("TR-061")
+		assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"leap": Hex.to_json(to), "card": "TR-061"})), "")
+		assert_eq(engine.apply(s, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+		assert_eq(c.place, CoreState.ON_FIELD, "nobody takes it in the air")
+		assert_ne(c.hex, to)
+		assert_false(c.face_up)
+
+
+func test_a_core_in_its_crystal_and_a_meal_are_not_landed_on() -> void:
+	var s: GameState = _roll_phase()
+	s.settings.core_rules = MatchSettings.CORES_SPENT
+	var to: Vector2i = s.hero(ALPHA).hex + Hex.DIRECTIONS[0] * 5
+	var c: CoreState = _core_on(s, to)
+	s.player(0).hand.append("TR-061")
+	c.locked = true
+	assert_false(JsonUtil.as_array(engine.leap_options(s, 0)[0]["hexes"]).has(Hex.to_json(to)))
+	c.locked = false
+	c.special = "meat"
+	assert_false(JsonUtil.as_array(engine.leap_options(s, 0)[0]["hexes"]).has(Hex.to_json(to)))

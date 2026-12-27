@@ -183,6 +183,9 @@ var _leap_due: Dictionary = {}
 var _leap_hold: float = 0.0
 const LEAP_TIME: float = 0.75
 const LEAP_HIGH: float = 5.5
+## Cores the leaping hero lands on (core -> true): they fly off as it slams down, for so many seconds.
+var _core_kicked: Dictionary[String, bool] = {}
+const KICK_TIME: float = 0.55
 var _walks_shown: Dictionary = {}
 ## Heroes whose waddle is on: the throws wait for them.
 var _walking: Dictionary[String, bool] = {}
@@ -3903,7 +3906,12 @@ func _find_core_flights() -> void:
 	var stagger: int = 0
 	for c: CoreState in state.cores:
 		var was: Dictionary = _core_seen.get(c.id, {})
+		var kicked: bool = _core_kicked.has(c.id) and not was.is_empty() and str(was["on"]).is_empty() and not _quiet
+		_core_kicked.erase(c.id)
 		if c.place == CoreState.ON_HERO:
+			if kicked:
+				var lay: Vector3 = was["at"]
+				_kick_into(c, lay)
 			_core_flights.erase(c.id)
 			_core_seen[c.id] = {"on": c.holder, "at": Vector3.ZERO}
 			continue
@@ -3941,9 +3949,29 @@ func _find_core_flights() -> void:
 		var near_by: bool = on.is_empty() and far < tuning.hex_spacing() * 1.6
 		_core_flights[c.id] = {"from": from, "for": 0.0, "time": 0.22 if near_by else clampf(0.45 + far * 0.03, 0.5, 0.95),
 			"drop": near_by or far < 0.02}
+		if kicked:
+			_core_flights[c.id].merge({"for": -LEAP_TIME, "time": KICK_TIME, "stays": true, "drop": false}, true)
 		if spent_in > 0.0:
 			# It went into the ball first (CoreFx.spend), and comes back out of it a moment later.
 			_core_flights[c.id].merge({"for": -(spent_in + CoreFx.STAYS), "time": 0.95, "spent": true, "drop": false}, true)
+
+
+## A core lying at `at` that a leap sent into the hands of the hero that holds it now: it waits for the landing, then
+## flies into that hero's ball.
+func _kick_into(c: CoreState, at: Vector3) -> void:
+	if not _bodies.has(c.holder):
+		return
+	var tok: Node3D = _core_token(c)
+	tok.position = at
+	_walk_marks.add_child(tok)
+	var to: Callable = _ball_at(c.holder)
+	var t: Tween = tok.create_tween()
+	t.tween_interval(LEAP_TIME)
+	t.tween_method(func(k: float) -> void:
+		var goal: Vector3 = to.call()
+		tok.position = at.lerp(goal, k) + Vector3(0, 5.0 * k * (1.0 - k), 0)
+		tok.rotation.x = TAU * k, 0.0, 1.0, KICK_TIME)
+	t.tween_callback(tok.queue_free)
 
 
 ## Moves the token of a core that is on its way.
@@ -3958,7 +3986,8 @@ func _place_flying_core(id: String) -> void:
 	var to: Vector3 = arena.hex_center(c.hex) + Vector3(0, 0.06, 0)
 	var k: float = clampf(JsonUtil.as_float(f["for"]) / JsonUtil.as_float(f["time"]), 0.0, 1.0)
 	var tok: Node3D = _core_tokens[id]
-	tok.visible = JsonUtil.as_float(f["for"]) >= 0.0
+	# One a hero is about to land on lies there until then.
+	tok.visible = JsonUtil.as_float(f["for"]) >= 0.0 or f.has("stays")
 	if JsonUtil.as_bool(f["drop"]):
 		tok.position = from.lerp(to, k * k if from.y > to.y + 1.0 else smoothstep(0.0, 1.0, k))
 		return
@@ -4002,6 +4031,8 @@ func _note_spends() -> void:
 	var last: float = 0.0
 	var last_wait: float = 0.0
 	var told: Array[String] = []
+	# A hero in the air (_leap): what its landing sets off waits for it.
+	var landing: float = 0.0
 	for i: int in range(_spend_log, n):
 		var e: Dictionary = state.log[i]
 		match str(e.get("type", "")):
@@ -4024,12 +4055,22 @@ func _note_spends() -> void:
 				_core_fx.spend(kind, at, _bodies[h.id].radius(), hud.hero_name(h).get_slice(",", 0), hud.local_slots.has(slot) or hud.local_slots.is_empty() and side == 0,
 					Palette.team(side), last, _word_size(), Vector3(0, 0, -1 if cam.is_flipped() else 1))
 				get_tree().create_timer(last).timeout.connect(func() -> void: cam.shake(0.25, 0.25))
+			"leapt":
+				landing = LEAP_TIME
+			"core_kicked":
+				_core_kicked[str(e.get("core", ""))] = true
 			"mines_set_off":
-				_note_mines(e)
+				if landing > 0.0:
+					_spend_busy = maxf(_spend_busy, landing + 0.1)
+					get_tree().create_timer(landing + KICK_TIME).timeout.connect(func() -> void:
+						_note_mines(e)
+						_boomed.erase(str(e.get("core", ""))))
+				else:
+					_note_mines(e)
 				told.append(str(e.get("core", "")))
 			"core_scattered":
 				if str(e.get("why", "")) == "gulp":
-					_spit_core(str(e.get("core", "")), JsonUtil.as_hex(e.get("hex", null)))
+					_spit_core(str(e.get("core", "")), JsonUtil.as_hex(e.get("hex", null)), landing + KICK_TIME if landing > 0.0 else 0.0)
 			"bochet_core":
 				_show_arrival(str(e.get("core", "")), str(e.get("kind", "")), JsonUtil.as_hex(e.get("hex", null)))
 			"bochet_core_unlocked":
@@ -4213,12 +4254,12 @@ func _note_mines(e: Dictionary) -> void:
 
 
 ## A GULP throws the core out at `hex`, once it has gone down with it.
-func _spit_core(core: String, hex: Vector2i) -> void:
+func _spit_core(core: String, hex: Vector2i, later: float = 0.0) -> void:
 	var c: CoreState = state.core(core)
 	if c == null:
 		return
 	var since: float = _boomed.get(core, _pulse_t)
-	var wait: float = clampf(MineFx.EATEN - (_pulse_t - since), 0.05, MineFx.EATEN)
+	var wait: float = clampf(MineFx.EATEN - (_pulse_t - since), 0.05, MineFx.EATEN) + later
 	_core_away[core] = true
 	_spend_busy = maxf(_spend_busy, wait + MineFx.SPAT + 0.5)
 	_mine_fx.spit(c.kind, arena.hex_center(hex), wait, _word_size(), func() -> void: _core_is_there(core))
