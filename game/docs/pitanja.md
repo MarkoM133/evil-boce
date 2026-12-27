@@ -31,7 +31,6 @@ Marko je 25. 12. odgovorio na sve osim zadnje stavke; odluke su u GDD-u 10a i u 
 
 Engine je ovdje morao sam odlučiti; precrtaj što ne valja (isto je u `rules.md`, "The card rework").
 
-- **Stage koji nagrađuje trošenje corea, „Once Per Turn”:** jednom po turnu za svakog igrača, ne jednom za cijeli stol.
 - **Traženje mina, „If you find none”:** broje se samo tuđe mine; vlastita ispod corea nije nalaz, pa karta svejedno vuče.
 - **Core pretvoren u bubamaru:** Bochetov core se ne može pretvoriti; obični se nakon bubamare vrati na nasumično prazno polje.
 - **Table combo, „jednom po turnu”:** svaki combo najviše jednom po turnu; dva različita smiju oba isti turn.
