@@ -873,3 +873,12 @@ g. (2026-10-26) A grid knockback stopped by a wall or a hero just stops (no dama
 - Claim by Stay needs two Stays in a row: the same activated hero stays on the same stage at
   the end of two consecutive turns (`StageState.stay_hero / stay_turn`, event `stage_stay`).
   The other two claims (two heroes, battle winner) are unchanged.
+
+## Decks the game builds itself
+
+`DeckCode.random_deck` and `fill_deck` (random decks, decks topped up to a bigger size) ask `DeckSense` which of the
+legal cards are worth holding with these heroes (Marko 2026-12-27). It reads the fx: a line that asks for tags, heroes
+or card types counts only as far as the deck has them, and a card with too few working lines stays out. A card that
+hands out a tag never opens that tag's cards; an Evolution does. Dear, narrow and general cards come in ones and twos,
+the rest in twos to fours. No card is named there, so a new set needs no change; a new fx word that asks for the
+player's own cards goes into `NEED`. When what makes sense runs out, any legal card fills the deck.

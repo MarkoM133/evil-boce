@@ -51,9 +51,9 @@ static func encode(heroes: PackedStringArray, cards: Dictionary, version: int) -
 
 
 ## A random deck like the app's randomFill: 3 different heroes (the `chosen` ones, by slot, the
-## rest drawn), then cards they may take (the first tag rule, FirstTag), a colour at a time,
-## up to 40 or until the pool runs out. The heroes are drawn again (a few tries) until their
-## pool holds a full deck, so a random deck is short only when no draw allows 40.
+## rest drawn), then cards they may take (the first tag rule, FirstTag) that do something with these heroes
+## (DeckSense), up to 40 or until the pool runs out. The heroes are drawn again (a few tries) until such
+## cards make a full deck.
 ## Returns {"name", "heroes": PackedStringArray (in slot order), "cards": {id: n}}.
 static func random_deck(catalog: CardCatalog, rng: RandomNumberGenerator, chosen: PackedStringArray = PackedStringArray(),
 		size: int = DECK_SIZE) -> Dictionary:
@@ -71,7 +71,7 @@ static func random_deck(catalog: CardCatalog, rng: RandomNumberGenerator, chosen
 		var draw: Array[CardDef] = fixed.duplicate()
 		while draw.size() < HERO_COUNT and not rest.is_empty():
 			draw.append(rest.pop_at(rng.randi_range(0, rest.size() - 1)))
-		var cap: int = pool_capacity(_pool(catalog, draw, hero_evolutions(catalog, draw)))
+		var cap: int = DeckSense.new(catalog, draw, {}, size, rng).capacity()
 		if cap > best:
 			best = cap
 			picked = draw
@@ -117,6 +117,8 @@ static func fill_deck(catalog: CardCatalog, deck: Dictionary, size: int, rng: Ra
 
 
 static func _fill(catalog: CardCatalog, picked: Array[CardDef], cards: Dictionary, size: int, rng: RandomNumberGenerator) -> void:
+	DeckSense.new(catalog, picked, cards, size, rng).fill()
+	# What makes sense ran out (a small pool): anything they may take.
 	var total: int = 0
 	for k: Variant in cards:
 		total += JsonUtil.as_int(cards[k])
@@ -162,15 +164,6 @@ static func hero_evolutions(catalog: CardCatalog, heroes: Array[CardDef]) -> Arr
 			if not c.token and not FirstTag.tags_given(c).is_empty():
 				out.append(c)
 	return out
-
-
-
-## Most cards a deck can hold from this pool (every card at its limit).
-static func pool_capacity(pool: Array[CardDef]) -> int:
-	var n: int = 0
-	for c: CardDef in pool:
-		n += LIMITS[c.type]
-	return n
 
 
 ## Errors that make the deck unplayable (same rules as the app, minus the pool-size warning).
