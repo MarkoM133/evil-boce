@@ -793,6 +793,18 @@ function brand() {
 // s podacima, Importom i folderom.
 // Stanje se pamti na uređaju; dok je sklopljen, broj fileova u export/ stoji uz ime.
 const SIDE_OPEN_KEY = 'evil-boce-side-open';
+// The menu's column scrolls in what is left between its own top and this block (--side-top, --data-h in style.css); with
+// fixed numbers the block covered the end of My decks and nothing scrolled (Marko 2026-12-27).
+function fitSide() {
+  const [app, shell, box] = [$('#app'), $('.shell'), $('.side-data')];
+  if (!shell || !box?.offsetHeight) return;
+  const top = shell.getBoundingClientRect().top / zoom() + parseFloat(getComputedStyle(shell).paddingTop);
+  app.style.setProperty('--side-top', `${Math.max(16, Math.round(top))}px`);
+  app.style.setProperty('--data-h', `${box.offsetHeight}px`);
+}
+const sideSize = new ResizeObserver(fitSide);
+addEventListener('scroll', fitSide, { passive: true });
+addEventListener('resize', fitSide);
 function sideData() {
   let open = false;
   try { open = localStorage.getItem(SIDE_OPEN_KEY) === '1'; } catch {}
@@ -805,6 +817,8 @@ function sideData() {
     toggle.setAttribute('aria-expanded', String(open));
   } }, brand(), h('span', { class: 'side-data-badge' }, badge()));
   box.append(h('div', { class: 'side-data-body' }, h('div', {}, folderInfo())), toggle);
+  sideSize.disconnect();
+  sideSize.observe(box);
   return box;
 }
 
