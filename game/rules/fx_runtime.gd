@@ -2664,6 +2664,18 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
 				engine.slow_hero(s, h, player)
 			return ""
+		"EXTRA_BALL":
+			return engine.roll_extra_ball(s, player, args[0].to_int(), str(ctx.get("card", "")))
+		"SWAY":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				engine.sway_hero(s, h, player)
+			return ""
+		"LEAP":
+			var aim: Dictionary = JsonUtil.as_dict(s.aims.get(player, {}))
+			if me == null or not me.is_on_map() or not aim.has("leapt"):
+				return "a leap is made where an aim goes"
+			engine.leap(s, me, JsonUtil.as_hex(aim["leapt"]), args[1].to_int(), s.team_of(player))
+			return ""
 		"KICK":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
 				engine.allow_kick(s, h)

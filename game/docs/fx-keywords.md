@@ -506,6 +506,15 @@ activated one). Its lines read in two ways:
 | `BAN_TAG {Tag}` | passive, on a hero: "{Tag} cards can't be played in a Battle against this Hero." The other side plays no card with the tag in a battle this hero is in; its own side does |
 | `STOP_MOVES {Name} <reach> <energy>` | passive, on an Assist: "When an Opponent's card or ability would move a Hero who is within <reach> spaces of X, you may pay <energy> Energy. If you do, it has no effect." Before the card's lines or the ability run, the game asks the Assist's player (decision `stop_offer`: `choose {value: true}` pays, `pass` lets it through). Paid: the card or ability does nothing, though it was played, paid for and used. Asked only when the player has the Energy and one of the heroes the card could move (every hero a moving action could be pointed at: KNOCKBACK, MOVE, SWAP, TELEPORT, REWIND, JOIN, REVERSE_ROLL, MOVE_STAGE) stands within reach of X, X included, where they stand before anything moves. A throw is no card: nothing stops it |
 
+### The Roll phase
+
+| verb | effect |
+|---|---|
+| `SWAY <target>` | "This turn, your Hero's ball sways as it rolls.": a turn mod the table reads (`RulesEngine.sways`, `BallBody.sway`): the ball's heading swings from side to side, so it snakes along the line it was sent on. `PREROLL: SWAY SELF; BUFF SELF PWR 3000 TURN; BUFF SELF KB 3 TURN` |
+| `LEAP <reach> <knockback>` | "Roll Phase: Instead of rolling, your Hero lands on an empty space up to n spaces away. Knockback each Hero next to them k spaces, away from your Hero.": the card is picked where an aim goes (`aim {leap: hex, card: id}`, `RulesEngine.leap_options`), in secret like a walk, and is played and paid as the throws go off. The hero lands (a free hex with no core on it; it picks up nothing on the way), every hero next to it there is knocked back, its own side's too, and it is not thrown this turn. The card is not among those offered after the roll. `ROLL: LEAP 6 3; DAMAGE SELF 1` |
+| `EXTRA_BALL <wt>` | "Roll Phase: After your Hero's roll, roll X from their space. He hits Heroes like any ball. When he stops, he leaves the map.": played from the offer after the roll; its player aims once more and the table throws a ball of that weight that is no hero (`GameState.extra_ball`, id `extra:<slot>`, the only entry of `pending_rolls`). It takes no cores, what it pushes is its player's doing, and it is gone when the roll is applied. **The table does not throw it yet**: until the match scene does, a card with this line must not be confirmed |
+| `REVERSE_ROLL` | as before: "After your Hero's roll, return them to where they started this Roll Phase." is `ROLL: REVERSE_ROLL` |
+
 ### Meals
 
 A meal is a special core a cook's card puts on the table (`CoreState.MEAT`, `CURRY`, `DESSERT`; `cook` is the

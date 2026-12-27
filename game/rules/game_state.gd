@@ -69,6 +69,10 @@ var battle_snapshot: Dictionary = {}
 ## Every card played this turn, in order: {"player", "card", "hero" ("" for an Assist), "phase"}. Conditions and
 ## triggers count them ("your Opponent played a {Fire} card this turn", "your third {Mage} card in a turn").
 var turn_plays: Array[Dictionary] = []
+## A ball that is no hero, about to be thrown from a hero's space by a card (RulesEngine.roll_extra_ball): {"id":
+## the ball's id in the roll, "player", "hero": where it starts, "wt", "card"}. Empty when there is none. It hits
+## heroes like any ball, takes no cores, and is gone when it stops.
+var extra_ball: Dictionary = {}
 ## Knockbacks waiting for the physics (knockback "physics"), [{hero,
 ## dir, steps}]: the engine stops until apply_knockback brings the sim's outcome (GDD 10).
 var pending_knockbacks: Array[Dictionary] = []
@@ -329,6 +333,7 @@ func reset_turn_data() -> void:
 	only_pass = PackedInt32Array()
 	only_pass_battle.clear()
 	pending_rolls = PackedStringArray()
+	extra_ball.clear()
 	roll_snapshot.clear()
 	roll_offered = false
 	pending_knockbacks.clear()
@@ -406,6 +411,7 @@ func to_dict() -> Dictionary:
 		"pending_rolls": Array(pending_rolls),
 		"roll_snapshot": roll_snapshot.duplicate(true),
 		"roll_offered": roll_offered,
+		"extra_ball": extra_ball.duplicate(true),
 		"turn_plays": turn_plays.duplicate(true),
 		"battle_snapshot": battle_snapshot.duplicate(true),
 		"pending_knockbacks": pending_knockbacks.duplicate(true),
@@ -503,6 +509,7 @@ static func from_dict(d: Dictionary) -> GameState:
 	for k: Variant in snap:
 		s.roll_snapshot[str(k)] = JsonUtil.as_dict(snap[k])
 	s.roll_offered = JsonUtil.as_bool(d.get("roll_offered", false))
+	s.extra_ball = JsonUtil.as_dict(d.get("extra_ball", {})).duplicate(true)
 	s.battle_snapshot = JsonUtil.as_dict(d.get("battle_snapshot", {})).duplicate(true)
 	for x: Variant in JsonUtil.as_array(d.get("turn_plays", [])):
 		s.turn_plays.append(JsonUtil.as_dict(x))

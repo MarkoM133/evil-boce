@@ -1758,6 +1758,7 @@ func _sync() -> void:
 		if _bodies.has(h.id):
 			_bodies[h.id].ignores_terrain = engine.ignores_terrain(state, h)
 			_bodies[h.id].pace = engine.pace(state, h)
+			_bodies[h.id].sway = engine.sways(state, h)
 			# A ball that passes through balls and walls when it is thrown this turn.
 			_bodies[h.id].ghost = engine.ghost_roll(state, h)
 			if _views.has(h.id):

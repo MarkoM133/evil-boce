@@ -644,6 +644,14 @@ func _apply_roll_phase(s: GameState, m: Move) -> String:
 			return "the opponent aims first"
 		# A walk in place of the throw (WALK, DQ2; Marko 2026-12-09): picked in secret where the others aim, an aim
 		# like any other until the throws go off.
+		# A leap in place of the throw: a card of the hand, picked in secret the same way and played as the throws go.
+		if m.data.has("leap"):
+			var land: Variant = Hex.to_json(JsonUtil.as_hex(m.data["leap"]))
+			for o: Dictionary in leap_options(s, m.player):
+				if str(o["card"]) == m.str_arg("card") and JsonUtil.as_array(o["hexes"]).has(land):
+					s.aims[m.player] = {"leap": land, "card": m.str_arg("card")}
+					return ""
+			return "your hero cannot leap there"
 		if m.data.has("walk"):
 			var to: Vector2i = JsonUtil.as_hex(m.data["walk"])
 			if not walk_options(s, m.player).has(to):
@@ -1032,6 +1040,9 @@ func _offer_roll_effects(s: GameState) -> void:
 				var card: CardDef = catalog.get_card(cid)
 				if card == null or not card.is_ready() or _play_phase(card) != "ROLL":
 					continue
+				# A leap is taken in place of the throw, never after it.
+				if not _leap_of(card).is_empty():
+					continue
 				if hero_card != null and not plays_for(s, card, h):
 					continue
 				if hero_card != null and not JsonUtil.as_bool(FirstTag.play_verdict(catalog, card, hero_card, stat_card(h), gained_tags(s, h))["ok"]):
@@ -1230,6 +1241,10 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 	s.rolled = true
 	s.pending_rolls = PackedStringArray()
 	s.roll_offered = false
+	# The ball a card threw has stopped: it leaves the map.
+	if not s.extra_ball.is_empty():
+		s.event("extra_ball_gone", {"ball": s.extra_ball.get("id", ""), "player": s.extra_ball.get("player", -1)})
+		s.extra_ball = {}
 	# The giant ball was for this throw: it is its own size again as it stops.
 	_end_giants(s)
 	s.event("rolled", {"moved": Array(o.moved_ids())})
@@ -1277,6 +1292,9 @@ func roll_causes(s: GameState, o: RollOutcome) -> Dictionary[String, int]:
 		var h: HeroState = s.hero(r.ball_id)
 		if h != null and r.thrown:
 			thrown[r.ball_id] = s.team_of(h.owner)
+		# A ball a card threw is its player's doing.
+		elif r.thrown and r.ball_id == str(s.extra_ball.get("id", "")):
+			thrown[r.ball_id] = s.team_of(JsonUtil.as_int(s.extra_ball.get("player", -1), -1))
 	return _causes(s, o, thrown)
 
 
@@ -1822,6 +1840,116 @@ func pace(s: GameState, h: HeroState) -> float:
 		if str(m.get("kind", "")) == "half_speed" and str(m.get("hero", "")) == h.id:
 			return HALF_PACE
 	return 1.0
+
+
+## This turn hero `h`'s ball sways as it rolls ("This turn, your Hero's ball sways as it rolls."). A turn mod
+## {"kind": "sway", "hero"}; the match scene gives it to the ball (BallBody.sway).
+func sway_hero(s: GameState, h: HeroState, by: int = -1) -> void:
+	if h == null or h.is_ko() or sways(s, h):
+		return
+	s.turn_mods.append({"kind": "sway", "hero": h.id, "by": by})
+	s.event("swaying", {"hero": h.id})
+
+
+func sways(s: GameState, h: HeroState) -> bool:
+	if h == null:
+		return false
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "sway" and str(m.get("hero", "")) == h.id:
+			return true
+	return false
+
+
+## "After your Hero's roll, roll X from their space." The player throws one more ball, of weight `wt`, from where its
+## activated hero lies: it aims as for a throw, and the table rolls a ball with the id in GameState.extra_ball. Only
+## that ball is thrown; it is no hero, so it takes no cores and nothing is applied to it, and it is gone as it stops.
+func roll_extra_ball(s: GameState, slot: int, wt: int, card: String) -> String:
+	if s.phase != GameState.PHASE_ROLL or not s.rolled:
+		return "only in the Roll phase after the roll"
+	var h: HeroState = s.active_hero(slot)
+	if h == null or not h.is_on_map():
+		return "needs a hero on the map"
+	s.rolled = false
+	for other: int in s.aims.keys():
+		s.aims[other] = {"skip": true}
+	s.aims.erase(slot)
+	s.choices[slot] = true
+	s.extra_ball = {"id": "extra:%d" % slot, "player": slot, "hero": h.id, "wt": wt, "card": card}
+	s.pending_rolls = PackedStringArray([str(s.extra_ball["id"])])
+	# The other offers of this stop fall away; everyone gets a new one when the ball stops.
+	s.pending = s.pending.filter(func(d: Dictionary) -> bool: return str(d.get("type", "")) != DECISION_ROLL_OFFER)
+	s.roll_offered = false
+	s.event("extra_ball", {"hero": h.id, "player": slot, "wt": wt, "card": card})
+	return ""
+
+
+# --- a leap in place of the throw (the card rework of 2026-12-26) ----------------------------------------
+# "Roll Phase: Instead of rolling, your Hero lands on an empty space up to n spaces away." The card is picked where
+# an aim goes, in secret like a walk (aim {leap: hex, card: id}), and is played and paid as the throws go off.
+
+## The card's LEAP line ("" args when it has none): [reach, knockback].
+func _leap_of(card: CardDef) -> PackedStringArray:
+	if card != null:
+		for e: FxEffect in card.effects_when("ROLL"):
+			for a: Dictionary in e.actions:
+				if str(a["verb"]) == "LEAP":
+					return a["args"]
+	return PackedStringArray()
+
+
+## The empty hexes `h` may land on with a leap of `reach`: free for it, with no core on them.
+func leap_hexes(s: GameState, h: HeroState, reach: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if h == null or not h.is_on_map():
+		return out
+	for a: Vector2i in s.map().cells():
+		var far: int = Hex.distance(a, h.hex)
+		if far >= 1 and far <= reach and s.is_free(a, h.big, h) and s.core_at(a) == null:
+			out.append(a)
+	return out
+
+
+## The leaps the player may take in place of its hero's throw now: [{"card": id, "hexes": [...]}], one for each
+## card in its hand that says so, fits the activated hero and can be paid.
+func leap_options(s: GameState, slot: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var p: PlayerState = s.player(slot)
+	var h: HeroState = s.active_hero(slot)
+	if p == null or h == null or s.phase != GameState.PHASE_ROLL or s.rolled or s.awaiting_roll or not s.choices.get(slot, false) or not s.extra_ball.is_empty() \
+			or not _rollers(s).has(h) or s.only_pass.has(slot):
+		return out
+	var seen: PackedStringArray = PackedStringArray()
+	for cid: String in p.playable_cards():
+		var card: CardDef = catalog.get_card(cid)
+		var leap: PackedStringArray = _leap_of(card)
+		if leap.is_empty() or seen.has(cid) or not card.is_ready() or not playable_heroes(s, slot, card).has(h) or card_cost(s, p, card, h) > p.energy:
+			continue
+		seen.append(cid)
+		var hexes: Array[Vector2i] = leap_hexes(s, h, leap[0].to_int())
+		if not hexes.is_empty():
+			out.append({"card": cid, "hexes": hexes.map(func(a: Vector2i) -> Variant: return Hex.to_json(a))})
+	return out
+
+
+## Hero `h` lands on `to` (the nearest free hex when it was taken meanwhile); every hero next to it there, its own
+## side's too, is knocked back `kb` hexes, away from it. It picks up nothing on the way.
+func leap(s: GameState, h: HeroState, to: Vector2i, kb: int, by_team: int) -> void:
+	to = _walk_end(s, h, to)
+	if to != h.hex:
+		var from: StageState = begin_move(s, h)
+		s.event("leapt", {"hero": h.id, "from": Hex.to_json(h.hex), "to": Hex.to_json(to)})
+		h.hex = to
+		s.event("moved", {"hero": h.id, "hex": Hex.to_json(to), "by": "leap"})
+		arrive(s, h)
+		end_move(s, h, from, by_team)
+	if h.is_ko() or not h.is_on_map():
+		return
+	var near: Array[HeroState] = []
+	for o: HeroState in s.heroes:
+		if o != h and o.is_on_map() and not o.is_hidden() and Hex.distance(o.hex, h.hex) - (1 if o.big else 0) - (1 if h.big else 0) <= 1:
+			near.append(o)
+	for o: HeroState in near:
+		knockback(s, o, Hex.direction_towards(h.hex, o.hex), kb, by_team)
 
 
 # --- Zipper (GDD 10, JO1, 2026-11-30) ----------------------------------------------------
@@ -2453,7 +2581,8 @@ func walk_reach(s: GameState, h: HeroState) -> int:
 func walk_options(s: GameState, slot: int) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	var h: HeroState = s.active_hero(slot)
-	var reach: int = walk_reach(s, h) if s.phase == GameState.PHASE_ROLL and not s.rolled and s.choices.get(slot, false) else 0
+	# The aim that is asked for is the extra ball's, not the hero's: no walk in its place.
+	var reach: int = walk_reach(s, h) if s.phase == GameState.PHASE_ROLL and not s.rolled and s.choices.get(slot, false) and s.extra_ball.is_empty() else 0
 	if reach > 0:
 		for cell: Variant in fx._move_options(s, h, reach):
 			out.append(JsonUtil.as_hex(cell))
@@ -2469,6 +2598,19 @@ func _reveal_walks(s: GameState) -> bool:
 	var slot: int = s.initiative
 	for _n: int in s.players.size():
 		var aim: Dictionary = s.aims.get(slot, {})
+		if aim.has("leap"):
+			any = true
+			var leaper: HeroState = s.active_hero(slot)
+			s.aims[slot] = {"skip": true, "walked": true, "leapt": aim["leap"]}
+			if leaper != null and leaper.is_on_map():
+				# The card is played now, for all to see; its LEAP line reads where to from the aim.
+				var failed: String = _play_card(s, Move.make(Move.PLAY_CARD, slot, {"card": str(aim.get("card", "")), "hero": leaper.id}))
+				if failed.is_empty():
+					leaper.statuses["no_roll"] = 1
+				else:
+					# The card could not be played after all (the Energy went meanwhile): the hero is not thrown either.
+					leaper.statuses["no_roll"] = 1
+					s.event("leap_failed", {"hero": leaper.id, "card": aim.get("card", ""), "why": failed})
 		if aim.has("walk"):
 			any = true
 			s.aims[slot] = {"skip": true, "walked": true}

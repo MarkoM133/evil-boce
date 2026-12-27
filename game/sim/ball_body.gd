@@ -65,6 +65,13 @@ var pace: float = 1.0
 ## never takes it over. It says MOVING while it is moved and RESTING once it has lain still (Marko 2026-12-17: a
 ## replay's balls stayed MOVING for good, so Evil Bochet never brought back the one he had caught).
 var puppet: bool = false
+## The ball sways as it rolls this turn (set by whoever runs the game): its heading swings from side to side about
+## the way it was sent, so it snakes along instead of going straight.
+var sway: bool = false
+## How far to each side the heading of a swaying ball swings, and how many swings a second.
+const SWAY_ANGLE: float = 0.42
+const SWAY_HZ: float = 1.1
+var _sway_t: float = 0.0
 ## A hit woke the ball: its first speed is cut to its pace in the next physics step.
 var _pace_due: bool = false
 ## A ghost ball (set by whoever runs the game): while a throw of it lasts it passes through the other balls and the
@@ -324,6 +331,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var push: Vector2 = world.push_at(state.transform.origin, ignores_terrain) * state.step
 		v.x += push.x
 		v.z += push.y
+		if sway:
+			# The heading is SWAY_ANGLE * sin(TAU * SWAY_HZ * t) off the way it would go: each step turns it by the change.
+			var turn: float = SWAY_ANGLE * TAU * SWAY_HZ * cos(TAU * SWAY_HZ * _sway_t) * state.step
+			_sway_t += state.step
+			var swung: Vector2 = Vector2(v.x, v.z).rotated(turn)
+			v.x = swung.x
+			v.z = swung.y
 	var speed: float = Vector2(v.x, v.z).length()
 	if speed <= 0.0:
 		state.linear_velocity = v
@@ -382,6 +396,7 @@ func _physics_process(delta: float) -> void:
 func _begin(thrown: bool, power: float) -> void:
 	var pos: Vector3 = global_position
 	_wake_pos = pos
+	_sway_t = 0.0
 	_walls_seen = PackedStringArray()
 	_stop_due = false
 	_turn_due = false

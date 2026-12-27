@@ -643,6 +643,41 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
   (ACTIVATE_CORE).
 - Scenarios 107 and 108, `tests/test_core_mines.gd`.
 
+## The card rework of 2026-12-26 (built 2026-12-27)
+
+The words are in `fx-keywords.md` ("Words that came with the card rework"), the tests in `tests/test_rework_fx.gd`,
+`tests/test_ball_sway.gd`, `tests/test_core_field.gd` and `tests/scenarios/100_table_combo.json`.
+
+- **Table combos**: the move `table_combo {combo, hero?}` in any card round; state `PlayerState.table_combos` for
+  the ones that stay; events `table_combo`, `table_combo_lost`. `RulesEngine.table_combo_options` is what the HUD
+  shows as cards with a price.
+- **Meals**: special cores with a cook (`CoreState.cook`); `RulesEngine.place_meal`, `random_meal`, `meal_guest`;
+  events `meal_placed`, `meal_served`, `meal_eaten`, `meal_left`. `CoreField` serves during a roll with spent cores;
+  with worn cores the match scene has to do the same when the cook's ball touches its meal.
+- **A stopped move**: decision `stop_offer` (`RulesEngine.DECISION_STOP`), event `card_stopped`.
+- **The Roll phase**: `aim {leap, card}`, `RulesEngine.leap_options`, `sways`, `GameState.extra_ball`.
+- **Tokens**: `play_card` takes `count` (SALVO); `RulesEngine.token_cap` (KEEP_TOKENS).
+- A core an effect deactivates after a choice is asked back in the same phase.
+
+What is left for the match scene and the HUD (none of it is drawn yet): the table combo as a card beside the hand and
+its marks in the hero block, plates and eating, the prompt for `stop_offer`, the leap among the aims, the shot's
+line, several tokens in one play, the extra ball on the table (the rules wait for a ball with the id
+`GameState.extra_ball.id` in the roll's outcome).
+
+Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`):
+
+1. "Once Per Turn" on a stage line that answers a core being used is once a turn for each player.
+2. Looking for mines "finds" only other players' mines; the player's own are no find.
+3. A core turned into a Ladybug is never one of Bochet's, and comes back on a random empty hex.
+4. Each table combo fires at most once a turn; two different ones may both fire in a turn.
+5. A table combo with no Equipment in it is for the hero the move names, or the activated one.
+6. Of two friendly heroes as near to the cook, the one with less HP eats (without a table to say who was nearer).
+7. A third meal is not made: `MEAL 2` with one lying makes one, with two lying the card is not played.
+8. A shot is stopped by a wall, a hero or a companion on the straight line of hexes; it has no range.
+9. A stopped card loses every line of its text; its stat box and its price stay as played.
+10. The guard is asked when any hero the card could move stands within reach, whoever's hero that is.
+11. The hero that leaps picks up nothing where it lands either: it may not land on a core.
+
 ## Assumptions
 
 Things the GDD does not spell out; each is one line to confirm or veto.

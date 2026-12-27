@@ -56,6 +56,11 @@ const CARDS: Array = [
 	{"id": "TR-057", "name": "Gust", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: KNOCKBACK ENEMY 2 AWAY"},
 	{"id": "TR-058", "name": "Mover", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 8, "dmg": 2, "pwr": 2000, "rng": 3, "kb": 1},
 		"fx": "POSTROLL ONCE OPTIONAL RANGE: KNOCKBACK ENEMY 2 AWAY"},
+	# The Roll phase: a ball that sways, a leap in place of the throw.
+	{"id": "TR-060", "name": "Tipsy", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"],
+		"fx": "PREROLL: SWAY SELF; BUFF SELF PWR 3000 TURN; BUFF SELF KB 3 TURN"},
+	{"id": "TR-061", "name": "Skyfall", "type": "Action", "color": "Red", "cost": 4, "traits": ["General"], "fx": "ROLL: LEAP 6 3; DAMAGE SELF 1"},
+	{"id": "TR-062", "name": "Cannonball", "type": "Action", "color": "Red", "cost": 3, "traits": ["General"], "fx": "ROLL: EXTRA_BALL 3"},
 	# Cards that cost their hero HP, and the cards in play that watch for them.
 	{"id": "TR-020", "name": "Bloodprice", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 1000},
 		"fx": "BATTLE: COST_DAMAGE 2"},
@@ -1000,4 +1005,137 @@ func test_an_ability_that_would_move_a_hero_can_be_stopped_too() -> void:
 	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": m.id, "card": "TR-058", "index": 0})), "")
 	assert_eq(engine.apply(s, Move.make(Move.PASS, 1)), "")
 	assert_eq(e.hex, at + Hex.DIRECTIONS[0] * 2)
+
+
+# --- the Roll phase: SWAY and LEAP ------------------------------------------------------------------------
+
+func test_a_card_makes_the_ball_sway_for_the_turn() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var a: HeroState = s.hero(ALPHA)
+	assert_false(engine.sways(s, a))
+	var pwr: int = engine.stat(s, a, "pwr")
+	var kb: int = engine.stat(s, a, "kb")
+	assert_eq(_play(s, 0, "TR-060", ALPHA), "")
+	assert_true(engine.sways(s, a))
+	assert_false(engine.sways(s, s.hero(ECHO)))
+	assert_eq(engine.stat(s, a, "pwr"), pwr + 3000)
+	assert_eq(engine.stat(s, a, "kb"), kb + 3)
+	assert_eq(_events(s, "swaying").size(), 1)
+	assert_true(engine.sways(GameState.from_dict(s.to_dict()), a), "a save keeps it")
+	s.reset_turn_data()
+	assert_false(engine.sways(s, a), "this turn only")
+
+
+func _roll_phase(first: String = "TA-001") -> GameState:
+	var s: GameState = _state(GameState.PHASE_PREROLL, first)
+	s.choices = {0: true, 1: true}
+	s.settings.knockback = "grid"
+	engine._set_phase(s, GameState.PHASE_ROLL)
+	return s
+
+
+func test_a_leap_is_taken_where_an_aim_goes_and_made_as_the_throws_go_off() -> void:
+	var s: GameState = _roll_phase()
+	var a: HeroState = s.hero(ALPHA)
+	assert_eq(engine.leap_options(s, 0).size(), 0, "no such card in the hand")
+	s.player(0).hand.append("TR-061")
+	var was: Vector2i = a.hex
+	var to: Vector2i = was + Hex.DIRECTIONS[0] * 5
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 6)
+	var b: HeroState = _put(s, BRAVO, 0, 0)
+	b.hex = to + Hex.DIRECTIONS[2]
+	var e_at: Vector2i = e.hex
+	var b_at: Vector2i = b.hex
+	var offered: Array[Dictionary] = engine.leap_options(s, 0)
+	assert_eq(offered.size(), 1)
+	assert_eq(str(offered[0]["card"]), "TR-061")
+	assert_true(JsonUtil.as_array(offered[0]["hexes"]).has(Hex.to_json(to)))
+	assert_false(JsonUtil.as_array(offered[0]["hexes"]).has(Hex.to_json(e.hex)), "an empty space")
+	assert_false(JsonUtil.as_array(offered[0]["hexes"]).has(Hex.to_json(was + Hex.DIRECTIONS[3] * 7)), "six at most")
+	assert_ne(engine.apply(s, Move.make(Move.AIM, 0, {"leap": Hex.to_json(e.hex), "card": "TR-061"})), "")
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"leap": Hex.to_json(to), "card": "TR-061"})), "")
+	# Secret until the throws: nothing moved, nothing paid, the card is still in the hand.
+	assert_eq(a.hex, was)
+	assert_eq(s.player(0).energy, 10)
+	assert_true(s.player(0).hand.has("TR-061"))
+	assert_eq(JsonUtil.as_dict(JsonUtil.as_dict(NetProtocol.redact(s.to_dict(), 1, catalog).get("aims", {})).get("0", {"x": 1})), {})
+	var hp: int = a.hp
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "")
+	assert_eq(a.hex, to, "it landed")
+	assert_eq(s.player(0).energy, 6, "the card is paid as it is played")
+	assert_true(s.player(0).graveyard.has("TR-061"))
+	assert_eq(a.hp, hp - 1, "the landing costs it 1 DMG")
+	assert_eq(e.hex, e_at + Hex.DIRECTIONS[0] * 3, "the opponent next to it flies 3 away")
+	assert_eq(b.hex, b_at + Hex.DIRECTIONS[2] * 3, "and so does its own side's hero")
+	assert_false(engine._rollers(s).has(a), "it is not thrown as well")
+	assert_eq(_events(s, "leapt").size(), 1)
+
+
+func test_a_leap_is_not_offered_after_the_roll_or_without_the_energy() -> void:
+	var s: GameState = _roll_phase()
+	s.player(0).hand.append("TR-061")
+	s.player(0).energy = 3
+	assert_eq(engine.leap_options(s, 0).size(), 0, "it costs 4")
+	s.player(0).energy = 10
+	assert_eq(engine.leap_options(s, 0).size(), 1)
+	s.rolled = true
+	assert_eq(engine.leap_options(s, 0).size(), 0)
+	engine._offer_roll_effects(s)
+	for d: Dictionary in s.pending:
+		assert_false(JsonUtil.as_strings(d.get("cards", [])).has("TR-061"), "nor among the cards for after the roll")
+	# A hero that Stays has no leap.
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	t.choices = {0: false, 1: true}
+	engine._set_phase(t, GameState.PHASE_ROLL)
+	t.player(0).hand.append("TR-061")
+	assert_eq(engine.leap_options(t, 0).size(), 0)
+
+
+func test_a_card_throws_one_more_ball_from_the_heros_space_after_its_roll() -> void:
+	var s: GameState = _roll_phase()
+	var a: HeroState = s.hero(ALPHA)
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 3)
+	s.rolled = true
+	s.roll_offered = true
+	s.aims = {0: {"dir": [1.0, 0.0], "power": 0.5}, 1: {"dir": [1.0, 0.0], "power": 0.5}}
+	s.pending.append({"type": RulesEngine.DECISION_ROLL_OFFER, "player": 0, "hero": ALPHA, "at": 0, "abilities": [], "cards": ["TR-062"], "cores": []})
+	s.pending.append({"type": RulesEngine.DECISION_ROLL_OFFER, "player": 1, "hero": ECHO, "at": 0, "abilities": [], "cards": [], "cores": []})
+	s.player(0).hand.append("TR-062")
+	assert_eq(engine.apply(s, Move.make(Move.PLAY_CARD, 0, {"card": "TR-062", "hero": ALPHA})), "")
+	assert_eq(str(s.extra_ball.get("id", "")), "extra:0")
+	assert_eq(str(s.extra_ball.get("hero", "")), ALPHA)
+	assert_eq(JsonUtil.as_int(s.extra_ball.get("wt", 0)), 3)
+	assert_true(s.pending.is_empty(), "the other offer of this stop falls away")
+	assert_false(s.awaiting_roll, "its player aims first")
+	assert_eq(GameState.from_dict(s.to_dict()).extra_ball, s.extra_ball, "a save keeps it")
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 1, {"dir": [1.0, 0.0], "power": 0.5})), "already aimed", "nobody else is thrown")
+	assert_eq(engine.apply(s, Move.make(Move.AIM, 0, {"dir": [1.0, 0.0], "power": 0.8})), "")
+	assert_true(s.awaiting_roll)
+	assert_eq(Array(s.pending_rolls), ["extra:0"])
+	# The table rolls it: it hit Echo, which moved; the ball itself is nobody's hero and takes no core.
+	var plate: CoreState = engine.place_meal(s, a, CoreState.MEAT, a.hex + Hex.DIRECTIONS[4] * 2)
+	assert_eq(str(engine.core_touch(s, plate.id, "extra:0")["what"]), "over", "it rolls over what lies on the table")
+	var o := RollOutcome.new()
+	o.thrower = "extra:0"
+	var ball := RollResult.new()
+	ball.ball_id = "extra:0"
+	ball.thrown = true
+	ball.collisions = PackedStringArray([ECHO])
+	ball.end_hex = a.hex + Hex.DIRECTIONS[0] * 2
+	ball.end_area = BallWorld.Area.MAP
+	o.results.append(ball)
+	var hit := RollResult.new()
+	hit.ball_id = ECHO
+	hit.start_hex = e.hex
+	hit.end_hex = e.hex + Hex.DIRECTIONS[0] * 2
+	hit.end_area = BallWorld.Area.MAP
+	o.results.append(hit)
+	assert_eq(JsonUtil.as_int(engine.roll_causes(s, o).get(ECHO, -1), -1), 0, "the push is its player's doing")
+	var at: Vector2i = a.hex
+	assert_eq(engine.apply_roll(s, o), "")
+	assert_eq(e.hex, hit.end_hex)
+	assert_eq(a.hex, at, "the hero it came from stays")
+	assert_true(s.extra_ball.is_empty(), "gone as it stops")
+	assert_eq(_events(s, "extra_ball_gone").size(), 1)
+	assert_true(s.rolled)
 
