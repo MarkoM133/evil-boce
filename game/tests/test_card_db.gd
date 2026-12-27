@@ -126,3 +126,29 @@ func test_an_assist_has_a_frame_for_the_assists_box_only() -> void:
 	assert_false(HeroSlice.portrait_region(tex, 1.1).has_area(), "any other tile cuts it as before")
 	assert_false(HeroSlice.portrait_region(tex, 0.8, &"end").has_area())
 	assert_false(HeroSlice.portrait_region(db.thumb("OP1-041"), 104.0 / 46.0, HeroSlice.ASSIST_PLACE).has_area(), "without a frame the box shows its band")
+
+
+## An Assist's frame on its art itself (2026-12-27): cut out of the art, any part of it; without the file the box goes
+## back to the card. The same numbers as test/portraits.test.mjs.
+func test_an_assist_frame_on_the_art_itself() -> void:
+	var part: Rect2 = HeroSlice.cut_of(Vector2(1920, 1080), CardDb.ASSIST_ASPECT, Vector3(0.25, 0.5, 0.4), Rect2(0, 0, 1, 1))
+	assert_almost_eq(part.position, Vector2(0, 324), Vector2(0.01, 0.01))
+	assert_almost_eq(part.size, Vector2(976.7, 432), Vector2(0.01, 0.01))
+	var root: String = ProjectSettings.globalize_path("user://test_assist_art")
+	DirAccess.make_dir_recursive_absolute(root.path_join("data/art"))
+	var img := Image.create(960, 540, false, Image.FORMAT_RGB8)
+	img.fill_rect(Rect2i(0, 0, 480, 540), Color.RED)
+	img.save_png(root.path_join("data/art/a.png"))
+	var f := FileAccess.open(root.path_join("data/portraits.json"), FileAccess.WRITE)
+	var frame: String = '{"x": 0.5, "y": 0.3, "h": 0.18, "pic": {"x": 0.2, "y": 0.5, "h": 0.3}}'
+	f.store_string('{"version": 1, "cards": {"OP1-040": %s, "OP1-041": %s, "OP1-042": {"x": 0.5, "y": 0.3, "h": 0.18}}}' % [frame, frame])
+	f.close()
+	var db := CardDb.new()
+	db.root_dir = root
+	db.parse('{"version": 1, "cards": [{"id": "OP1-040", "type": "Assist", "art": "art/a.png"}, {"id": "OP1-041", "type": "Assist", "art": "art/gone.png"}, {"id": "OP1-042", "type": "Assist", "art": "art/a.png"}]}')
+	var tex: Texture2D = db.assist_pic("OP1-040")
+	assert_not_null(tex)
+	assert_almost_eq(tex.get_size().aspect(), CardDb.ASSIST_ASPECT, 0.02)
+	assert_almost_eq(tex.get_image().get_pixel(5, 5).r, 1.0, 0.02, "the left of the art")
+	assert_null(db.assist_pic("OP1-041"), "no file: the card is cut")
+	assert_null(db.assist_pic("OP1-042"), "a frame on the card only")

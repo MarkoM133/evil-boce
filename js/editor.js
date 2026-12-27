@@ -3,7 +3,7 @@
 // s trakom (breadcrumb, lock, Undo, Close, Save), lijevo paneli (Checks, panel tipa, fx, Balance, Notes & history),
 // u sredini karta, desno forma. Izmjene se spremaju kao nacrti (data/editor/drafts.json); igra ih vidi tek nakon Objave.
 // Tekst je u editoru s tokenima ([HP], [PWR]…), u bazi riječima (js/card-text.js).
-import { loadTemplate, renderCard, fontsReady, loadImage, parseEffect, templateName, coreMode, TINTS, PHASE_COLORS, setRuleTerms } from './render.js';
+import { CARD_W, CARD_H, loadTemplate, renderCard, fontsReady, loadImage, parseEffect, templateName, coreMode, TINTS, PHASE_COLORS, setRuleTerms } from './render.js';
 import { coresMadeBy } from './special-cores.js';
 import { TERMS_PATH, emptyTerms, termsOfCard, subtypes, termNames, suggestTerms } from './terms.js';
 import { fxProblems } from './fx-grammar.js';
@@ -14,7 +14,7 @@ import { lockPath, lockState, newLock, pickLock, lockIdOf, isConflictCopy, isLiv
 import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
 import { createFramesView } from './editor-frames.js';
-import { PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isAssist, portraitState, withPortrait, withoutPortrait, movePortraits, frameOf } from './portraits.js';
+import { PIC_AREA, PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isAssist, portraitState, withPortrait, withoutPortrait, movePortraits, frameOf } from './portraits.js';
 import { createPortraitsView, createFaceEdit, createAssistEdit, drawAssist, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
@@ -341,19 +341,24 @@ export function createEditor(env) {
   function paintFace() {
     const f = ed.face;
     if (!f || !ed.stage || !ed.canvas) return;
+    // An Assist's frame is on its art, a hero's on the card.
+    const onArt = isAssist(ed.work);
+    const pic = onArt ? ed.art : ed.canvas;
+    if (!pic) return;
     if (!f.canvas) {
-      f.canvas = h('canvas', { class: 'ce-canvas ce-face-drag', width: ed.canvas.width, height: ed.canvas.height });
-      hookFrame(f.canvas, f.edit, { pic: () => ed.canvas, follow: true });
+      f.canvas = h('canvas', { class: 'ce-canvas ce-face-drag', width: onArt ? 1500 : pic.width, height: onArt ? Math.round((1500 * pic.height) / pic.width) : pic.height });
+      hookFrame(f.canvas, f.edit, { pic: () => pic, follow: true });
     }
-    f.edit.draw(ed.canvas);
-    drawFrameOn(f.canvas, ed.canvas, f.edit.frame(), f.edit.aspect(), f.edit.slant(), f.edit.area);
+    if (onArt) f.edit.lay([ed.canvas.width, ed.canvas.height], ed.tpl.layout.artBox);
+    f.edit.draw(pic);
+    drawFrameOn(f.canvas, pic, f.edit.frame(), f.edit.aspect(), f.edit.slant(), f.edit.area);
     if (f.zoom) f.zoom.value = zoomValue(f.edit);
     if (f.canvas.parentNode !== ed.stage) ed.stage.replaceChildren(f.canvas);
   }
 
   async function savePortrait(card, face) {
-    const { frame, own } = face.result();
-    ed.portraits = withPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card, frame, own);
+    const { frame, own, pic } = face.result();
+    ed.portraits = withPortrait(await readJson(PORTRAITS_PATH, emptyPortraits()), card, frame, own, pic);
     await writeJson(PORTRAITS_PATH, ed.portraits);
     await logHistory(card.id, 'portrait').catch(() => {});
     env.toast(`${isAssist(card) ? 'Picture' : 'Portrait'} of ${card.name || card.id} saved. The game shows it at its next start.`);
@@ -1461,7 +1466,7 @@ export function createEditor(env) {
     if (!ed.canvas || ed.canvas.width !== cw || ed.canvas.height !== chh) ed.canvas = h('canvas', { width: cw, height: chh });
     // view-…: while the card is still being drawn the empty stage keeps its shape (css), so what is under it does not
     // jump up and back when the picture comes (Marko 2026-12-05).
-    ed.stage = h('div', { class: `ce-stage view-${ed.view}${wide ? ' wide' : ''}${ed.artMode ? ' art-mode' : ''}${ed.face ? ' face-mode' : ''}${w.type === 'Core' ? ' core' : ''}` });
+    ed.stage = h('div', { class: `ce-stage view-${ed.view}${wide || (ed.face && isAssist(w)) ? ' wide' : ''}${ed.artMode ? ' art-mode' : ''}${ed.face ? ' face-mode' : ''}${w.type === 'Core' ? ' core' : ''}` });
     ed.warn = [];
     queueDraw();
     const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: e => env.guard(() => uploadArt(e.target.files[0])) });
@@ -1477,8 +1482,9 @@ export function createEditor(env) {
     const inGame = ed.artMode || ed.face ? null : HEROISH.includes(w.type) ? inGameSection(w) : w.type === 'Assist' ? assistInGame(w) : null;
     if (!ed.artMode && !ed.face) {
       const rare = buttons.splice(2).filter(Boolean);
+      if (w.art && w.type !== 'Core') rare.unshift(downloadArtButton(w));
       if (w.art && w.type !== 'Core') rare.push(removeArtButton(w));
-      if (rare.length) buttons.push(moreMenu('More for the art: Remove background, Remove art', rare));
+      if (rare.length) buttons.push(moreMenu('More for the art: Download art, Remove background, Remove art', rare));
     }
     return artDrop(h('section', { class: 'ce-centre' },
       views.length > 1 && !ed.artMode && !ed.face ? h('div', { class: 'ce-views' }, views.map(([k, label]) => h('button', { type: 'button', class: ed.view === k ? 'active' : '', onclick: e => {
@@ -1506,6 +1512,15 @@ export function createEditor(env) {
     for (const b of items) b.addEventListener('click', close);
     return h('div', { class: 'ce-more' }, h('button', { class: 'ghost ce-more-dots', type: 'button', title, 'aria-label': title, 'aria-haspopup': 'menu', disabled,
       onclick: e => { e.stopPropagation(); const was = menu.hidden; document.querySelectorAll('.ce-more-menu').forEach(m => { m.hidden = true; }); menu.hidden = !was; if (was) setTimeout(() => document.addEventListener('click', close, { once: true })); } }, '⋯'), menu);
+  }
+
+  // The picture itself, whole and without the card around it (Marko 2026-12-27).
+  function downloadArtButton(w) {
+    return h('button', { class: 'ghost', type: 'button', title: 'The picture alone, whole, without the card around it', onclick: () => env.guard(async () => {
+      const url = await store().dataUrl(w.art);
+      if (!url) throw new Error('The picture file is not on this computer.');
+      h('a', { href: url, download: `${w.id} ${w.name || 'art'}.${w.art.split('.').pop()}` }).click();
+    }) }, 'Download art');
   }
 
   // Remove art (Marko 2026-11-30): the card goes back to "no art". Only the card's link to the picture goes; the file
@@ -1543,7 +1558,7 @@ export function createEditor(env) {
       title: canPublish() ? 'Turn this card into a token of the card that makes it (its code becomes that card\'s, e.g. DQ1-093-1)' : 'Making a token needs the shared folder open on a computer',
       onclick: () => env.guard(makeToken) }, 'Make token of…'));
     // A Core has no art buttons under it.
-    if (w.type === 'Core' && w.art) rare.push(removeArtButton(w));
+    if (w.type === 'Core' && w.art) rare.push(downloadArtButton(w), removeArtButton(w));
     if (ed.drafts?.cards?.[w.id]) rare.push(h('div', { class: 'ce-more-sep', 'aria-hidden': 'true' }),
       h('button', { class: 'ghost ce-more-danger', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(discardDraft) },
         w.new ? 'Throw away this new card' : 'Discard the unpublished changes'));
@@ -1559,7 +1574,7 @@ export function createEditor(env) {
         isAssist(w) && ed.portraits?.cards?.[w.id] ? h('button', { class: 'ghost', type: 'button', disabled: !canWrite(), title: 'The game shows this Assist as it does without a frame',
           onclick: () => env.guard(async () => { await removePortrait(cardOf(w)); endFace(); }) }, 'Remove frame') : null,
         h('button', { class: 'primary', type: 'button', disabled: !canWrite(), onclick: () => env.guard(async () => { await savePortrait(cardOf(w), ed.face.edit); endFace(); }) }, isAssist(w) ? 'Save picture' : 'Save portrait')),
-      h('p', { class: 'muted small ce-hint' }, f.edit.note, h('br'), 'Drag the gold frame on the card, scroll to zoom. Esc cancels. Saved on its own, without Publish.'),
+      h('p', { class: 'muted small ce-hint' }, f.edit.note, h('br'), `Drag the gold frame on the ${isAssist(w) ? 'art' : 'card'}, scroll to zoom.`, '  Esc cancels. Saved on its own, without Publish.'),
       f.edit.el,
     ];
   }
@@ -2002,16 +2017,22 @@ export function createEditor(env) {
     const fileIn = h('input', { type: 'file', hidden: true, accept: companion ? '.glb,model/gltf-binary' : 'image/png,image/webp',
       onchange: e => env.guard(() => companion ? uploadModel(e.target.files[0]) : uploadSprite(e.target.files[0])) });
     const label = () => companion ? (has() ? 'Replace 3D model' : 'Add 3D model') : (has() ? 'Replace sprite' : 'Add sprite');
-    // In the Assists box of a match: the part of the card's picture it shows; the frame is moved on the card.
+    // In the Assists box of a match: the part of the art it shows; the frame is moved on the art.
     const boxPic = h('canvas', { class: 'ce-ig-assist', width: 312, height: 138 });
     const boxState = () => (mayFrame(cardOf(w)) ? portraitState(cardOf(w), ed.portraits) : null);
     const boxNote = h('small', { class: 'muted' });
     const boxSays = () => { const s = boxState(); boxNote.replaceChildren(...(s === 'ok' ? ['frame set'] : s === 'old' ? [h('b', { class: 'ce-face-check' }, 'the art changed: check the frame')] : ['no frame: the game\'s own cut'])); };
     const box = h('div', { class: 'ce-field ce-ig-portrait' }, h('span', {}, 'In the Assists box'),
       h('div', { class: 'ce-ig-portrait-row' }, boxPic,
-        h('button', { class: 'ghost', type: 'button', disabled: !w.art, title: 'Which part of the card the Assists box shows in a match', onclick: startFace }, 'Edit picture')), boxNote);
+        h('button', { class: 'ghost', type: 'button', disabled: !w.art, title: 'Which part of the art the Assists box shows in a match', onclick: startFace }, 'Edit picture')), boxNote);
     boxSays();
-    ed.onDrawn = () => { boxSays(); if (ed.canvas && w === ed.work && w.art) drawAssist(boxPic, ed.canvas, ed.portraits?.cards?.[w.id] ?? null); };
+    ed.onDrawn = () => {
+      boxSays();
+      if (!ed.canvas || w !== ed.work || !w.art) return;
+      const saved = ed.portraits?.cards?.[w.id] ?? null;
+      if (saved?.pic && ed.art) drawAssist(boxPic, ed.art, saved.pic, PIC_AREA);
+      else drawAssist(boxPic, ed.canvas, saved);
+    };
     const pickBtn = h('button', { type: 'button', class: 'ghost', disabled: !canWrite(),
       title: companion ? 'A .glb model: it stands on the disc, fitted to it; parts named Head... or Leg... pull in while a hero hides inside'
         : 'The figure on the table: a PNG with a see-through background, as a hero\'s standee', onclick: () => fileIn.click() }, label());
@@ -2285,6 +2306,13 @@ export function createEditor(env) {
       return full;
     })().catch(e => { pictures.delete(key); throw e; }));
     return pictures.get(key);
+  }
+
+  // An Assist's art and how it lies on the card, for its frame.
+  async function artOf(card) {
+    const url = card.art ? await store().dataUrl(card.art) : null;
+    const art = url ? await loadImage(url).catch(() => null) : null;
+    return art && { art, size: [CARD_W, CARD_H], box: (await templateFor(card)).layout.artBox };
   }
 
   async function pumpThumbs() {
@@ -4180,7 +4208,7 @@ export function createEditor(env) {
   const guide = createGuideView({ h, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast, onSaved: g => { ed.guide = g; } });
   // Spremljen okvir: editor ga učita iznova, sličice se crtaju iznova.
   const frames = createFramesView({ h, state: env.state, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast, drafts: () => ed.drafts, onSaved: name => { delete ed.tpls[name]; ed.thumbs.clear(); } });
-  const portraits = createPortraitsView({ h, cards: allCards, doc: () => ed.portraits, pictureOf, canWrite, save: savePortrait, remove: removePortrait, go: id => go(id), guard: env.guard, render: env.render,
+  const portraits = createPortraitsView({ h, cards: allCards, doc: () => ed.portraits, pictureOf, artOf, canWrite, save: savePortrait, remove: removePortrait, go: id => go(id), guard: env.guard, render: env.render,
     // Another computer may have saved one since.
     refresh: () => { readJson(PORTRAITS_PATH, emptyPortraits()).then(x => { if (JSON.stringify(x) !== JSON.stringify(ed.portraits)) { ed.portraits = x; env.render(); } }).catch(() => {}); } });
   const sets = createSetsView({

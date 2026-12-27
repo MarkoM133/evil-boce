@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { cutOf, assistCut, tidyFrame, portraitState, withPortrait, withoutPortrait, movePortraits, hasPortrait, mayFrame, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H,
-  ASSIST_AREA, ASSIST_ASPECT, ASSIST_BAND, ASSIST_MIN_H } from '../js/portraits.js';
+  ASSIST_AREA, ASSIST_ASPECT, ASSIST_BAND, ASSIST_MIN_H, PIC_AREA, toPic, toCard } from '../js/portraits.js';
 
 const hero = { id: 'OP1-001', type: 'Hero', art: 'art/OP1-001.aa.png' };
 
@@ -83,6 +83,26 @@ test('an Assist\'s frame stays in its picture and has the box\'s shape; the same
   assert.ok(gd.includes(`const ASSIST_AREA := Rect2(${ASSIST_AREA.join(', ')})`), 'the picture on an Assist card is the same box in both');
   const hud = fs.readFileSync(new URL('../game/scenes/match/match_hud.gd', import.meta.url), 'utf8');
   assert.ok(hud.includes(`t.art_region = Rect2(${ASSIST_BAND.join(', ')})`), 'and so is the band the game shows without a frame');
+});
+
+test('an Assist\'s frame is on its art: the same numbers as the game, and any part of the art', () => {
+  assert.deepEqual(cutOf(1920, 1080, ASSIST_ASPECT, { x: 0.25, y: 0.5, h: 0.4 }, PIC_AREA).map(v => Math.round(v * 100) / 100), [0, 324, 976.7, 432]);
+  const [x, , w] = cutOf(1920, 1080, ASSIST_ASPECT, { x: 0.5, y: 0.5, h: 1 }, PIC_AREA);
+  assert.ok(Math.abs(x) < 1e-6 && Math.abs(w - 1920) < 1e-6, 'zoomed out it is as wide as the art');
+  const doc = withPortrait(null, assist, { x: 0.5, y: 0.3, h: 0.18 }, {}, { x: 0.25, y: 0.5, h: 0.4 });
+  assert.deepEqual(doc.cards['OP1-040'], { x: 0.5, y: 0.3, h: 0.18, art: 'art/OP1-040.aa.png|0.5,0.5,1', pic: { x: 0.25, y: 0.5, h: 0.4 } }, 'an older game still finds a frame on the card');
+  assert.equal(portraitState({ ...assist, artCrop: { x: 0.3, y: 0.5, zoom: 2 } }, doc), 'ok', 'the crop of the card is no matter');
+  assert.equal(portraitState({ ...assist, art: 'art/OP1-040.bb.png' }, doc), 'old');
+  assert.equal(withPortrait(null, hero, { x: 0.2, y: 0.3, h: 0.4 }, {}, { x: 0.5, y: 0.5, h: 0.5 }).cards['OP1-001'].pic, undefined, 'a hero has none');
+});
+
+test('a frame on the card goes to the same place on the art and back', () => {
+  const [size, art, box] = [[1500, 2100], { width: 1920, height: 1080 }, [120, 190, 1260, 920]];
+  for (const crop of [undefined, { x: 0.45, y: 0.55, zoom: 1.2 }]) {
+    const f = { x: 0.5, y: 0.3, h: 0.18 };
+    const back = toCard(toPic(f, size, art, crop, box), size, art, crop, box);
+    for (const k of ['x', 'y', 'h']) assert.ok(Math.abs(back[k] - f[k]) < 0.002, `${k}: ${back[k]}`);
+  }
 });
 
 test('an Assist may have a frame and needs none', () => {

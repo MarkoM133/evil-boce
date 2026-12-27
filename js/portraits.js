@@ -6,6 +6,9 @@
 // cutOf is the same rule as game/ui/hero_slice.gd (portrait_region): change both. No I/O, the same for app and tests.
 // An Assist may have a frame too (Marko 2026-12-22): the part of its picture the Assists box shows in a match, one frame
 // and no places. Without one the game shows what it always did (ASSIST_BAND, stretched to the slot).
+// Since 2026-12-27 that frame is on the art itself, not on the card (whose rim it caught and whose crop it could not
+// leave): `pic`, { x, y, h } in 0..1 of the art. The entry's own x, y, h stay the same place on the card, as near as the
+// card has it, for a game that has no art file or is older.
 
 export const PORTRAITS_PATH = 'data/portraits.json';
 export const PORTRAIT_TYPES = ['Hero', 'Evolution'];
@@ -24,6 +27,9 @@ export const ASSIST_BAND = [0.13, 0.125, 0.76, 0.36];
 export const ASSIST_ASPECT = 104 / 46;
 export const ASSIST_MIN_H = 0.06;
 export const ASSIST_START = { x: 0.5, y: 0.3, h: 0.18 };
+// The whole art, and the smallest part of it a frame may show.
+export const PIC_AREA = [0, 0, 1, 1];
+export const PIC_MIN_H = 0.1;
 export const isAssist = card => card?.type === 'Assist';
 export const areaOf = card => (isAssist(card) ? ASSIST_AREA : ART_AREA);
 export const minHeightOf = card => (isAssist(card) ? ASSIST_MIN_H : MIN_H);
@@ -64,6 +70,25 @@ export function cutOf(W, H, aspect, frame, area = ART_AREA) {
   return [clamp(f.x * W - w / 2, ax, ax + aw - w), clamp(f.y * H - h / 2, ay, ay + ah - h), w, h];
 }
 
+// A frame on a W × H card as the same place on its art, and back. `box`: the art's box on the card in pixels
+// (layout.artBox), `crop`: the card's artCrop; the art is laid on the card as drawArt (render.js) lays it.
+function artOnCard(art, crop, [bx, by, bw, bh]) {
+  const c = { x: 0.5, y: 0.5, zoom: 1, ...crop };
+  const s = Math.max(bw / art.width, bh / art.height) * Math.max(c.zoom, 0.05);
+  const [w, h] = [art.width * s, art.height * s];
+  return [bx + bw / 2 - c.x * w, by + bh / 2 - c.y * h, w, h];
+}
+export function toPic(frame, [W, H], art, crop, box) {
+  const [ax, ay, aw, ah] = artOnCard(art, crop, box);
+  const [x, y, w, h] = cutOf(W, H, ASSIST_ASPECT, frame, ASSIST_AREA);
+  return tidyFrame({ x: (x + w / 2 - ax) / aw, y: (y + h / 2 - ay) / ah, h: h / ah }, PIC_AREA, PIC_MIN_H);
+}
+export function toCard(pic, [W, H], art, crop, box) {
+  const [ax, ay, aw, ah] = artOnCard(art, crop, box);
+  const [x, y, w, h] = cutOf(art.width, art.height, ASSIST_ASPECT, pic, PIC_AREA);
+  return tidyFrame({ x: (ax + ((x + w / 2) / art.width) * aw) / W, y: (ay + ((y + h / 2) / art.height) * ah) / H, h: ((h / art.height) * ah) / H }, ASSIST_AREA, ASSIST_MIN_H);
+}
+
 // What the Assists box shows of a W × H Assist card: its frame, or the band the game shows without one (stretched).
 export const assistCut = (W, H, frame) => (frame ? cutOf(W, H, ASSIST_ASPECT, frame, ASSIST_AREA) : [ASSIST_BAND[0] * W, ASSIST_BAND[1] * H, ASSIST_BAND[2] * W, ASSIST_BAND[3] * H]);
 
@@ -87,13 +112,15 @@ export const mayFrame = card => isAssist(card) && !card.deleted && !!card.art;
 export function portraitState(card, doc) {
   const e = doc?.cards?.[card?.id];
   if (!e) return 'none';
-  return !e.art || e.art === artKey(card) ? 'ok' : 'old';
+  // A frame on the art itself does not mind how the card crops it.
+  const same = e.pic ? k => k.split('|')[0] : k => k;
+  return !e.art || same(e.art) === same(artKey(card)) ? 'ok' : 'old';
 }
 
-// `own`: { place: frame } for the places that do not show the common one.
-export function withPortrait(doc, card, frame, own = {}) {
+// `own`: { place: frame } for the places that do not show the common one; `pic`: an Assist's frame on its art.
+export function withPortrait(doc, card, frame, own = {}, pic = null) {
   const places = isAssist(card) ? {} : Object.fromEntries(Object.keys(PLACES).filter(p => own[p]).map(p => [p, tidyFrame(own[p])]));
-  return { ...emptyPortraits(), ...doc, cards: { ...doc?.cards, [card.id]: { ...tidyFrame(frame, areaOf(card), minHeightOf(card)), art: artKey(card), ...places } } };
+  return { ...emptyPortraits(), ...doc, cards: { ...doc?.cards, [card.id]: { ...tidyFrame(frame, areaOf(card), minHeightOf(card)), art: artKey(card), ...places, ...(isAssist(card) && pic ? { pic: tidyFrame(pic, PIC_AREA, PIC_MIN_H) } : {}) } } };
 }
 
 // The frame taken off a card: the game shows it as it does without one.

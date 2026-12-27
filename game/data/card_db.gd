@@ -25,11 +25,18 @@ var terms: Array[Dictionary] = []
 ## Which part of a hero's card its panels show (data/portraits.json, Card Studio > Portraits): middle x, y and height,
 ## in 0..1 of the card; under "" the common frame, under a place (HeroSlice.PLACES) its own one.
 var portraits: Dictionary[String, Dictionary] = {}
+## An Assist's frame on its art itself ("pic" in portraits.json, Marko 2026-12-27): middle x, y and height in 0..1 of the
+## art; and the pictures cut by them (assist_pic).
+var art_frames: Dictionary[String, Vector3] = {}
+var _assist_pics: Dictionary[String, Texture2D] = {}
 ## Rules-side view of the same cards (placeholder fx applied).
 var catalog: CardCatalog = CardCatalog.new()
 var error: String = ""
 
 var _textures: Dictionary[String, Texture2D] = {}
+## The shape of a picture in the Assists box (js/portraits.js), and the size its cut is kept at.
+const ASSIST_ASPECT: float = 104.0 / 46.0
+const ASSIST_PIC_PX := Vector2i(416, 184)
 ## Core hex tokens cut out of their cards (core_token).
 var _tokens: Dictionary[String, Texture2D] = {}
 
@@ -59,6 +66,8 @@ func parse(text: String) -> void:
 	subtypes.clear()
 	terms.clear()
 	portraits.clear()
+	art_frames.clear()
+	_assist_pics.clear()
 	var json := JSON.new()
 	if json.parse(text) != OK or not json.data is Dictionary:
 		error = "cards.json is not valid JSON (line %d)" % json.get_error_line()
@@ -116,6 +125,9 @@ func parse(text: String) -> void:
 					if own.z > 0.0:
 						places[place] = own
 				portraits[id] = places
+			var on_art: Vector3 = _face(JsonUtil.as_dict(f.get("pic", {})))
+			if on_art.z > 0.0:
+				art_frames[id] = on_art
 	var terms_path: String = data_dir().path_join("terms.json")
 	if FileAccess.file_exists(terms_path):
 		for t: Variant in JsonUtil.as_array(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(terms_path))).get("terms", [])):
@@ -214,6 +226,25 @@ func thumb(card_id: String) -> Texture2D:
 
 static func _face(f: Dictionary) -> Vector3:
 	return Vector3(JsonUtil.as_float(f.get("x", 0.0)), JsonUtil.as_float(f.get("y", 0.0)), JsonUtil.as_float(f.get("h", 0.0)))
+
+
+## What the Assists box shows of an Assist by its frame on the art, cut out small; null without such a frame or without
+## the art's file (then the box cuts the card). The art is read once, and only the cut is kept.
+func assist_pic(card_id: String) -> Texture2D:
+	if _assist_pics.has(card_id):
+		return _assist_pics[card_id]
+	var out: Texture2D = null
+	if art_frames.has(card_id) and art_paths.has(card_id) and FileAccess.file_exists(art_paths[card_id]):
+		var img: Image = Image.load_from_file(art_paths[card_id])
+		if img != null and not img.is_empty():
+			var part: Rect2 = HeroSlice.cut_of(Vector2(img.get_size()), ASSIST_ASPECT, art_frames[card_id], Rect2(0, 0, 1, 1))
+			img = img.get_region(Rect2i(part))
+			if img.get_width() > ASSIST_PIC_PX.x:
+				img.resize(ASSIST_PIC_PX.x, ASSIST_PIC_PX.y, Image.INTERPOLATE_TRILINEAR)
+			img.generate_mipmaps()
+			out = ImageTexture.create_from_image(img)
+	_assist_pics[card_id] = out
+	return out
 
 
 ## The picture carries the frames of its hero's portrait (HeroSlice.portrait_region).

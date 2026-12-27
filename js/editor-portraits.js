@@ -1,7 +1,7 @@
 // Card editor › Portraits (Marko 2026-12-22): every Hero and Evolution as the game shows it, those to check first; a
 // click opens one in place. The same drawing serves Edit portrait on a card (editor.js). Under them the Assists, as the
 // Assists box shows them: a frame there is a choice, not a must.
-import { cutOf, assistCut, tidyFrame, hasPortrait, mayFrame, portraitState, frameOf, maxHeight, PLACES, START, MIN_H, MAX_H, ART_AREA, ASSIST_AREA, ASSIST_ASPECT, ASSIST_MIN_H, ASSIST_START } from './portraits.js';
+import { cutOf, assistCut, tidyFrame, hasPortrait, mayFrame, portraitState, frameOf, maxHeight, PLACES, START, MIN_H, MAX_H, ART_AREA, ASSIST_AREA, ASSIST_ASPECT, PIC_AREA, PIC_MIN_H, toPic, toCard } from './portraits.js';
 
 // The game's hero colours (game/ui/palette.gd).
 const COLOURS = { Red: '#e3120b', Cyan: '#22c7dd', Blue: '#2f6bff', Green: '#23b14d', Purple: '#c43bd6', Yellow: '#e8c21a' };
@@ -45,9 +45,9 @@ export function drawTile(c, pic, frame, line = '#000', lw = 2) {
 }
 
 // An Assist's picture in the Assists box of a match (game: _assist_pic), 104 × 46 with the game's lean. Without a
-// frame the band is stretched, as the game does it.
+// frame the band is stretched, as the game does it. `area`: PIC_AREA when `pic` is the art itself.
 export const ASSIST_TILE = [104, 46];
-export function drawAssist(c, pic, frame, line = '#000', lw = 2) {
+export function drawAssist(c, pic, frame, area = ASSIST_AREA, line = '#000', lw = 2) {
   const g = c.getContext('2d');
   const [w, h] = [c.width / 2, c.height / 2];
   const lean = (16 / 46) * h;
@@ -58,7 +58,7 @@ export function drawAssist(c, pic, frame, line = '#000', lw = 2) {
   slant(g, 1, 1, w - 2, h - 2, lean);
   g.clip();
   g.imageSmoothingQuality = 'high';
-  g.drawImage(pic, ...assistCut(pic.width, pic.height, frame), 0, 0, w, h);
+  g.drawImage(pic, ...(frame ? cutOf(pic.width, pic.height, ASSIST_ASPECT, frame, area) : assistCut(pic.width, pic.height, null)), 0, 0, w, h);
   g.restore();
   g.beginPath();
   slant(g, 1, 1, w - 2, h - 2, lean);
@@ -170,27 +170,37 @@ export function createFaceEdit(h, card, saved, onChange) {
   return face;
 }
 
-// Setting an Assist's frame: one frame, for the Assists box. The same shape of object as createFaceEdit's, so the card
-// and the Portraits page move it the same way; `big(canvas, pic)` draws it large.
+// Setting an Assist's frame: one frame, for the Assists box, on the art itself (Marko 2026-12-27: on the card it caught
+// the rim). The same shape of object as createFaceEdit's, so the card and the Portraits page move it the same way, but
+// the picture given to draw is the art; `lay(size, box)` first tells how it lies on the card, so that a frame from
+// before starts where it was. `big(canvas, pic)` draws it large.
 export function createAssistEdit(h, card, saved, onChange) {
   const canvas = canvasOf(...ASSIST_TILE.map(x => x * 1.5));
-  let frame = tidyFrame(saved ?? ASSIST_START, ASSIST_AREA, ASSIST_MIN_H);
+  let frame = saved?.pic ? tidyFrame(saved.pic, PIC_AREA, PIC_MIN_H) : null;
   let pic = null;
+  let on = null;
   const face = {
     place: 'assist',
-    area: ASSIST_AREA,
-    minH: ASSIST_MIN_H,
+    area: PIC_AREA,
+    minH: PIC_MIN_H,
     aspect: () => ASSIST_ASPECT,
     slant: () => 16 / 46,
-    max: () => (pic ? maxHeight(pic.width, pic.height, ASSIST_ASPECT, ASSIST_AREA) : ASSIST_AREA[3]),
-    frame: () => frame,
+    max: () => (pic ? maxHeight(pic.width, pic.height, ASSIST_ASPECT, PIC_AREA) : 1),
+    frame: () => frame ?? { x: 0.5, y: 0.4, h: 1 },
+    lay(size, box) { on = [size, box]; },
     set(f) { frame = f; onChange(); },
-    draw(p) { pic = p; drawAssist(canvas, pic, frame); },
-    big: (c, p) => drawAssist(c, p, frame, '#f4b62c', 3),
-    result: () => ({ frame, own: {} }),
+    draw(p) {
+      pic = p;
+      // As wide as the picture goes, or where the frame on the card was.
+      frame ??= saved ? toPic(saved, on[0], pic, card.artCrop, on[1]) : { x: 0.5, y: 0.4, h: 1 };
+      frame = { ...frame, h: Math.min(frame.h, face.max()) };
+      drawAssist(canvas, pic, frame, PIC_AREA);
+    },
+    big: (c, p) => drawAssist(c, p, frame, PIC_AREA, '#f4b62c', 3),
+    result: () => ({ frame: toCard(frame, on[0], pic, card.artCrop, on[1]), own: {}, pic: frame }),
   };
   face.el = h('div', { class: 'ce-face-previews' }, h('div', { class: 'ce-face-cell' }, h('span', { class: 'ce-face-label' }, 'Assists box'), canvas));
-  face.note = h('span', {}, 'What the Assists box shows of this card in a match.');
+  face.note = h('span', {}, 'What the Assists box shows in a match: any part of the art, also what the card cuts off.');
   return face;
 }
 
@@ -242,7 +252,7 @@ export const zoomInput = (h, face) => h('input', { type: 'range', 'aria-label': 
   oninput: e => face.set(tidyFrame({ ...face.frame(), h: face.max() - Number(e.target.value) * (face.max() - face.minH) }, face.area, face.minH)) });
 export const zoomValue = face => (face.max() - face.frame().h) / (face.max() - face.minH);
 
-// ctx: { h, cards(), doc(), pictureOf(card) → canvas or image, canWrite, save(card, face), remove(card), refresh(), go(id), guard, render }
+// ctx: { h, cards(), doc(), pictureOf(card) → canvas or image, artOf(card) → { art, size, box } (null: no file), canWrite, save(card, face), remove(card), refresh(), go(id), guard, render }
 export function createPortraitsView(ctx) {
   const { h } = ctx;
   const v = { open: null, face: null, order: null };
@@ -269,7 +279,7 @@ export function createPortraitsView(ctx) {
     v.face = (assist ? createAssistEdit : createFaceEdit)(h, card, saved, draw);
     const zoom = zoomInput(h, v.face);
     hookFrame(big, v.face, { pic: () => pic, follow: false });
-    ctx.pictureOf(card).then(p => { pic = p; draw(); }).catch(e => console.error(e));
+    (assist ? ctx.artOf(card).then(a => { if (a) v.face?.lay(a.size, a.box); return a?.art; }) : ctx.pictureOf(card)).then(p => { if (p && v.face) { pic = p; draw(); } }).catch(e => console.error(e));
     const close = () => { v.open = null; v.face = null; ctx.render(); };
     return h('div', { class: 'ce-face-open' },
       h('div', { class: 'ce-face-side' }, h('div', { class: 'ce-face-big' }, big), h('div', { class: 'ce-zoom' }, h('span', {}, 'ZOOM'), zoom)),
@@ -277,7 +287,7 @@ export function createPortraitsView(ctx) {
         h('strong', {}, card.name), h('span', { class: 'small muted' }, `${card.id} · drag the picture, scroll to zoom`), h('span', { class: 'small muted' }, v.face.note),
         v.face.el,
         h('div', { class: 'ce-face-actions' },
-          h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => { await ctx.save(card, v.face); close(); }) }, 'Save'),
+          h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => { if (!pic) throw new Error('The picture is not here yet.'); await ctx.save(card, v.face); close(); }) }, 'Save'),
           h('button', { class: 'ghost', type: 'button', onclick: close }, 'Cancel'),
           assist && saved ? h('button', { class: 'link', type: 'button', disabled: !ctx.canWrite(), title: 'The game shows this Assist as it does without a frame', onclick: () => ctx.guard(async () => { await ctx.remove(card); close(); }) }, 'Remove frame') : null,
           h('button', { class: 'link', type: 'button', onclick: () => { v.open = v.face = null; ctx.go(card.id); } }, 'Open card'))));
@@ -297,7 +307,8 @@ export function createPortraitsView(ctx) {
     if (v.open === card.id) return openTile(card);
     const state = portraitState(card, ctx.doc());
     const c = canvasOf(...ASSIST_TILE.map(x => x * 1.5));
-    ctx.pictureOf(card).then(p => drawAssist(c, p, ctx.doc()?.cards?.[card.id] ?? null)).catch(e => console.error(e));
+    const saved = ctx.doc()?.cards?.[card.id] ?? null;
+    (saved?.pic ? ctx.artOf(card).then(a => a && drawAssist(c, a.art, saved.pic, PIC_AREA)) : ctx.pictureOf(card).then(p => drawAssist(c, p, saved))).catch(e => console.error(e));
     return h('button', { class: 'ce-face-row', type: 'button', title: `${card.name}: choose what the Assists box shows`, onclick: () => { v.open = card.id; v.face = null; ctx.render(); } },
       c, h('span', { class: 'small' }, card.id, ' ',
         state === 'ok' ? h('span', { class: 'ce-face-ok' }, '✓') : state === 'old' ? h('b', { class: 'ce-face-check' }, 'CHECK: new art') : h('span', { class: 'muted' }, 'no frame')));

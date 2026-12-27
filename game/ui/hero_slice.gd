@@ -91,14 +91,20 @@ static func portrait_region(tex: Texture2D, aspect: float, in_place: StringName 
 	var at_place: StringName = in_place if in_place != &"" else (&"end" if aspect < 1.0 else &"pick")
 	var f: Vector3 = faces[at_place] if faces.has(at_place) else faces[&""]
 	var px: Vector2 = tex.get_size()
-	var inside: Rect2 = ASSIST_AREA if tall else ART_AREA
+	var part: Rect2 = cut_of(px, aspect, f, ASSIST_AREA if tall else ART_AREA)
+	return Rect2(part.position / px, part.size / px)
+
+
+## The part, in pixels, of a picture of size `px` that frame `f` (middle x and y, height, in 0..1) shows in a slot of
+## `aspect`; it stays in `inside` (0..1). The same rule as cutOf in js/portraits.js: change both.
+static func cut_of(px: Vector2, aspect: float, f: Vector3, inside: Rect2) -> Rect2:
 	var area := Rect2(inside.position * px, inside.size * px)
 	# A slot taller than wide shows more height, so the face stays as big as in the others.
 	var h: float = f.z * px.y * clampf(1.0 / aspect, 1.0, 1.25)
 	var box := Vector2(h * aspect, h)
 	box *= minf(1.0, minf(area.size.x / box.x, area.size.y / box.y))
 	var at: Vector2 = (Vector2(f.x, f.y) * px - box * 0.5).clamp(area.position, area.end - box)
-	return Rect2(at / px, box / px)
+	return Rect2(at, box)
 
 
 ## Picks the art part of a card image: landscape cards (heroes, evolutions) carry the art on
