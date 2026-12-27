@@ -14,7 +14,7 @@ const DEFAULT_PACK = 10;
 const TYPES = ['Hero', 'Evolution', 'Action', 'Equipment', 'Assist'];
 const NEW_TYPES = TYPES;
 const COLORS = ['Cyan', 'Yellow', 'Purple', 'Red', 'Blue', 'Green'];
-const STATUS_FILTERS = [['', 'All statuses'], ['draft', 'Not ready'], ['done', 'Ready'], ['fx', 'Needs fx'], ['claude', 'Changed by Claude'], ['edited', 'Unpublished changes'], ['noart', 'No art'], ['redraw', 'Needs redraw']];
+const STATUS_FILTERS = [['', 'All statuses'], ['draft', 'Not ready'], ['done', 'Ready'], ['fx', 'Needs fx'], ['claude', 'Changed by Claude'], ['edited', 'Unpublished changes'], ['noart', 'No art'], ['redraw', 'Needs redraw'], ['retired', 'Retired']];
 // Nacrt koji je zadnji spremio Claude Code: Marko ga treba pogledati (oznaka nestane kad netko spremi kartu).
 const byClaude = d => d?.who === 'Claude Code';
 
@@ -314,10 +314,13 @@ export function createSetsView(ctx) {
 
   function renderSet(s, list) {
     const special = NOT_SETS.includes(s.code);
-    const all = ctx.cards().filter(c => c.id.startsWith(`${s.code}-`));
     const drafts = ctx.drafts()?.cards ?? {};
+    const every = ctx.cards(true).filter(c => c.id.startsWith(`${s.code}-`));
+    const all = every.filter(c => !c.deleted);
     const q = v.q.trim().toLowerCase();
-    const shown = all.filter(c => {
+    // A card being retired stays in the grid until it is published; after that it is under the filter Retired.
+    const shown = every.filter(c => {
+      if (v.status === 'retired' ? !c.deleted : c.deleted && !drafts[c.id]) return false;
       if (v.types.size && !v.types.has(c.type)) return false;
       if (v.colors.size && !v.colors.has(c.color || 'None')) return false;
       if (['draft', 'done'].includes(v.status) && (c.status === 'done' ? 'done' : 'draft') !== v.status) return false;
@@ -467,6 +470,7 @@ export function createSetsView(ctx) {
     const canvas = h('canvas', { class: 'ce-tile-img' });
     ctx.thumbInto(canvas, c, ['Hero', 'Evolution', 'Combo'].includes(c.type) ? 300 : 210);
     const badge = lock ? h('span', { class: 'ce-st lock' }, `🔒 ${lock.who.toUpperCase()}`)
+      : c.deleted ? h('span', { class: 'ce-st retired', title: draft ? 'It leaves the game with the next Publish' : 'Not in the game any more' }, 'RETIRED')
       : needsFx(c) ? h('span', { class: 'ce-st fx' }, 'NEEDS FX')
         : ctx.pictureStale(c.id) ? h('span', { class: 'ce-st fx', title: 'The picture was drawn by an older renderer: Redraw picture, or Redraw all pictures' }, 'NEEDS REDRAW')
         : h('span', { class: `ce-st ${c.status === 'done' ? 'done' : 'draft'}` }, c.type === 'Core' ? 'CORE' : c.status === 'done' ? 'READY' : 'NOT READY');

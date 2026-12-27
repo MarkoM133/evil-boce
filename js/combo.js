@@ -66,6 +66,9 @@ export function nextComboId(cards) {
   return `${COMBO_SET}-${String((n.length ? Math.max(...n) : 0) + 1).padStart(3, '0')}`;
 }
 
+// The most Energy a player has in a turn (GDD, game/rules/match_settings.gd max_energy).
+export const MAX_ENERGY = 8;
+
 // Table combo: two or three different cards, Assists and Equipment.
 // Problemi comboa za Checks: dva sastojka (solo smije tri; smiju biti dvije iste karte, Marko 2026-11-21), Action ili Assist, X barem 0.
 export function comboProblems(cards, combo) {
@@ -82,9 +85,18 @@ export function comboProblems(cards, combo) {
   for (const id of [...new Set(ing.filter(Boolean))]) {
     const c = cards.find(x => x.id === id);
     if (!c) out.push(`${id} is not a card`);
+    else if (c.deleted) out.push(`${c.name} (${id}) is retired: the combo can't be made`);
     else if (!ingredientTypes(combo.comboKind).includes(c.type)) out.push(`${c.name} is ${c.type}: only ${ingredientTypes(combo.comboKind).join(' and ')} cards make a ${table ? 'table combo' : 'combo'}`);
     else if (c.token) out.push(`${c.name} is a token: a token is never part of a combo`);
   }
   if (!(Number(combo.extraCost) >= 0)) out.push(table ? 'No cost (X)' : 'No extra cost (X)');
+  // Solo and Team pay for every card and X in one battle; a Table combo pays X alone (2026-12-27). An energy core
+  // goes over the maximum and some cards cost less, so it is a warning, not a mistake for certain.
+  if (!table) {
+    const used = ing.map(id => cards.find(c => c.id === id)).filter(Boolean);
+    const costs = [...used.map(c => Number(c.cost) || 0), Math.max(0, Number(combo.extraCost) || 0)];
+    const sum = costs.reduce((a, b) => a + b, 0);
+    if (sum > MAX_ENERGY) out.push(`Costs ${sum} Energy together (${costs.join(' + ')}), a full turn has ${MAX_ENERGY}: ${used.every(c => TABLE_TYPES.includes(c.type)) ? 'is it a Table combo?' : 'only with a Core or a discount'}`);
+  }
   return out;
 }

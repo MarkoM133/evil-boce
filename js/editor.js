@@ -18,6 +18,7 @@ import { ASSIST_AREA, PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isA
 import { createPortraitsView, createFaceEdit, createAssistEdit, drawAssist, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
+import { usesOf, useLines, leftWithout } from './retire.js';
 import { decorate, comboProblems, touchedIngredients, ingredientTypes, ingredientList, takesThird, TABLE } from './combo.js';
 import { planMove, targetCode, renameKeys, moveDrafts } from './card-move.js';
 import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves } from './art-files.js';
@@ -52,7 +53,7 @@ const TOKENS = ['HP', 'DMG', 'PWR', 'RNG', 'KB', 'EN'];
 // Polja koja editor mijenja; nacrt čuva samo ona koja se razlikuju od karte u cards.json.
 const FIELDS = ['name', 'type', 'token', 'color', 'bonusColors', 'cost', 'bonus', 'stats', 'evo', 'hero', 'abilityNames', 'traits', 'aliases', 'text', 'terrain', 'subtype',
   'fx', 'fxStatus', 'fxRead', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'ingredients', 'extraCost', 'introducedIn', 'tempTurns', 'comboKind',
-  'sprite', 'spriteHash', 'model', 'modelHash', 'wt', 'ballColor', 'ballColor2'];
+  'sprite', 'spriteHash', 'model', 'modelHash', 'wt', 'ballColor', 'ballColor2', 'deleted'];
 const TYPE_BADGE = { Hero: 'hero', Evolution: 'evolution', Action: 'action', Equipment: 'action', Assist: 'action', Stage: 'stage', Core: 'core', Combo: 'combo' };
 
 // Prazan objekt ili popis je isto što i polje kojeg nema (Stage bez bonusa, karta bez tagova).
@@ -137,8 +138,9 @@ export function createEditor(env) {
 
   // Karte iz cards.json s nacrtima, i nove karte iz nacrta (new: true).
   const merged = c => withDraft(c, ed.drafts?.cards?.[c.id]);
-  function allCards() {
-    const list = db().cards.filter(c => EDIT_TYPES.includes(c.type) && !c.deleted).map(merged);
+  // Retired cards (deleted, in the game or still as a draft) only when asked for.
+  function allCards(retired = false) {
+    const list = db().cards.filter(c => EDIT_TYPES.includes(c.type)).map(merged).filter(c => retired || !c.deleted);
     for (const [id, d] of Object.entries(ed.drafts?.cards ?? {})) if (d.new && !db().cards.some(c => c.id === id)) list.push({ id, ...d });
     if (ed.work?.new && !list.some(c => c.id === ed.work.id)) list.push(cardOf(ed.work));
     return list.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
@@ -437,8 +439,33 @@ export function createEditor(env) {
           ? h('button', { class: 'ghost ce-act', type: 'button', disabled: !canWrite() || lockBusy(), title: 'Save this card and open the next one of the list', 'aria-label': 'Save and next', onclick: () => env.guard(saveAndNext) },
             h('span', { class: 'ce-act-ico', 'aria-hidden': 'true' }, '⇥'), h('span', { class: 'ce-act-lbl' }, 'Save & next')) : null,
         h('button', { class: 'primary', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(saveDraft) }, 'Save')));
-    return h('div', { class: 'ce-full' }, top, lockBand, readOnlyNote(),
+    return h('div', { class: 'ce-full' }, top, lockBand, retiredBand(w), readOnlyNote(),
       h('div', { class: `ce-cols${WIDE.includes(w.type) ? ' wide' : ''}`, onwheel: wheelToColumn }, renderSide(), renderCentre(), renderForm()));
+  }
+
+  // A retired card says so under the bar, with the way back (Marko 2026-12-27).
+  function retiredBand(w) {
+    if (!w.deleted) return null;
+    return h('div', { class: 'ce-lock-band retired', role: 'status' }, h('b', {}, 'Retired.'),
+      ed.base?.deleted ? ` It is not in the game or the deck builder. The code ${w.id} stays its own.`
+        : ` It leaves the game and the deck builder with the next Publish${!ed.dirty && w.status === 'done' ? '' : ', once it is saved and marked Ready'}.`,
+      h('button', { class: 'ghost', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => setRetired(w, false) }, 'Bring back'));
+  }
+
+  function setRetired(w, on) {
+    if (on) {
+      const uses = useLines(usesOf(allCards(), cardOf(w)));
+      if (!confirm(`Retire ${w.name || w.id}? With the next Publish it leaves the game and the deck builder. It stays in the database, and its code is never used again.${uses.length ? `\n\nStill in play without it:\n${uses.join('\n')}` : ''}`)) return;
+    }
+    snap(true);
+    // Back to what is published when that is all there is to undo, so no change is left behind.
+    if (on) w.deleted = true;
+    else if (ed.base?.deleted) w.deleted = false;
+    else if (ed.base && 'deleted' in ed.base) w.deleted = ed.base.deleted;
+    else delete w.deleted;
+    changed();
+    env.render();
+    env.toast(on ? 'Retired. Save to keep it.' : 'Back in play. Save to keep it.');
   }
 
   function reviewNav(w) {
@@ -459,6 +486,7 @@ export function createEditor(env) {
   function readyToggle(w) {
     if (w.type === 'Core') return (ed.readyEl = null);
     const pending = !!w.new || ed.dirty || !!ed.drafts?.cards?.[w.id];
+    if (!pending && w.deleted) return (ed.readyEl = null);
     if (!pending) {
       return (ed.readyEl = h('span', { class: 'ce-ready-toggle published', title: 'Published as it is. A change to it waits under Publish › Not ready until Marko marks it Ready.' },
         h('span', { class: 'ce-ready-mark', 'aria-hidden': 'true' }, '✓'), 'Published'));
@@ -1559,10 +1587,14 @@ export function createEditor(env) {
       onclick: () => env.guard(makeToken) }, 'Make token of…'));
     // A Core has no art buttons under it.
     if (w.type === 'Core' && w.art) rare.push(downloadArtButton(w), removeArtButton(w));
-    if (ed.drafts?.cards?.[w.id]) rare.push(h('div', { class: 'ce-more-sep', 'aria-hidden': 'true' }),
-      h('button', { class: 'ghost ce-more-danger', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(discardDraft) },
-        w.new ? 'Throw away this new card' : 'Discard the unpublished changes'));
-    return moreMenu('More for the card: Duplicate, Download PNG, Redraw picture', rare, ed.artMode || !!ed.face);
+    // A card that is in the game is never thrown away, it is retired (Marko 2026-12-27).
+    const danger = [];
+    if (!w.new && !w.deleted) danger.push(h('button', { class: 'ghost ce-more-danger', type: 'button', disabled: !canWrite() || lockBusy(),
+      title: 'The card leaves the game and the deck builder with the next Publish; it can be brought back', onclick: () => setRetired(w, true) }, 'Retire card'));
+    if (ed.drafts?.cards?.[w.id]) danger.push(h('button', { class: 'ghost ce-more-danger', type: 'button', disabled: !canWrite() || lockBusy(), onclick: () => env.guard(discardDraft) },
+      w.new ? 'Throw away this new card' : 'Discard the unpublished changes'));
+    if (danger.length) rare.push(h('div', { class: 'ce-more-sep', 'aria-hidden': 'true' }), ...danger);
+    return moreMenu('More for the card: Duplicate, Download PNG, Redraw picture, Retire card', rare, ed.artMode || !!ed.face);
   }
 
   function faceControls(w) {
@@ -1636,7 +1668,7 @@ export function createEditor(env) {
       ed.emblem = url ? await loadImage(url).catch(() => null) : null;
     }
     if (w !== ed.work) return;
-    ed.warn = renderCard(ed.canvas, decorate(card, allCards()), tpl, ed.art, ed.emblem);
+    ed.warn = renderCard(ed.canvas, decorate(card, allCards(true)), tpl, ed.art, ed.emblem);
     paintStage(card);
     ed.onDrawn?.(card);
     if (ed.checkBox) {
@@ -2302,7 +2334,7 @@ export function createEditor(env) {
       const url = card.art ? await store().dataUrl(card.art) : null;
       const eu = card.emblem ? await store().dataUrl(card.emblem) : null;
       const full = document.createElement('canvas');
-      renderCard(full, decorate(card, allCards()), await templateFor(card), url ? await loadImage(url).catch(() => null) : null, eu ? await loadImage(eu).catch(() => null) : null);
+      renderCard(full, decorate(card, allCards(true)), await templateFor(card), url ? await loadImage(url).catch(() => null) : null, eu ? await loadImage(eu).catch(() => null) : null);
       return full;
     })().catch(e => { pictures.delete(key); throw e; }));
     return pictures.get(key);
@@ -2328,7 +2360,7 @@ export function createEditor(env) {
           const eu = card.emblem ? await store().dataUrl(card.emblem) : null;
           const emblem = eu ? await loadImage(eu).catch(() => null) : null;
           const full = document.createElement('canvas');
-          renderCard(full, decorate(card, allCards()), tpl, art, emblem);
+          renderCard(full, decorate(card, allCards(true)), tpl, art, emblem);
           const small = document.createElement('canvas');
           small.width = 360;
           small.height = Math.round((360 * full.height) / full.width);
@@ -2542,6 +2574,8 @@ export function createEditor(env) {
       const table = w.comboKind === TABLE, third = takesThird(w.comboKind);
       const pool = allCards().filter(c => ingredientTypes(w.comboKind).includes(c.type) && !c.token).sort((a, b) => a.name.localeCompare(b.name));
       const ing = ingredientList(w.ingredients, w.comboKind);
+      // A retired card still shows in its place (Checks says so); it is not offered.
+      const inSlot = id => pool.find(x => x.id === id) ?? allCards(true).find(x => x.id === id && x.deleted);
       const colourName = c => (c.color === 'None' ? 'Colorless' : c.color);
       const choose = (k, id) => { const next = [...ing]; next[k] = id; ed.comboPick = null; ed.comboQ = ''; set('ingredients', ingredientList(next, w.comboKind)); env.render(); };
       // Another kind takes other cards: a third one goes with Solo and Table, the rest stay and Checks says which do not fit.
@@ -2561,11 +2595,11 @@ export function createEditor(env) {
         // Dvije karte comboa (Marko 2026-11-07): dva utora, zamjena u sredini; klik na sliku je poveća (s Open card),
         // Change otvara tražilicu s mrežom sličica, Open otvara kartu.
         h('div', { class: `ce-combo-slots${third ? ' three' : ''}` },
-          comboSlot(0, pool.find(x => x.id === ing[0]), colourName),
+          comboSlot(0, inSlot(ing[0]), colourName),
           h('button', { type: 'button', class: 'ce-combo-swap', disabled: !ing[0] && !ing[1], title: 'Swap the two cards: the first gives the left colour of the rim and the COMBO tag', 'aria-label': 'Swap the two cards',
             onclick: () => { set('ingredients', ingredientList([ing[1], ing[0], ing[2]], w.comboKind)); env.render(); } }, '⇄'),
-          comboSlot(1, pool.find(x => x.id === ing[1]), colourName),
-          third ? comboSlot(2, pool.find(x => x.id === ing[2]), colourName, () => { set('ingredients', ingredientList(ing.slice(0, 2), w.comboKind)); env.render(); }) : null),
+          comboSlot(1, inSlot(ing[1]), colourName),
+          third ? comboSlot(2, inSlot(ing[2]), colourName, () => { set('ingredients', ingredientList(ing.slice(0, 2), w.comboKind)); env.render(); }) : null),
         ed.comboPick == null ? null : comboPicker(pool, ing, colourName, choose),
         h('p', { class: 'small muted' }, table ? 'Table: two or three different cards that already lie on the table, Assists and the Equipment of one hero. With all of them there the player pays X and fires it, once per turn. The cards stay unless the text says they go to the graveyard. The rim takes the colours of the cards. Combo cards never go in a deck or a pack.' : w.comboKind === 'team' ? 'Team: two of your heroes in the same battle play one card each; the player may pay X more energy and this card comes on top of them, for both heroes. The card shows two figures beside COMBO. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.' : 'Solo: one hero plays the two or three cards in the same battle; the player may pay X more energy and this card comes on top of them, for that hero. X may be 0. The same card may be asked for more than once. The rim takes the colours of the cards. Combo cards never go in a deck or a pack.'),
         h('h2', {}, 'Effect text'),
@@ -3011,6 +3045,11 @@ export function createEditor(env) {
   // [ok, tekst]: kvačice za ono što je u redu, ! za ono što treba pogledati.
   function checks(w, card) {
     const out = [];
+    // A retired card is not judged any more, only what it leaves behind.
+    if (w.deleted) {
+      const uses = useLines(usesOf(allCards(), card));
+      return uses.length ? uses.map(x => [false, `${x}, and still in play`]) : [[true, 'Retired: no other card needs it']];
+    }
     const fxp = env.state.fxProposals?.cards?.[w.id];
     const textChanged = !w.new && toWords(w.text ?? '') !== (ed.base.type === 'Stage' ? stripTerrain(ed.base.text) : ed.base.text ?? '');
     const gameReads = () => {
@@ -3087,7 +3126,7 @@ export function createEditor(env) {
     }
     if (w.type === 'Stage') out.push([!!w.terrain && w.terrain !== '', `Terrain set (${w.terrain ?? 'None'})`]);
     if (w.type === 'Combo') {
-      const bad = comboProblems(allCards(), w);
+      const bad = comboProblems(allCards(true), w);
       for (const p of bad) out.push([false, p]);
       if (!bad.length) out.push([true, `${decorate(cardOf(w), allCards()).ingredientNames.join(' + ')}, ${w.comboKind === TABLE ? '' : '+'}${w.extraCost} energy`]);
       if (!w.introducedIn) out.push([false, 'Pick the set it comes out with (Introduced in)']);
@@ -3241,7 +3280,8 @@ export function createEditor(env) {
     ed.drafts = fresh;
     ed.dirty = false;
     ed.readySet = false;
-    const names = fields.map(k => ({ artCrop: 'art crop', abilityNames: 'ability', traits: 'tags' }[k] ?? k));
+    const names = fields.map(k => ({ artCrop: 'art crop', abilityNames: 'ability', traits: 'tags', deleted: diff.deleted ? 'retired' : 'brought back' }[k] ?? k));
+    if (prev.deleted && !('deleted' in diff)) names.push('not retired after all');
     if (keep && w.type !== 'Core' && draftReady(prev) !== (status === 'done')) names.push(status === 'done' ? 'marked ready' : 'not ready');
     const what = w.new && !hadDraft ? 'new card' : names.join(', ') || 'no changes';
     await logHistory(w.id, `${what.replace(/\btext\b/, 'text changed')}`).catch(() => {});
@@ -3853,6 +3893,10 @@ export function createEditor(env) {
     const card = { ...(base ?? {}), ...d };
     const chip = (label, ...body) => h('div', { class: 'ce-change' }, h('span', { class: 'ce-change-tag' }, label), h('span', {}, ...body));
     if (d.new) out.push(chip('NEW', 'new card'));
+    if ('deleted' in d && base) {
+      out.push(d.deleted ? chip('RETIRED', 'leaves the game and the deck builder') : chip('BACK', 'in the game and the deck builder again'));
+      if (d.deleted) for (const x of useLines(usesOf(allCards(), { ...card, id: base.id }))) out.push(chip('CAREFUL', `${x}, and still in play`));
+    }
     if ('name' in d && base) out.push(chip('NAME', h('s', {}, base.name ?? ''), ' → ', h('span', { class: 'add' }, d.name ?? '')));
     if ('text' in d && base) out.push(chip('TEXT', ...wordDiff(base.text ?? '', d.text ?? '')));
     if ('traits' in d && base) {
@@ -3925,7 +3969,7 @@ export function createEditor(env) {
     const held = id => wipSetOf(id, id => sets.isWip(id));
     // A new card without art waits (Publish keeps it back), so it is not "ready".
     // A published card whose art was taken off (Remove art) waits too, until it has a new picture (Marko 2026-11-30).
-    const noArt = ({ id, d, base }) => { const c = { ...withDraft(base ?? {}, d), id }; return (!!d.new || 'art' in d) && !c.art && c.type !== 'Core'; };
+    const noArt = ({ id, d, base }) => { const c = { ...withDraft(base ?? {}, d), id }; return (!!d.new || 'art' in d) && !c.art && c.type !== 'Core' && !c.deleted; };
     // Not ready waits under Not ready (Marko 2026-11-15); a Core has no status. Ready is the draft's own
     // (2026-11-29): a change to a published card is not ready until Marko marks it.
     const notDone = ({ d, base }) => (d.type ?? base?.type) !== 'Core' && !draftReady(d);
@@ -3968,13 +4012,13 @@ export function createEditor(env) {
         h('label', { class: 'ce-pub-check' }, h('input', { type: 'checkbox', checked: !ed.pubOff.has(id), onchange: e => { if (e.target.checked) ed.pubOff.delete(id); else ed.pubOff.add(id); env.render(); } })),
         h('div', { class: 'ce-pub-imgs' },
           base?.image ? h('figure', {}, oldThumb(base, px), h('figcaption', { class: 'muted small' }, 'Published')) : null,
-          base?.image ? h('span', { class: 'ce-arrow' }, '→') : null,
-          h('figure', {}, thumb(card, px), h('figcaption', { class: 'muted small' }, base?.image ? 'New' : 'New card'))),
+          card.deleted && base?.image ? null : [base?.image ? h('span', { class: 'ce-arrow' }, '→') : null,
+            h('figure', {}, thumb(card, px), h('figcaption', { class: 'muted small' }, base?.image ? 'New' : 'New card'))]),
         h('div', { class: 'ce-pub-body' },
           h('h3', {}, card.name || id, h('small', {}, ` ${id}`)),
           h('p', { class: 'muted small' }, `${d.who || '–'} · ${when(d.updated)}`),
           ...changeChips(d, base),
-          !card.art && card.type !== 'Core' ? h('p', { class: 'muted small' }, 'No art: the old picture stays.') : null),
+          !card.art && card.type !== 'Core' && !card.deleted ? h('p', { class: 'muted small' }, 'No art: the old picture stays.') : null),
         h('button', { class: 'link accent', type: 'button', onclick: () => go(id, walk) }, 'Open in editor'));
     };
     const toTab = k => () => { ed.pubTab = k; env.render(); };
@@ -4117,7 +4161,9 @@ export function createEditor(env) {
     for (const id of ids) if (fresh.cards?.[id] && !ed.locks[id] && !wipSetOf(id, code => wip.has(code)) && !isDraft(id)) drafts[id] = fresh.cards[id];
     const list = Object.keys(drafts);
     if (!list.length) throw new Error('Nothing to publish.');
-    if (!confirm(`Publish ${list.length} ${list.length === 1 ? 'card' : 'cards'} into the game?`)) return;
+    // A combo, evolution or token must not stay in the game without the card it needs unnoticed.
+    const alone = leftWithout(applyDrafts(db(), drafts, {}).db.cards, list).map(u => `${useLines([u])[0]} (${u.gone.id} ${u.gone.name}, retired)`);
+    if (!confirm(`Publish ${list.length} ${list.length === 1 ? 'card' : 'cards'} into the game?${alone.length ? `\n\nThese would stay in play without a card they need:\n${alone.join('\n')}` : ''}`)) return;
     const before = db();
     // Nova Objava zamjenjuje zadnju: Undo prethodne više nije moguć, pa njene stare slike mogu van. To ide PRIJE
     // crtanja novih PNG-ova: poslije bi obrisalo baš njih (isti kod karte, drugi hash od objavljenog; 5. 11. 2026).
@@ -4130,6 +4176,8 @@ export function createEditor(env) {
       const base = db().cards.find(c => c.id === id) ?? (drafts[id].new ? { id } : null);
       if (!base) continue;
       const card = { ...base, ...drafts[id] };
+      // A retired card keeps its last picture.
+      if (card.deleted) continue;
       const core = card.type === 'Core' && coreMode(card) === 'effect';
       const url = card.art ? await store().dataUrl(card.art) : null;
       const art = url ? await loadImage(url).catch(() => null) : null;

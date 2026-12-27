@@ -432,8 +432,9 @@ export function applyAppEdits(db, edits, now = new Date()) {
 // polja izgleda (art, izrez, amblem, pozadina, predložak, status, bilješke) i nova slika ne dižu.
 // images: { id: imageHash } za karte kojima je Objava nacrtala novi PNG (data/images/ID.hash.png).
 // Nacrt s new: true i kodom kojeg nema u bazi je nova karta (dodaje se na kraj, rev 1).
+// deleted (2026-12-27): Retire card in the editor; the card stays in the database with its code.
 // token (GDD 10, 2026-11-14): an Action another card makes; the game reads it (CardDef.token).
-export const DRAFT_GAME_FIELDS = ['name', 'type', 'token', 'color', 'bonusColors', 'cost', 'evo', 'tempTurns', 'hero', 'stats', 'bonus', 'traits', 'aliases', 'text', 'abilityNames', 'terrain', 'fx', 'ingredients', 'extraCost', 'comboKind', 'introducedIn', 'wt'];
+export const DRAFT_GAME_FIELDS = ['name', 'type', 'token', 'color', 'bonusColors', 'cost', 'evo', 'tempTurns', 'hero', 'stats', 'bonus', 'traits', 'aliases', 'text', 'abilityNames', 'terrain', 'fx', 'ingredients', 'extraCost', 'comboKind', 'introducedIn', 'wt', 'deleted'];
 // sprite (2026-11-23): stavljen na kartu u editoru, ne samo kroz Import.
 export const DRAFT_LOOK_FIELDS = ['fxStatus', 'fxRead', 'art', 'artCrop', 'emblem', 'bg', 'template', 'coreImage', 'status', 'notes', 'subtype', 'sprite', 'spriteHash', 'model', 'modelHash', 'ballColor', 'ballColor2'];
 
