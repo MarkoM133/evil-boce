@@ -915,7 +915,7 @@ function navSub(key) {
     const id = state.editId ?? 'sets';
     const active = key === 'editor' ? state.tab === 'editor' && (EDITOR_GROUP[id] ?? id) === k : state.tab === k;
     const n = key === 'editor' && k === 'publish' ? cardEditor.waiting() : 0;
-    // Publish: nacrti koji čekaju Objavu; Words: riječi koje čekaju igru (fx wishlist), obrubljeno (Marko 2026-11-15).
+    // Publish: nacrti koji čekaju Objavu; Words: riječi koje čekaju igru (fx wishlist), običan sivi broj (Marko 2026-12-27).
     const wish = key === 'editor' && k === 'traits' ? cardEditor.wishes() : 0;
     // Portraits (2026-12-22): heroes the game still cuts blindly.
     const faces = key === 'editor' && k === 'portraits' ? cardEditor.portraits() : 0;
