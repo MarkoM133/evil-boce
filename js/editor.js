@@ -1500,7 +1500,7 @@ export function createEditor(env) {
       ed.artMode ? h('p', { class: 'muted small ce-hint' }, HEROISH.includes(w.type) ? 'Drag the art to move it, scroll to zoom. The frame covers the right edge of the art. Esc cancels.' : 'Drag the art to move it, scroll to zoom. The dashed line is the art window. Esc cancels.') : null,
       ed.face ? faceControls(w) : null,
       w.type === 'Core' ? h('p', { class: 'muted small ce-hint' }, 'Image only, no frame') : null,
-      buttons.length || inGame ? h('div', { class: `ce-art-buttons${inGame ? ' split' : ''}` }, h('div', { class: 'ce-art-set' }, buttons, fileIn), inGame?.button ?? null) : null,
+      buttons.length || inGame ? h('div', { class: `ce-art-buttons${inGame ? ' split' : ''}${wide ? '' : ' tall'}` }, h('div', { class: 'ce-art-set' }, buttons, fileIn), inGame?.button ?? null) : null,
       inGame?.section ?? null,
       ed.agency ? null : h('p', { class: 'warn small' }, 'Agency FB is not on this computer: a stand-in font is shown. PNGs are made on a computer that has it.')));
   }

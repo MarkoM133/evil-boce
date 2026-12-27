@@ -1104,6 +1104,8 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 
 /* Under the card (2026-12-22): the art on the left, the game on the right, as wide as the card; ⋯ holds the rare ones. */
 .ce-art-buttons.split { width: 100%; max-width: 560px; justify-content: space-between; align-items: center; gap: 10px; }
+/* As wide as the card above it (.ce-stage): a tall card is narrower (Marko 2026-12-27: the buttons stuck out). */
+.ce-art-buttons.split.tall { max-width: 380px; }
 .ce-art-set { display: flex; gap: 4px; align-items: center; }
 .ce-art-set button { white-space: nowrap; padding-left: 13px; padding-right: 13px; }
 .ce-more-dots { padding-left: 14px; padding-right: 14px; }
