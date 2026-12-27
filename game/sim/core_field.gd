@@ -37,6 +37,8 @@ var _takes: Array[Dictionary] = []
 ## The balls of the step being worked (who is near a cook as it touches its meal), and the meals already left.
 var _balls: Array[BallBody] = []
 var _left: Dictionary[String, bool] = {}
+## Who got each meal the cook touched, when the roll is only shown and its outcome says so: core -> ball.
+var told: Dictionary[String, String] = {}
 
 
 func _init(world_: BallWorld, rule_: Callable, blast_moves_: Callable = Callable(), open_ground_: Callable = Callable()) -> void:
@@ -70,6 +72,11 @@ func step(balls: Array[BallBody]) -> void:
 				_work(b, t, balls)
 
 
+## The balls of the table, for whoever only shows a roll (`step` is given them).
+func watch(balls: Array[BallBody]) -> void:
+	_balls = balls
+
+
 ## The ball is at `pos` now. Takes and pushes what it touches there and returns what it took:
 ## [{"core", "at": where it lay, "info"}].
 func touch(ball: String, pos: Vector3, radius: float) -> Array[Dictionary]:
@@ -92,7 +99,7 @@ func touch(ball: String, pos: Vector3, radius: float) -> Array[Dictionary]:
 				out.append({"core": core, "at": at, "info": info})
 				taken.emit(core, ball, info)
 			"serve":
-				var to: String = _guest(pos, info)
+				var to: String = told[core] if told.has(core) else _guest(pos, info)
 				if to.is_empty():
 					if not _left.has(core):
 						_left[core] = true

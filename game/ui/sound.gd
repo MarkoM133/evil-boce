@@ -35,7 +35,7 @@ const LOG_SOUNDS: Dictionary = {
 	"damage": "damage", "hand_damage": "damage", "heal": "heal", "ko": "ko",
 	"stage_energy": "energy", "energy": "energy", "stage_claimed": "claim", "stage_revealed": "reveal",
 	"action": "card", "assist": "card", "equipped": "equip", "evolved": "evolve", "draw": "draw",
-	"combo": "combo", "token": "token", "tokens_gone": "token_gone", "triggered": "ability", "ability": "ability",
+	"combo": "combo", "table_combo": "combo", "token": "token", "tokens_gone": "token_gone", "triggered": "ability", "ability": "ability",
 	"core_activated": "core", "core_trap": "core", "battle": "battle", "duel": "battle", "turn_end": "turn",
 	"match_start": "match_start",
 }

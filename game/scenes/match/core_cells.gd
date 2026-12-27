@@ -50,6 +50,45 @@ class Gear extends Control:
 		draw_colored_polygon(p, Color.WHITE, uv, tex)
 
 
+## A table combo that lasts (Marko 2026-12-27, pick M1): its cards in the block get a gold rim and a gold link from one
+## to the next. It is a child of the last of them, so that it draws over them all.
+class Links extends Control:
+	var parts: Array[Control] = []
+	## How much the pictures lean (0: upright small cards).
+	var lean: float = CUT
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		(parts[0].get_parent() as Container).sort_children.connect(func() -> void: queue_redraw.call_deferred())
+
+	func _draw() -> void:
+		var to_me: Transform2D = get_global_transform().affine_inverse()
+		var rects: Array[Rect2] = []
+		for c: Control in parts:
+			rects.append(to_me * c.get_global_rect())
+		rects.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.position.x < b.position.x)
+		for i: int in rects.size():
+			var r: Rect2 = rects[i]
+			var p := PackedVector2Array([r.position + Vector2(lean, 0), Vector2(r.end.x, r.position.y), r.end - Vector2(lean, 0), Vector2(r.position.x, r.end.y)])
+			p.append(p[0])
+			draw_polyline(p, Palette.GOLD, 2.0, true)
+			if i > 0:
+				var y: float = r.get_center().y
+				var a := Vector2(rects[i - 1].end.x - lean * 0.5 - 1.0, y)
+				var b := Vector2(r.position.x + lean * 0.5 + 1.0, y)
+				draw_line(a, b, Color("131110"), 5.0)
+				draw_line(a, b, Palette.GOLD, 2.5)
+
+
+static func link(parts: Array[Control], lean: float) -> void:
+	if parts.is_empty():
+		return
+	var l := Links.new()
+	l.parts = parts
+	l.lean = lean
+	parts[parts.size() - 1].add_child(l)
+
+
 ## The place of one core; `kind` "" is an empty one. `can`: it may be spent now. `hot`: the mouse is on its card.
 static func core(kind: String, can: bool, hot: bool) -> Control:
 	var c := Cell.new()

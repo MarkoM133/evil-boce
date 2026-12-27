@@ -206,6 +206,12 @@ var _core_flights: Dictionary[String, Dictionary] = {}
 ## (read once, by the flight back onto the table), and how long the table still shows it.
 var _core_fx: CoreFx
 var _mine_fx: MineFx
+## Plates and eating; the meals this roll has shown already (the log tells of them later); how much of the log has been
+## read for them; the plates that have just been put down: core -> seconds since.
+var _meal_fx: MealFx
+var _meals_shown: Dictionary[String, bool] = {}
+var _meal_log: int = -1
+var _meal_new: Dictionary[String, float] = {}
 var _arrival: CoreArrival
 ## Mines the table has shown going off already: core -> when (_pulse_t). The log tells of them later.
 var _boomed: Dictionary[String, float] = {}
@@ -490,6 +496,16 @@ func _ready() -> void:
 	_mine_fx.name = "MineFx"
 	_mine_fx.shake = func(k: float) -> void: cam.shake(k, 0.35)
 	add_child(_mine_fx)
+	_meal_fx = MealFx.new()
+	_meal_fx.name = "MealFx"
+	_meal_fx.ball = func(id: String) -> BallBody: return _bodies.get(id)
+	_meal_fx.view = func(id: String) -> BallView: return _views.get(id)
+	_meal_fx.front = func() -> float: return -1.0 if cam.is_flipped() else 1.0
+	# A ball that opened only to eat closes again.
+	_meal_fx.fed.connect(func(id: String) -> void:
+		if state != null and state.hero(id) != null and not _runner.is_running() and not _launching:
+			_sync_hero(state.hero(id)))
+	add_child(_meal_fx)
 	_arrival = CoreArrival.new()
 	_arrival.name = "CoreArrival"
 	_arrival.shake = func(k: float) -> void: cam.shake(k, 0.25)
@@ -806,6 +822,8 @@ func _build_hud() -> void:
 	hud.pass_pressed.connect(func(slot: int) -> void: _apply(Move.make(Move.PASS, slot)))
 	hud.keep_pressed.connect(func(slot: int, keep: bool) -> void: _apply(Move.make(Move.MULLIGAN, slot, {"keep": keep})))
 	hud.core_pressed.connect(_on_core_pressed)
+	hud.table_combo_pressed.connect(func(slot: int, hero_id: String, combo_id: String) -> void:
+		_apply(Move.make(Move.TABLE_COMBO, slot, {"combo": combo_id, "hero": hero_id})))
 	hud.mine_picked.connect(func(slot: int, core: String, kind: String) -> void:
 		_apply(Move.make(Move.PLANT_MINE, slot, {"core": core, "kind": kind})))
 	hud.focus_changed.connect(func() -> void:
@@ -1573,13 +1591,15 @@ func _net_touch_cores() -> void:
 func _touch_cores(id: String, to: Vector3) -> void:
 	if not _bodies.has(id) or arena.area_at(to) != BallWorld.Area.MAP:
 		return
-	if state.settings.spent_cores():
-		if _core_field == null:
-			_open_core_field()
+	if _core_field == null and (state.settings.spent_cores() or _has_meals()):
+		_open_core_field()
+	if _core_field != null:
+		_core_field.watch(_hero_balls())
 		_core_field.touch(id, to, _bodies[id].radius())
+	if state.settings.spent_cores():
 		return
 	for c: CoreState in state.cores:
-		if c.place != CoreState.ON_FIELD or not _core_tokens.has(c.id) or not _core_tokens[c.id].visible:
+		if c.place != CoreState.ON_FIELD or c.is_meal() or not _core_tokens.has(c.id) or not _core_tokens[c.id].visible:
 			continue
 		var at: Vector3 = arena.hex_center(c.hex)
 		if Vector2(to.x - at.x, to.z - at.z).length() < _bodies[id].radius() + CORE_RADIUS:
@@ -1748,6 +1768,7 @@ func _sync() -> void:
 			world.blocked[a] = true
 	_sync_companions()
 	_note_spends()
+	_note_meals()
 	_find_walks()
 	if _assist_figs != null:
 		_assist_figs.sync(state, _quiet or not _assist_figs_seen)
@@ -1937,6 +1958,9 @@ func _sync_hero(h: HeroState) -> void:
 		# (A ball in Evil Bochet's hand he squeezes instead, with the number: Bochet._hold_wait.)
 		v.hit(was - h.hp)
 		_hit_stop()
+	elif animate and h.hp > was and _meal_fx.feeds(h.id):
+		# Its meat says so once it is eaten.
+		_meal_fx.healed[h.id] = h.hp - was
 	elif animate and h.hp > was:
 		v.float_text("+%d" % (h.hp - was), Palette.HEAL)
 	if _sliding.has(h.id):
@@ -1958,6 +1982,9 @@ func _sync_hero(h: HeroState) -> void:
 func _shows_figure(h: HeroState) -> bool:
 	if not h.is_on_map():
 		return false
+	# It stands up to eat (MealFx).
+	if _meal_fx.feeds(h.id):
+		return true
 	# Locked in a tied battle: it is in a fight, so it stands as a figure (Marko 2026-10-26).
 	if h.tie_turns > 0:
 		return true
@@ -3822,6 +3849,9 @@ func _ball_at(id: String) -> Callable:
 func _core_taken(core: String, ball: String, _info: Dictionary) -> void:
 	var c: CoreState = state.core(core)
 	var tok: Node3D = _core_tokens.get(core)
+	if c != null and c.is_meal():
+		_show_meal(core, ball, "")
+		return
 	if c == null or tok == null or not tok.visible or not CoreLooks.NAMES.has(c.kind):
 		_hide_core(core)
 		return
@@ -3835,6 +3865,80 @@ func _core_taken(core: String, ball: String, _info: Dictionary) -> void:
 	var at: Vector3 = tok.position
 	_hide_core(core)
 	_blow(core, c.kind, at, ball, mines)
+
+
+## A meal is eaten by hero `eater`, or tossed by its cook to hero `to`.
+func _show_meal(core: String, eater: String, to: String) -> void:
+	var tok: Node3D = _core_tokens.get(core)
+	var c: CoreState = state.core(core)
+	if _meals_shown.has(core) or tok == null or c == null:
+		return
+	_meals_shown[core] = true
+	tok.visible = false
+	if to.is_empty():
+		_meal_fx.take(c.special, tok.position, eater)
+	else:
+		_meal_fx.serve(c.special, tok.position, to)
+
+
+## The cook touched its meal and nobody is near enough to get it.
+func _leave_meal(core: String) -> void:
+	if _core_tokens.has(core) and not _meals_shown.has(core + "|left"):
+		_meals_shown[core + "|left"] = true
+		_meal_fx.shake(_core_tokens[core])
+
+
+## Meals put down, eaten or left since the last look, except those a roll has shown as they happened. Called before the
+## tokens are drawn anew: the plates still stand where they were.
+func _note_meals() -> void:
+	var n: int = state.log.size()
+	if _quiet or _meal_log < 0 or n < _meal_log:
+		_meal_log = n
+		_meals_shown.clear()
+		_meal_new.clear()
+		_meal_fx.clear()
+		return
+	for i: int in range(_meal_log, n):
+		var e: Dictionary = state.log[i]
+		var core: String = str(e.get("core", ""))
+		match str(e.get("type", "")):
+			"meal_placed":
+				_meal_new[core] = 0.0
+			"meal_eaten":
+				if _meals_shown.has(core):
+					continue
+				_meals_shown[core] = true
+				var at: Vector3 = _core_tokens[core].position if _core_tokens.has(core) else arena.hex_center(JsonUtil.as_hex(e.get("hex", null))) + Vector3(0, 0.06, 0)
+				if JsonUtil.as_bool(e.get("served", false)):
+					_meal_fx.serve(str(e.get("kind", "")), at, str(e.get("hero", "")))
+				else:
+					_meal_fx.take(str(e.get("kind", "")), at, str(e.get("hero", "")))
+			"meal_left":
+				if not _meals_shown.has(core + "|left"):
+					_meals_shown[core + "|left"] = true
+					_shake_later.append(core)
+	_meal_log = n
+	if _core_field == null:
+		_meals_shown.clear()
+
+
+## Plates that have to shake once the tokens are drawn (_note_meals).
+var _shake_later: PackedStringArray = PackedStringArray()
+
+
+## New plates grow out of the table; the ones nobody got shake.
+func _show_plates(delta: float) -> void:
+	for core: String in _shake_later:
+		if _core_tokens.has(core):
+			_meal_fx.shake(_core_tokens[core])
+	_shake_later.clear()
+	for core: String in _meal_new.keys():
+		var k: float = minf(_meal_new[core] + delta / 0.3, 1.0)
+		_meal_new[core] = k
+		if _core_tokens.has(core):
+			_core_tokens[core].scale = Vector3.ONE * MealLooks.SCALE * maxf(ease(k, 0.3) * (1.0 + 0.25 * sin(PI * k)), 0.01)
+		if k >= 1.0:
+			_meal_new.erase(core)
 
 
 ## Online guest: the host's table set off the mines under `core`.
@@ -4079,6 +4183,8 @@ func _core_token(c: CoreState) -> Node3D:
 			for piece: Node3D in CoreLooks.crystal():
 				chip.add_child(piece)
 		return chip
+	if c.is_meal():
+		return MealLooks.meal(c.special)
 	# A special core has no card and so no picture (pick A): the same dark chip as every core, with its sign
 	# on top, the ladybug or the Arrow.
 	var sign: Texture2D = JO1Looks.core_sign(c.special) if not c.special.is_empty() else null
@@ -4713,9 +4819,10 @@ func _physics_process(delta: float) -> void:
 				break
 	if _core_field != null:
 		_core_field.step(_hero_balls())
+	if state.settings.spent_cores():
 		return
 	for c: CoreState in state.cores:
-		if c.place != CoreState.ON_FIELD or _picked.has(c.id):
+		if c.place != CoreState.ON_FIELD or c.is_meal() or _picked.has(c.id):
 			continue
 		var at: Vector3 = arena.hex_center(c.hex)
 		for id: String in _bodies:
@@ -4739,21 +4846,30 @@ func _hero_balls() -> Array[BallBody]:
 	return out
 
 
-## Spent cores: from now until the roll is over the balls push and take them as they touch them (CoreField).
+func _has_meals() -> bool:
+	return state.cores.any(func(c: CoreState) -> bool: return c.is_meal() and c.place == CoreState.ON_FIELD)
+
+
+## Spent cores: from now until the roll is over the balls push and take them as they touch them (CoreField). With cores
+## that are worn only the meals are its business: a cook hands its own on, so a touch is not just a pick-up.
 func _open_core_field() -> void:
 	_core_field = null
-	if not state.settings.spent_cores():
+	_meals_shown.clear()
+	var spent: bool = state.settings.spent_cores()
+	if not spent and not _has_meals():
 		return
 	_core_field = CoreField.new(world,
 		func(core: String, ball: String, taken: int) -> Dictionary: return engine.core_touch(state, core, ball, taken),
 		func(ball: String) -> bool: return state.companion(ball) != null or engine.blast_moves(state, state.hero(ball)),
 		func(at: Vector3) -> bool: return not world.blocked.has(arena.hex_at(at)))
 	for c: CoreState in state.cores:
-		if c.place == CoreState.ON_FIELD:
+		if c.place == CoreState.ON_FIELD and (spent or c.is_meal()):
 			_core_field.put(c.id, arena.hex_center(c.hex), CoreLooks.reach(c.kind))
 	_ran_into.clear()
 	_core_field.taken.connect(_core_taken)
 	_core_field.over_the_edge.connect(_hide_core)
+	_core_field.served.connect(func(core: String, _ball: String, to: String) -> void: _show_meal(core, "", to))
+	_core_field.left.connect(func(core: String, _ball: String) -> void: _leave_meal(core))
 	_core_field.pushed.connect(func(core: String, to: Vector3) -> void:
 		if _core_tokens.has(core):
 			_core_tokens[core].position = Vector3(to.x, _core_tokens[core].position.y, to.z)
@@ -5052,6 +5168,7 @@ func _send_balls() -> void:
 func _process(delta: float) -> void:
 	_send_balls()
 	_fly_cores(delta)
+	_show_plates(delta)
 	_run_shows()
 	_battle_music()
 	_watch_balls(delta)
@@ -5284,6 +5401,10 @@ func _play_roll(o: RollOutcome) -> void:
 	hud.rolling = true
 	hud.refresh()
 	_open_core_field()
+	if _core_field != null:
+		for t: Dictionary in o.core_touches:
+			if t.has("to"):
+				_core_field.told[str(t.get("core", ""))] = str(t["to"])
 	var balls: Dictionary[String, RollResult] = {}
 	# A ball that something set in motion later than the throw starts its path then.
 	var waits: Dictionary[String, float] = {}

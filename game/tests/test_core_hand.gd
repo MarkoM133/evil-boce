@@ -49,3 +49,25 @@ func test_the_other_sides_core_takes_longer_to_arrive() -> void:
 	assert_eq(CoreHand.arrival(true, "pwr"), CoreHand.FLY_TIME)
 	assert_gt(CoreHand.arrival(false, "pwr"), CoreHand.arrival(false, "wave"))
 	assert_gt(CoreHand.arrival(false, "wave"), CoreHand.arrival(true, "wave"))
+
+
+## A table combo (Marko 2026-12-27, pick T1): one card with the pictures of its cards side by side, and its price.
+func test_a_table_combo_stands_there_as_a_card_with_a_price() -> void:
+	var h: CoreHand = _hand(1, 520.0)
+	var list: Array[Dictionary] = h.items.duplicate()
+	var pics: Array[Texture2D] = [null, null, null]
+	list.append({"id": "combo|X", "kind": "", "card": "X", "tex": null, "parts": pics, "cost": 3, "rim": Palette.GOLD, "title": "Three Of Them",
+		"note": "TABLE COMBO", "ok": true, "dim": false})
+	h.show_items(list)
+	var face: Node = h._cards["combo|X"].get_child(0)
+	var strips: Array[CoreHand.Strips] = []
+	var prices: Array[CoreHand.Price] = []
+	for n: Node in face.get_children():
+		if n is CoreHand.Strips:
+			strips.append(n)
+		elif n is CoreHand.Price:
+			prices.append(n)
+	assert_eq(strips.size(), 1)
+	assert_eq(strips[0].pics.size(), 3)
+	assert_eq(prices.size(), 1)
+	assert_eq(prices[0].cost, 3)

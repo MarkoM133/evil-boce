@@ -6,7 +6,8 @@ extends Control
 ## Never over the cards of the hand: they get the room between the energy dial and the hand's edge, whatever it is.
 ##
 ## An item: {"id", "kind" (a core's, "" for an Equipment), "tex" (an Equipment's picture), "rim" (its colour),
-## "title", "note", "ok" (a click uses it), "dim" (not this player's move)}.
+## "title", "note", "ok" (a click uses it), "dim" (not this player's move)}. A table combo (Marko 2026-12-27, pick T1)
+## also has "parts" (the pictures of its cards, side by side in place of one) and "cost" (its price, as on a hand card).
 
 signal used(id: String)
 signal hovered(id: String)
@@ -54,7 +55,7 @@ func hot() -> String:
 
 
 func show_items(list: Array[Dictionary]) -> void:
-	var key: String = JSON.stringify(list.map(func(i: Dictionary) -> Array: return [i["id"], i["kind"], i["note"], i["ok"], i["dim"]]))
+	var key: String = JSON.stringify(list.map(func(i: Dictionary) -> Array: return [i["id"], i["kind"], i["note"], i["ok"], i["dim"], i.get("cost", -1)]))
 	if key == _key:
 		return
 	_key = key
@@ -285,8 +286,11 @@ func _card(item: Dictionary) -> Control:
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(face)
 	if kind.is_empty():
-		var tex: Texture2D = item["tex"]
-		face.add_child(_art(tex, Rect2(2, 2, 90, 72)))
+		if item.has("parts"):
+			face.add_child(_strips(item, Rect2(2, 2, 90, 72)))
+		else:
+			var tex: Texture2D = item["tex"]
+			face.add_child(_art(tex, Rect2(2, 2, 90, 72)))
 		var words: PackedStringArray = str(item["title"]).to_upper().split(" ")
 		var one: String = words[0]
 		var two: String = " ".join(words.slice(1))
@@ -310,6 +314,8 @@ func _card(item: Dictionary) -> Control:
 		_line(face, str(item["title"]), 17 if str(item["title"]).length() < 11 else 13, 77.0, Palette.FG)
 		_line(face, str(item["note"]), 12 if str(item["note"]).length() < 14 else 10, 101.0, Palette.MUTED)
 	face.add_child(_cover(item))
+	if item.has("cost"):
+		face.add_child(Price.new(JsonUtil.as_int(item["cost"])))
 	if JsonUtil.as_bool(item["dim"]):
 		root.modulate = Color(0.5, 0.5, 0.5)
 	elif not JsonUtil.as_bool(item["ok"]):
@@ -345,8 +351,11 @@ func _cover(item: Dictionary) -> Panel:
 	c.add_theme_stylebox_override("panel", sb)
 	c.size = CARD
 	if kind.is_empty():
-		var tex: Texture2D = item["tex"]
-		c.add_child(_art(tex, Rect2(4, 4, 86, 124)))
+		if item.has("parts"):
+			c.add_child(_strips(item, Rect2(4, 4, 86, 124)))
+		else:
+			var tex: Texture2D = item["tex"]
+			c.add_child(_art(tex, Rect2(4, 4, 86, 124)))
 	else:
 		c.add_child(sign_of(kind, 30.0, Vector2(5, 14)))
 	return c
@@ -362,6 +371,61 @@ static func sign_of(kind: String, height: float, at: Vector2) -> TextureRect:
 	t.position = at
 	t.size = Vector2(height * 0.866, height)
 	return t
+
+
+## The cards of a table combo as slanted strips side by side, a gold line between them.
+class Strips extends Control:
+	const LEAN: float = 7.0
+	var pics: Array[Texture2D] = []
+
+	func _draw() -> void:
+		var n: int = pics.size()
+		var w: float = size.x / n
+		for i: int in n:
+			var a: float = 0.0 if i == 0 else LEAN
+			var b: float = 0.0 if i == n - 1 else LEAN
+			var p := PackedVector2Array([Vector2(w * i + a, 0), Vector2(w * (i + 1) + b, 0), Vector2(w * (i + 1) - b, size.y), Vector2(w * i - a, size.y)])
+			if pics[i] == null:
+				draw_colored_polygon(p, Color("2a2520"))
+			else:
+				var wide := Vector2(w + LEAN * 2.0, size.y)
+				var r: Rect2 = HeroSlice.card_art_region(pics[i], wide.x / wide.y)
+				var uv := PackedVector2Array()
+				for v: Vector2 in p:
+					uv.append(r.position + Vector2((v.x - w * i + LEAN) / wide.x, v.y / wide.y) * r.size)
+				draw_colored_polygon(p, Color.WHITE, uv, pics[i])
+			if i > 0:
+				draw_line(p[0], p[3], Palette.GOLD, 1.8, true)
+
+
+## The price of a table combo, in the corner like the one of a card in the hand.
+class Price extends Control:
+	var cost: int = 0
+
+	func _init(price: int = 0) -> void:
+		cost = price
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var at := Vector2(4, 4)
+		for ring: Array in [[20.0, Color("111111")], [16.0, Palette.GOLD]]:
+			var r: float = ring[0]
+			var ink: Color = ring[1]
+			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -r), at + Vector2(r, 0), at + Vector2(0, r), at + Vector2(-r, 0)]), ink)
+		var f: Font = UiTheme.display_heavy()
+		var t: String = str(cost)
+		var w: float = f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+		draw_string(f, at + Vector2(-w * 0.5, 7), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("111111"))
+
+
+static func _strips(item: Dictionary, box: Rect2) -> Strips:
+	var s := Strips.new()
+	s.pics.assign(JsonUtil.as_array(item["parts"]))
+	s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	s.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	s.position = box.position
+	s.size = box.size
+	return s
 
 
 static func _art(tex: Texture2D, box: Rect2) -> TextureRect:

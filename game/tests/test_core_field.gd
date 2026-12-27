@@ -189,3 +189,15 @@ func test_a_meal_stays_when_no_friend_is_within_reach() -> void:
 	assert_eq(outcome.result_for("cook").cores_picked.size(), 0)
 	assert_eq(outcome.core_touches.size(), 0)
 
+
+
+## A replay knows who got the meal: the outcome says it, not the balls.
+func test_a_shown_roll_gives_the_meal_to_whom_its_outcome_says() -> void:
+	_ball("near", Vector3(4, 0, 3))
+	says["meal"] = {"what": "serve", "friends": ["near", "far"], "reach": 3}
+	field.put("meal", Vector3(4, 0, 0), 0.56)
+	field.told["meal"] = "far"
+	var got: Array = []
+	field.served.connect(func(_core: String, _by: String, to: String) -> void: got.append(to))
+	field.touch("cook", Vector3(4, 0, 0), 0.6)
+	assert_eq(got, ["far"])

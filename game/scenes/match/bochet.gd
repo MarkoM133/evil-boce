@@ -2872,7 +2872,7 @@ func _look_at(p: Vector3) -> Vector2:
 
 ## The eyes watch from the mist: a soft veil of it over the face and their colours dimmer. They come out of it, the
 ## veil gone and their colours full, for the moments that matter (OUT_EVENTS, a catch, the end), OUT_HOLD seconds.
-const OUT_EVENTS: Array[String] = ["battle", "ko", "stage_claimed", "ring_out", "match_end", "combo"]
+const OUT_EVENTS: Array[String] = ["battle", "ko", "stage_claimed", "ring_out", "match_end", "combo", "table_combo"]
 const OUT_HOLD: float = 2.6
 const IN_MIST_DIM: float = 0.6
 const VEIL: float = 0.55

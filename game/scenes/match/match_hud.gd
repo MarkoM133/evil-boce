@@ -34,6 +34,7 @@ signal ability_pressed(slot: int, hero_id: String, card_id: String, index: int)
 signal hero_clicked(hero_id: String)
 ## A core of `hero_id` is spent (GDD 10a): a click on its card beside the hand.
 signal core_pressed(slot: int, hero_id: String, core_id: String, kind: String)
+signal table_combo_pressed(slot: int, hero_id: String, combo_id: String)
 ## In a battle with several of your heroes another one was chosen to act with, or Bochet's hand asks for something else.
 ## The mine `kind` goes under `core`.
 signal mine_picked(slot: int, core: String, kind: String)
@@ -221,7 +222,7 @@ const HAND_LEAVE_RISE: float = 160.0
 const HAND_LEAVE_MAX: int = 2
 ## Log events that get a banner (the rest only go to the log).
 const BANNER_EVENTS: Array[String] = ["battle", "battle_locked", "battle_tie_break", "ko", "stage_claimed", "triggered",
-	"damage", "deck_damage", "hand_damage", "stage_knocked_off", "combo", "glass_broken", "glass_gone"]
+	"damage", "deck_damage", "hand_damage", "stage_knocked_off", "combo", "table_combo", "glass_broken", "glass_gone"]
 ## DQ1 moments said in a toast (2026-11-23): they leave nothing on the table to see.
 const DQ1_TOASTS: Array[String] = ["burn", "saved", "card_undone", "stage_cursed", "terrain", "stage_drained", "stunned", "released",
 	"doomed", "tag_gained", "card_shown", "assist_gone"]
@@ -345,6 +346,12 @@ var _menu_button: Control
 ## The two cards in the combo window, and where they stood when COMBO was pressed.
 var _combo_pics: Array[Control] = []
 var _combo_from: Array[Rect2] = []
+## Where the Equipment and the Assists in play stand on the screen, "slot|card" (table combos fly from there): the
+## pictures, and where they stood last, for a card that has just left the table.
+var _part_pics: Dictionary[String, Control] = {}
+var _part_rects: Dictionary[String, Rect2] = {}
+## A table combo just fired: its id -> where its cards came from.
+var _combo_spots: Dictionary[String, Array] = {}
 ## The look at the deck on the screen (`_look_dialog`): its decision, the cards in it, when they have all turned
 ## over, and the one just answered (it stays away until the answer is through).
 var _look_key: String = ""
@@ -571,6 +578,7 @@ func refresh() -> void:
 		phase_call = not _called_phase.is_empty() and PHASES.has(state.phase) and state.phase != GameState.PHASE_END and state.log.size() >= _log_seen \
 				and GameSettings.banners() == "all"
 	_called_phase = state.phase
+	_note_part_rects()
 	_scan_log()
 	if phase_call:
 		banner("%s PHASE" % _ribbon_phase(state.phase).to_upper(), Palette.PANEL_SOLID, "TURN %d" % state.turn, "", START_BANNER_TIME if state.phase == GameState.PHASE_START else PHASE_BANNER_TIME)
@@ -1862,12 +1870,14 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 	extra.clip_text = true
 	extra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Statuses show as chips under the panel (_effect_chips); a KO is the stamp over the panel.
+	var worn: Dictionary[String, Control] = {}
 	if spent and not ko:
 		# With spent cores the Equipment is a slanted picture in their row, with no empty places (pick E1).
 		for cid: String in h.equipment:
 			var gear: Control = CoreCells.gear(db.thumb(cid) if db != null else null, h.equipment.size())
 			_gear_mouse(gear, cid, h)
 			bottom.add_child(gear)
+			worn[cid] = gear
 	elif not ko and not h.equipment.is_empty():
 		# Equipment as mini cards after the core slots, empty slots dashed (Marko 2026-10-26):
 		# hover = its text, right click = the big card.
@@ -1876,7 +1886,21 @@ func _hero_slice(h: HeroState, right: bool) -> Control:
 		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bottom.add_child(gap)
 		for i: int in state.settings.equipment_limit:
-			bottom.add_child(_equip_mini(h.equipment[i] if i < h.equipment.size() else "", h))
+			var mini_card: Control = _equip_mini(h.equipment[i] if i < h.equipment.size() else "", h)
+			bottom.add_child(mini_card)
+			if i < h.equipment.size():
+				worn[h.equipment[i]] = mini_card
+	for cid: String in worn:
+		_part_pics["%d|%s" % [h.owner, cid]] = worn[cid]
+	for held: Dictionary in state.player(h.owner).table_combos:
+		var combo: CardDef = engine.catalog.get_card(str(held.get("combo", "")))
+		if combo == null or str(held.get("hero", "")) != h.id:
+			continue
+		var linked: Array[Control] = []
+		for cid: String in combo.ingredients:
+			if worn.has(cid):
+				linked.append(worn[cid])
+		CoreCells.link(linked, CoreCells.CUT if spent else 0.0)
 	extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
 	bottom.add_child(extra)
 	if expanded and not ko:
@@ -2764,7 +2788,7 @@ func _refresh_prompt() -> void:
 			if not any_local:
 				_prompt.text = "Play a card or pass" if battle.is_empty() else "Battle! Play a card or pass"
 				_detail.text = (battle + "  ·  " if not battle.is_empty() else "") + ("%s to act." % player_name(slot) if local_slots.size() > 1 else "Click a card in your hand to play it.")
-				if state.settings.spent_cores():
+				if state.settings.spent_cores() or not _core_items.is_empty():
 					_core_prompt(slot)
 			for a: Dictionary in engine.fx.usable_abilities(state, slot):
 				var h: HeroState = state.hero(str(a["hero"]))
@@ -5670,31 +5694,44 @@ func combo_take_off() -> void:
 			_combo_from.append(pic.get_global_rect())
 
 
-## The two cards fly to the middle, side by side, dash into each other and flash; the combo card comes
+## The two cards (three of a table combo) fly to the middle, side by side, dash into each other and flash; the combo card comes
 ## out of the flash (Marko 2026-11-08, from the mockups). They start where they stood in the window for
-## the player who chose it, and at the middle for everyone else.
-func _combo_merge(show: Panel, parts: PackedStringArray, meet: Vector2, dim: ColorRect, t: Tween) -> void:
+## the player who chose it, and at the middle for everyone else; a table combo's start in the block of its owner.
+func _combo_merge(show: Panel, cid: String, parts: PackedStringArray, meet: Vector2, dim: ColorRect, t: Tween) -> void:
 	var from: Array[Rect2] = _combo_from
 	_combo_from = []
-	if parts.size() != 2 or _combo_texture(parts[0]) == null or _combo_texture(parts[1]) == null:
+	var n: int = parts.size()
+	if n < 2 or Array(parts).any(func(id: String) -> bool: return _combo_texture(id) == null):
 		return
+	# From the window the cards leave as they stood in it; a table combo's come out of the block, tiny, and grow.
+	var whole: bool = from.size() == n
+	if not whole:
+		var spots: Array = _combo_spots.get(cid, [])
+		if spots.size() == n:
+			from.assign(spots)
+	_combo_spots.erase(cid)
+	var known: bool = from.size() == n
 	var s: float = GameSettings.anim_scale()
 	var flyers: Array[TextureRect] = []
-	for i: int in 2:
+	for i: int in n:
+		var side: float = i - (n - 1) * 0.5
 		var tex: Texture2D = _combo_texture(parts[i])
 		var a: float = float(tex.get_width()) / tex.get_height()
 		var sz := Vector2(COMBO_CARD_H * a, COMBO_CARD_H)
-		var rect := Rect2(meet - sz * 0.5 + Vector2(sz.x * COMBO_SPREAD * (-1.0 if i == 0 else 1.0), 0.0), sz)
+		var rect := Rect2(meet - sz * 0.5 + Vector2(sz.x * COMBO_SPREAD * 2.0 * side, 0.0), sz)
 		var f := TextureRect.new()
 		f.texture = tex
 		f.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		f.stretch_mode = TextureRect.STRETCH_SCALE
 		f.material = round_corners(a)
-		f.position = from[i].position if from.size() == 2 else rect.position
-		f.size = from[i].size if from.size() == 2 else sz
+		f.position = from[i].position if whole else rect.position
+		f.size = from[i].size if whole else sz
 		f.pivot_offset = f.size * 0.5
+		if known and not whole:
+			f.position = from[i].get_center() - sz * 0.5
+			f.scale = Vector2.ONE * from[i].size.y / sz.y
 		f.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		f.modulate.a = 1.0 if from.size() == 2 else 0.0
+		f.modulate.a = 1.0 if known else 0.0
 		show.add_child(f)
 		flyers.append(f)
 	var flash := ColorRect.new()
@@ -5704,12 +5741,12 @@ func _combo_merge(show: Panel, parts: PackedStringArray, meet: Vector2, dim: Col
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	show.add_child(flash)
 	t.tween_property(dim, "modulate:a", 0.5, 0.14 * s)
-	for i: int in 2:
+	for i: int in n:
 		var f: TextureRect = flyers[i]
-		var side: float = -1.0 if i == 0 else 1.0
-		t.parallel().tween_property(f, "position", meet - f.size * 0.5 + Vector2(f.size.x * COMBO_SIDE * side, 0.0), COMBO_FLY_TIME * s).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		var side: float = i - (n - 1) * 0.5
+		t.parallel().tween_property(f, "position", meet - f.size * 0.5 + Vector2(f.size.x * COMBO_SIDE * 2.0 * side, -24.0 if is_zero_approx(side) else 0.0), COMBO_FLY_TIME * s).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		t.parallel().tween_property(f, "scale", Vector2.ONE * COMBO_FLY_SCALE, COMBO_FLY_TIME * s).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		t.parallel().tween_property(f, "rotation_degrees", 8.0 * side, COMBO_FLY_TIME * s).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		t.parallel().tween_property(f, "rotation_degrees", 8.0 * signf(side), COMBO_FLY_TIME * s).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		t.parallel().tween_property(f, "modulate:a", 1.0, 0.1 * s)
 	t.tween_interval(0.08 * s)
 	# A new step: the ones below run together.
@@ -5918,6 +5955,17 @@ func _banner_for(e: Dictionary) -> void:
 			# The combo card over the screen (_combo_show); a plain band when it has no picture.
 			var combo_id: String = str(e.get("combo", ""))
 			banner("COMBO!", Palette.GOLD, player_name(JsonUtil.as_int(e.get("player", 0))).to_upper(), _card_name(combo_id).to_upper(), COMBO_SHOW_TIME, combo_id, JsonUtil.as_strings(e.get("cards", [])))
+		"table_combo":
+			# The same show with its two or three cards out of the block (Marko 2026-12-27).
+			var table_id: String = str(e.get("combo", ""))
+			var cards: PackedStringArray = JsonUtil.as_strings(e.get("cards", []))
+			var spots: Array[Rect2] = []
+			for c: String in cards:
+				var key: String = "%d|%s" % [JsonUtil.as_int(e.get("player", 0)), c]
+				if _part_rects.has(key):
+					spots.append(_part_rects[key])
+			_combo_spots[table_id] = spots
+			banner("COMBO!", Palette.GOLD, player_name(JsonUtil.as_int(e.get("player", 0))).to_upper(), _card_name(table_id).to_upper(), COMBO_SHOW_TIME, table_id, cards)
 		"battle":
 			# Power is per team: each side's heroes in that battle and their total.
 			var power: Dictionary = JsonUtil.as_dict(e.get("power", {}))
@@ -6879,7 +6927,7 @@ func _combo_show(b: Dictionary) -> bool:
 	pic.self_modulate = Color(2.4, 2.4, 2.4)
 	var hold: float = maxf(0.6, JsonUtil.as_float(b.get("hold", COMBO_SHOW_TIME), COMBO_SHOW_TIME) * GameSettings.anim_scale() - 0.6)
 	var t: Tween = show.create_tween()
-	_combo_merge(show, JsonUtil.as_strings(b.get("parts", [])), holder.position + card_size * 0.5, dim, t)
+	_combo_merge(show, cid, JsonUtil.as_strings(b.get("parts", [])), holder.position + card_size * 0.5, dim, t)
 	t.tween_property(dim, "modulate:a", 1.0, 0.15)
 	t.parallel().tween_property(holder, "modulate:a", 1.0, 0.12)
 	t.parallel().tween_property(holder, "scale", Vector2.ONE, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -6959,6 +7007,14 @@ func _describe(e: Dictionary) -> String:
 			if str(e.get("kind", "")) == CoreState.ARROW:
 				return "%s picks up the Arrow Core: every body swap ends" % hero_l
 			return "%s picks up the Ladybug Core" % hero_l
+		"meal_placed":
+			return "%s serves %s" % [_hero_label(str(e.get("cook", ""))), _meal_name(str(e.get("kind", "")))]
+		"meal_served":
+			return "%s hands %s to %s" % [_hero_label(str(e.get("cook", ""))), _meal_name(str(e.get("kind", ""))), hero_l]
+		"meal_eaten":
+			return "%s eats %s: %s" % [hero_l, _meal_name(str(e.get("kind", ""))), {CoreState.MEAT: "heals 2 HP", CoreState.CURRY: "+1000 Power this turn", CoreState.DESSERT: "draws 1 card"}.get(str(e.get("kind", "")), "")]
+		"meal_left":
+			return "Nobody near %s to eat %s: it stays" % [_hero_label(str(e.get("cook", ""))), _meal_name(str(e.get("kind", "")))]
 		"bodies_swapped":
 			return "%s and %s swap bodies" % [_hero_label(str(e.get("a", ""))), _hero_label(str(e.get("b", "")))]
 		"bodies_back":
@@ -7133,6 +7189,10 @@ func _card_b(cid: String) -> String:
 
 static func _esc(s: String) -> String:
 	return s.replace("[", "[lb]")
+
+
+func _meal_name(kind: String) -> String:
+	return {CoreState.MEAT: "Meat", CoreState.CURRY: "Spicy Curry", CoreState.DESSERT: "Dessert"}.get(kind, "a Meal")
 
 
 func _special_core_name(kind: String) -> String:
@@ -7355,6 +7415,13 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			for c: String in JsonUtil.as_strings(e.get("cards", [])):
 				names.append(_card_b(c))
 			return dot + "%s adds %s to %s (+%d Energy)." % [_who(JsonUtil.as_int(e.get("player", 0))), _card_b(str(e.get("combo", ""))), " and ".join(names), JsonUtil.as_int(e.get("extra", 0))]
+		"table_combo":
+			var used := PackedStringArray()
+			for c: String in JsonUtil.as_strings(e.get("cards", [])):
+				used.append(_card_b(c))
+			return dot + "%s fires %s with %s (%d Energy)." % [_who(JsonUtil.as_int(e.get("player", 0))), _card_b(str(e.get("combo", ""))), " and ".join(used), JsonUtil.as_int(e.get("extra", 0))]
+		"table_combo_lost":
+			return dot + "%s ends: one of its cards is gone." % _card_b(str(e.get("combo", "")))
 		"hit_held", "hold_hit":
 			return dot + "%s holds the hit back for double knockback." % _hero_b(hero) if t == "hit_held" else ""
 		"damage":
@@ -7417,6 +7484,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"fx_skipped":
 			return dot + "%s does nothing: %s." % [_card_b(str(e.get("card", ""))), _esc(str(e.get("why", "")))]
 		# Team Bucciarati (2026-11-30): the plain sentence, with a dot.
+		"meal_placed", "meal_served", "meal_eaten", "meal_left":
+			return dot + _esc(_describe(e)) + "."
 		"special_core_placed", "special_core_used", "bodies_swapped", "bodies_back", "rewound", "infected", "cured", "cloud_placed", \
 				"cloud_gone", "zippers_placed", "zippers_gone", "slowed", "aims_peek", "kick_ready", "kicked":
 			return dot + _esc(_describe(e)) + "."
@@ -8543,7 +8612,7 @@ static func empty_offer(d: Dictionary) -> bool:
 
 
 func can_play(slot: int) -> bool:
-	if not engine.fx.usable_abilities(state, slot).is_empty():
+	if not engine.fx.usable_abilities(state, slot).is_empty() or not engine.table_combo_options(state, slot).is_empty():
 		return true
 	if state.settings.spent_cores():
 		var asked: GameState = state
@@ -8589,6 +8658,7 @@ func _trigger_owner(e: Dictionary) -> String:
 
 ## The small cards left of the hand: the cores of the hero that acts and its Equipment that a click uses.
 var core_hand: CoreHand
+const TABLE_COMBO_KEY: String = "combo|"
 var mine_hand: MineHand
 ## The core the player who plants has clicked, "" before that.
 var mine_core: String = ""
@@ -8717,6 +8787,7 @@ func _refresh_core_hand() -> void:
 			_core_items.append({"id": key, "kind": "", "card": card.id, "tex": db.thumb(card.id) if db != null else null,
 				"rim": Palette.hero(card.color).lightened(0.15), "title": card.name, "hero": h.id, "slot": slot,
 				"note": _gear_note(card.effects[parts[2].to_int()]), "ok": true, "dim": false})
+	_core_items.append_array(_table_combo_items(slot))
 	if not hand_aim.is_empty() and not _core_items.any(func(i: Dictionary) -> bool: return i["id"] == hand_aim["core"] and i["ok"]):
 		hand_aim = {}
 		focus_changed.emit()
@@ -8725,6 +8796,29 @@ func _refresh_core_hand() -> void:
 		if not is_instance_valid(_core_cells[cid]) or _core_cells[cid].is_queued_for_deletion():
 			_core_cells.erase(cid)
 	_light_core_cells()
+
+
+## The table combos `slot` can fire now, each a card with a price (Marko 2026-12-27, pick T1). In both core modes.
+func _table_combo_items(slot: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if slot < 0 or rolling or state.is_over() or not (_in_card_round() and state.to_act == slot and state.pending.is_empty()):
+		return out
+	for o: Dictionary in engine.table_combo_options(state, slot):
+		var combo: CardDef = engine.catalog.get_card(str(o["combo"]))
+		var pics: Array[Texture2D] = []
+		for cid: String in combo.ingredients:
+			pics.append(_combo_texture(cid))
+		out.append({"id": TABLE_COMBO_KEY + combo.id, "kind": "", "card": combo.id, "tex": null, "parts": pics, "cost": o["cost"], "rim": Palette.GOLD,
+			"title": combo.name, "hero": o["hero"], "slot": slot, "note": "TABLE COMBO", "ok": true, "dim": false})
+	return out
+
+
+## Where the pictures of the cards in play stand now, before they are built anew.
+func _note_part_rects() -> void:
+	for key: String in _part_pics.keys():
+		if is_instance_valid(_part_pics[key]) and _part_pics[key].is_inside_tree() and _part_pics[key].size.y > 0.0:
+			_part_rects[key] = _part_pics[key].get_global_rect()
+	_part_pics.clear()
 
 
 ## The Equipment of `h` a click may use now, as "hero|card|effect".
@@ -8781,6 +8875,9 @@ func _core_used(id: String) -> void:
 		return
 	var slot: int = item["slot"]
 	cancel_targeting()
+	if id.begins_with(TABLE_COMBO_KEY):
+		table_combo_pressed.emit(slot, str(item["hero"]), str(item["card"]))
+		return
 	if str(item["kind"]).is_empty():
 		var parts: PackedStringArray = id.split("|")
 		ability_pressed.emit(slot, parts[0], parts[1], parts[2].to_int())
@@ -8822,8 +8919,9 @@ func _core_preview() -> Array[int]:
 ## The usual prompt of a card round: what there is to do, and with several heroes which one does it.
 func _core_prompt(slot: int) -> void:
 	var cores: bool = _core_items.any(func(i: Dictionary) -> bool: return i["ok"] and not str(i["kind"]).is_empty())
-	var gear: bool = _core_items.any(func(i: Dictionary) -> bool: return i["ok"] and str(i["kind"]).is_empty())
-	_prompt.text = "Play a card" + (", spend a core" if cores else "") + (", use your Equipment" if gear else "") + " or pass"
+	var combo: bool = _core_items.any(func(i: Dictionary) -> bool: return i.has("parts"))
+	var gear: bool = _core_items.any(func(i: Dictionary) -> bool: return i["ok"] and str(i["kind"]).is_empty() and not i.has("parts"))
+	_prompt.text = "Play a card" + (", spend a core" if cores else "") + (", use your Equipment" if gear else "") + (", fire your Table combo" if combo else "") + " or pass"
 	if can_switch_focus():
 		_detail.text = "With %s. Arrows, or the wheel over your hand, for your next hero." % hero_name(state.hero(focus_hero(slot))).get_slice(",", 0)
 
@@ -9599,7 +9697,16 @@ func _assist_box(p: PlayerState, slot: int, right: bool) -> Control:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(row)
 	for i: int in maxi(state.settings.assist_limit, p.assists.size()):
-		row.add_child(_assist_pic(p.assists[i] if i < p.assists.size() else ""))
+		var pic: HeroSlice = _assist_pic(p.assists[i] if i < p.assists.size() else "")
+		row.add_child(pic)
+		if i < p.assists.size():
+			_part_pics["%d|%s" % [p.slot, p.assists[i]]] = pic
+			# A part of a table combo that lasts: the same gold rim as on the Equipment (pick M1).
+			for held: Dictionary in p.table_combos:
+				var combo: CardDef = engine.catalog.get_card(str(held.get("combo", "")))
+				if combo != null and combo.ingredients.has(p.assists[i]):
+					pic.outline = Palette.GOLD
+					pic.outline_width = 2.5
 	return _column_box(col, slot, right, true, 4)
 
 

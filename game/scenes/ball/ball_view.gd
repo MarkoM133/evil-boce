@@ -443,6 +443,13 @@ func float_text(text: String, color: Color) -> void:
 	t.tween_callback(l.queue_free)
 
 
+## One bite of a meal: the figure squashes for a moment (MealFx).
+func chew() -> void:
+	var t: Tween = _figure_pivot.create_tween()
+	t.tween_property(_figure_pivot, "scale", Vector3(1.08, 0.9, 1.08), 0.05)
+	t.tween_property(_figure_pivot, "scale", Vector3.ONE, 0.09)
+
+
 ## The winner's blow lands on this ball (playtest 2026-10-30: the hit itself had no effect):
 ## the winner's colour burst and a squash.
 func struck_by(winner: BallView) -> void:

@@ -817,6 +817,8 @@ func _card_round(engine: RulesEngine, s: GameState, slot: int) -> Move:
 		options.append_array(_play_moves(engine, s, slot, cid))
 	for a: Dictionary in engine.fx.usable_abilities(s, slot):
 		options.append(Move.make(Move.USE_ABILITY, slot, {"hero": a["hero"], "card": a["card"], "index": a["index"]}))
+	for o: Dictionary in engine.table_combo_options(s, slot):
+		options.append(Move.make(Move.TABLE_COMBO, slot, {"combo": o["combo"], "hero": o["hero"]}))
 	var extra: Dictionary[Move, float] = _core_moves(engine, s, slot)
 	options.append_array(extra.keys())
 	var now: float = evaluate(engine, s, slot)
