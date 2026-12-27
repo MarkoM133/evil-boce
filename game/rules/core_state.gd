@@ -13,6 +13,13 @@ const UNPLACED: String = "unplaced"
 ## is gone. Ladybug heals that hero 2 HP; Arrow ends every body swap.
 const LADYBUG: String = "ladybug"
 const ARROW: String = "arrow"
+## Meals (GDD 10, 2026-12-26): special cores a cook's card puts on the table. Whoever touches one first eats it:
+## Meat heals that hero, Spicy Curry gives it Power for the turn, Dessert lets its player draw. `cook` is the hero
+## that made it, `owner` that hero's player: the cook does not eat its own meal, it serves it (RulesEngine.meal_guest).
+const MEAT: String = "meat"
+const CURRY: String = "curry"
+const DESSERT: String = "dessert"
+const MEALS: Array[String] = [MEAT, CURRY, DESSERT]
 
 var id: String = ""
 var card_id: String = ""
@@ -41,6 +48,8 @@ var fell_from: String = ""
 ## A core of the table a card turned into a special one (`special` says which): once that is used, the core is
 ## itself again and lands on a random hex.
 var turned: bool = false
+## The hero that cooked this meal ("" for any other core).
+var cook: String = ""
 
 
 func to_dict() -> Dictionary:
@@ -55,7 +64,13 @@ func to_dict() -> Dictionary:
 		d["locked"] = true
 	if turned:
 		d["turned"] = true
+	if not cook.is_empty():
+		d["cook"] = cook
 	return d
+
+
+func is_meal() -> bool:
+	return MEALS.has(special)
 
 
 ## One of Bochet's cores (used once and gone; lost for good when its hero loses it).
@@ -91,4 +106,5 @@ static func from_dict(d: Dictionary) -> CoreState:
 	c.fell_from = str(d.get("fell_from", ""))
 	c.locked = JsonUtil.as_bool(d.get("locked", false))
 	c.turned = JsonUtil.as_bool(d.get("turned", false))
+	c.cook = str(d.get("cook", ""))
 	return c

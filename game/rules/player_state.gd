@@ -15,6 +15,9 @@ var graveyard: PackedStringArray = PackedStringArray()
 var energy: int = 0
 ## Assist card ids in play.
 var assists: PackedStringArray = PackedStringArray()
+## Table combos that stay in play (GDD 10, 2026-12-26): {"combo": card id, "hero": hero id}, while every card of
+## the combo is still on the table (RulesEngine._prune_table_combos).
+var table_combos: Array[Dictionary] = []
 ## Core ids waiting to be put back on the table (see CoreState.picked_by).
 var inventory: PackedStringArray = PackedStringArray()
 ## Stage and core card ids this player brought (placed during setup).
@@ -45,6 +48,7 @@ func to_dict() -> Dictionary:
 		"graveyard": Array(graveyard),
 		"energy": energy,
 		"assists": Array(assists),
+		"table_combos": table_combos.duplicate(true),
 		"inventory": Array(inventory),
 		"stage_cards": Array(stage_cards),
 		"core_cards": Array(core_cards),
@@ -65,6 +69,8 @@ static func from_dict(d: Dictionary) -> PlayerState:
 	p.graveyard = JsonUtil.as_strings(d.get("graveyard", []))
 	p.energy = JsonUtil.as_int(d.get("energy", 0))
 	p.assists = JsonUtil.as_strings(d.get("assists", []))
+	for x: Variant in JsonUtil.as_array(d.get("table_combos", [])):
+		p.table_combos.append(JsonUtil.as_dict(x))
 	p.inventory = JsonUtil.as_strings(d.get("inventory", []))
 	p.stage_cards = JsonUtil.as_strings(d.get("stage_cards", []))
 	p.core_cards = JsonUtil.as_strings(d.get("core_cards", []))

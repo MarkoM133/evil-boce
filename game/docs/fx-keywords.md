@@ -478,6 +478,44 @@ full HP: not offered; two cores and an opponent in range: offered).
 A core an effect deactivates after a choice ("up to 2") is asked back as soon as the effect has nothing more to
 ask, in the same phase.
 
+### Table combos
+
+A Combo card with `comboKind: "table"` is made of two or three cards already in play: Assists of the player and
+Equipment, all of it on one hero. "You have every part on the table: pay and fire, once a turn." The move is
+`table_combo {combo, hero?}` in any card round when the player is to act; it costs the combo's X and each combo
+fires at most once a turn. `RulesEngine.table_combo_options(s, slot)` lists what could fire now.
+
+SELF is the hero that wears the combo's Equipment (with no Equipment in it: the hero the move names, or the
+activated one). Its lines read in two ways:
+
+- **`PLAY` lines run when it fires.** The cards stay on the table unless a line sends them away:
+  `DISCARD_PART {Name} [{Name} …]` puts the player's cards in play called that into the graveyard.
+  "A and B go to your graveyard. Each Opponent's Hero in X's Range takes 3 DMG." is
+  `PLAY RANGE: DISCARD_PART {A} {B}; DAMAGE ALL_ENEMY_IN_RANGE 3`.
+- **Any other line keeps the combo in play** on that hero (`PlayerState.table_combos`), as an Equipment's lines
+  are: "X gets +1 Range while all three are equipped to him." is `PASSIVE: BUFF SELF RNG 1`. It ends the moment
+  one of its cards leaves the table or the hero does (event `table_combo_lost`); having the cards again does not
+  bring it back, the player pays again.
+
+### Meals
+
+A meal is a special core a cook's card puts on the table (`CoreState.MEAT`, `CURRY`, `DESSERT`; `cook` is the
+hero that made it). Whoever touches one first eats it, friend or foe, and it takes no room on the hero: Meat heals
+that hero 2 HP, Spicy Curry gives it +1000 Power this turn, Dessert lets its player draw 1 card. A player has 2
+meals on the table at most.
+
+The cook does not eat its own meal, it serves it: when its ball touches one, the nearest friendly hero in its Range
+gets it (`meal_served`, `meal_eaten`). With nobody that near the meal stays where it lies (`meal_left`), and when
+the cook stops right on it the meal moves to a free hex beside the ball. During a roll the table tells who was
+nearest as the ball touched the meal (`RulesEngine.core_touch` answers `serve` with the friends and the reach;
+`CoreField` signals `served` or `left` and writes `to` into the roll's core touches); without a table the rules
+judge by where the heroes lie, and of two as near the one with less HP eats.
+
+| verb | effect |
+|---|---|
+| `MEAL <n>` | "Place n Meals of your choice on empty spaces in Range.": for each, the player picks the meal, then an empty hex SELF reaches. Only as many as fit under the cap of 2; with 2 lying already the card is not played |
+| `MEAL RANDOM [FOR {Name}]` | a random meal on a random empty hex in the cook's Range; nothing when there is no room. `FOR {Name}`: the cook is the player's hero called that, and nothing happens while it is not on the map ("End Phase: If X is on the map, place a random Meal on a random empty space in his Range." on an Assist is `END: MEAL RANDOM FOR {X}`) |
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

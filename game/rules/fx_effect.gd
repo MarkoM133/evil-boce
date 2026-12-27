@@ -167,6 +167,10 @@ const VERBS: Dictionary[String, Array] = {
 	"DISCARD_FOR_LAST": [false, 0], # DISCARD_FOR_LAST  (the player discards half the cost, rounded up, of the last Battle Phase card an opponent played in this battle)
 	# The card rework of 2026-12-26, see docs/fx-keywords.md:
 	"SCATTER_CORES": [false, 0],# SCATTER_CORES  (the cores this effect deactivated land on random empty hexes, not back in range by hand)
+	"DISCARD_PART": [false, 1], # DISCARD_PART {Name} [{Name} …]  (the player's cards in play called that go to the graveyard: a table combo that uses up its parts)
+	"MEAL": [false, 1],         # MEAL <n|RANDOM> [FOR {Name}]  (n meals of the player's choice on empty hexes SELF reaches; RANDOM: a random meal on a random one; FOR: the cook is the player's hero called that)
+	"MEAL_PICK": [false, 0],    # MEAL_PICK  (which meal; written by the runtime)
+	"MEAL_HEX": [false, 0],     # MEAL_HEX  (where it goes; written by the runtime)
 	"SALVO": [false, 0],        # SALVO  (on a token card: any number of it may be played as one play)
 	"KEEP_TOKENS": [false, 2],  # KEEP_TOKENS {Token name} <n>  (passive: the player's tokens called that stay at the end of the turn, n at most)
 }

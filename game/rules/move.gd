@@ -32,6 +32,8 @@ const PLANT_MINE: String = "plant_mine"
 ## An optional ability of a card in play: {"hero": id, "card": id, "index": n} (index among
 ## that card's effects); counts as an action in the card round.
 const USE_ABILITY: String = "use_ability"
+## A table combo (GDD 10, 2026-12-26): {"combo": id, "hero": the hero it is for, when its cards do not say}.
+const TABLE_COMBO: String = "table_combo"
 ## Answer to a pending "choose" decision: {"value": hero id | [q, r] | core id | card id | branch index}.
 const CHOOSE: String = "choose"
 ## End phase, energy claim variant: where the energy left goes when the player's heroes stand on

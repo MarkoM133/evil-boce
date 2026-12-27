@@ -244,6 +244,10 @@ test('the words that came with the card rework read (2026-12-26)', () => {
     'PLAYED ONCE IF TAG ANY HP_COST FOR {Alpha} PHASE BATTLE: BUFF CARD_HERO DMG 1',
     'PLAYED IF TAG ANY HP_COST FOR_SELF: BUFF CARD_HERO PWR 1000',
     'POSTROLL ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; TOKEN ME TR-010-1 2',
+    'PLAY RANGE: DISCARD_PART {Thunder} {Flame}; DAMAGE ALL_ENEMY_IN_RANGE 3',
+    'PASSIVE: BUFF SELF RNG 1',
+    'POSTROLL RANGE: MEAL 2',
+    'END: MEAL RANDOM FOR {Alpha}',
   ]) assert.equal(lineProblem(line), '', line);
   assert.match(lineProblem('PASSIVE: KEEP_TOKENS {Round}'), /needs 2 more/);
   assert.match(lineProblem('CORE_SPENT: BUFF SELF PWR 1000'), /is not a WHEN/);

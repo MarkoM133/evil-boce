@@ -1,0 +1,31 @@
+{
+  "name": "A table combo: every part on the table, pay and fire, once a turn (GDD 10, 2026-12-26)",
+  "steps": [
+    {"setup": {"seed": 1}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p1:TB-001.zone": "map", "heroes.p1:TB-001.hex": [6, 8],
+      "heroes.p0:TA-001.equipment": ["TA-020"],
+      "players.p0.energy": 5
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"expect": {"phase": "preroll", "to_act": 0}},
+    {"move": {"type": "table_combo", "player": 0, "combo": "TC-010"}, "error": "not all of its cards"},
+    {"set": {"players.p0.assists": ["TA-030"]}},
+    {"move": {"type": "table_combo", "player": 1, "combo": "TC-010"}, "error": "not your turn"},
+    {"move": {"type": "table_combo", "player": 0, "combo": "TC-010"}},
+    {"expect": {
+      "players.p0.energy": 3,
+      "players.p0.assists": [],
+      "heroes.p0:TA-001.equipment": ["TA-020"],
+      "heroes.p1:TB-001.hp": 8,
+      "to_act": 1
+    }},
+    {"move": {"type": "pass", "player": 1}},
+    {"set": {"players.p0.assists": ["TA-030"]}},
+    {"move": {"type": "table_combo", "player": 0, "combo": "TC-010"}, "error": "once per turn"}
+  ]
+}

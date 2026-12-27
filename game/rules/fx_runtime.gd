@@ -55,6 +55,12 @@ func sources(s: GameState) -> Array[Dictionary]:
 			var a: CardDef = engine.catalog.get_card(aid)
 			if a != null:
 				out.append({"card": a, "hero": null, "player": sl, "stage": null})
+		# A table combo that stays is a card in play on its hero.
+		for held: Dictionary in s.player(sl).table_combos:
+			var combo: CardDef = engine.catalog.get_card(str(held.get("combo", "")))
+			var wearer: HeroState = s.hero(str(held.get("hero", "")))
+			if combo != null and wearer != null and not wearer.is_ko() and not wearer.is_hidden():
+				out.append({"card": combo, "hero": wearer, "player": sl, "stage": null})
 	for st: StageState in s.stages:
 		if st.placed and st.revealed and not st.is_claimed():
 			var c: CardDef = engine.catalog.get_card(st.card_id)
@@ -953,6 +959,17 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 
 
 ## Is the card called that ("{Red Blade}")? Upper and lower case are the same.
+## The hero whose meals a MEAL action makes: SELF, or with FOR {Name} the player's hero on the map called that.
+func _cook(s: GameState, ctx: Dictionary, args: PackedStringArray) -> HeroState:
+	var at: int = args.find("FOR")
+	if at < 0 or at + 1 >= args.size():
+		return s.hero(str(ctx.get("hero", "")))
+	for h: HeroState in s.heroes_of(JsonUtil.as_int(ctx.get("player", -1), -1)):
+		if h.is_on_map() and engine.hero_is(s, h, args[at + 1]):
+			return h
+	return null
+
+
 static func _named(card: CardDef, name: String) -> bool:
 	return card != null and card.name.strip_edges().to_lower() == name.trim_prefix("{").trim_suffix("}").strip_edges().to_lower()
 
@@ -1638,7 +1655,6 @@ func _hand_on(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, steps: 
 	return err
 
 
-## Cards of the player's graveyard with the tag (every copy), newest first.
 ## The different cards of a graveyard, newest first.
 func _grave_cards(s: GameState, slot: int) -> Array:
 	var out: Array = []
@@ -1649,6 +1665,7 @@ func _grave_cards(s: GameState, slot: int) -> Array:
 	return out
 
 
+## Cards of the player's graveyard with the tag (every copy), newest first.
 func _grave_with(s: GameState, slot: int, tag: String) -> Array:
 	var out: Array = []
 	var grave: PackedStringArray = s.player(slot).graveyard
@@ -1842,6 +1859,25 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if zips.is_empty():
 				return {"error": "no room for a Zipper"}
 			return {"player": player, "kind": "hex", "options": zips, "prompt": "Place the other Zipper" if ctx.has("zip_a") else "Place a Zipper"}
+		"MEAL":
+			var cook: HeroState = _cook(s, ctx, args)
+			# A random meal that has no cook on the map or no room is simply not made.
+			if args[0] == "RANDOM":
+				return {}
+			if cook == null or not cook.is_on_map():
+				return {"error": "needs a hero on the map"}
+			if engine.meals_of(s, player).size() >= RulesEngine.MEAL_CAP:
+				return {"error": "you already have %d Meals on the table" % RulesEngine.MEAL_CAP}
+			if engine.meal_spots(s, cook).is_empty():
+				return {"error": "no empty space in reach"}
+		"MEAL_PICK":
+			return {"player": player, "kind": "option", "options": ["Meat", "Spicy Curry", "Dessert"], "meals": CoreState.MEALS.duplicate(),
+				"prompt": "Which Meal"}
+		"MEAL_HEX":
+			var plates: Array = engine.meal_spots(s, me).map(func(x: Vector2i) -> Variant: return Hex.to_json(x)) if me != null else []
+			if plates.is_empty():
+				return {}
+			return {"player": player, "kind": "hex", "options": plates, "meal": ctx.get("meal", ""), "prompt": "Place the Meal"}
 		"CLOUD", "LADYBUG":
 			# LADYBUG CORE: a core of the table becomes the Ladybug Core ("Turn a Core in Range into a Ladybug Core.").
 			if verb == "LADYBUG" and args.has("CORE"):
@@ -2374,6 +2410,16 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			ctx["count"] = JsonUtil.as_int(ctx.get("count", 0)) + (2 if args.size() > 1 and gone_def != null and gone_def.has_trait(args[1].trim_prefix("{").trim_suffix("}")) else 1)
 			ctx["melted"] = true
 			return _hand_on(s, ctx, e, a, [a])
+		"DISCARD_PART":
+			for part: String in args:
+				for cid: String in s.player(player).assists.duplicate():
+					if _named(engine.catalog.get_card(cid), part):
+						engine.discard_assist(s, player, cid, "combo")
+				for h: HeroState in s.heroes_of(player):
+					for cid: String in h.equipment.duplicate():
+						if _named(engine.catalog.get_card(cid), part):
+							engine.remove_equipment(s, h, cid)
+			return ""
 		"TUCK":
 			var tp: PlayerState = s.player(player)
 			var tucked: String = str(ctx.get("card", ""))
@@ -2504,6 +2550,31 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			return ""
 		"ARROW_CORE":
 			engine.place_arrow_core(s)
+			return ""
+		"MEAL":
+			var cook: HeroState = _cook(s, ctx, args)
+			if cook == null or not cook.is_on_map():
+				return ""
+			if args[0] == "RANDOM":
+				engine.random_meal(s, cook)
+				return ""
+			# As many as there is room for under the cap; each is a pick of the meal, then of its hex.
+			var room: int = mini(args[0].to_int(), RulesEngine.MEAL_CAP - engine.meals_of(s, player).size())
+			var meal_steps: Array[Dictionary] = []
+			for _n: int in maxi(room, 0):
+				meal_steps.append({"verb": "MEAL_PICK", "target": "", "args": PackedStringArray()})
+				meal_steps.append({"verb": "MEAL_HEX", "target": "", "args": PackedStringArray()})
+			ctx["hero"] = cook.id
+			return _hand_on(s, ctx, e, a, meal_steps)
+		"MEAL_PICK":
+			var which: int = JsonUtil.as_int(answer, 0)
+			ctx["meal"] = CoreState.MEALS[clampi(which, 0, CoreState.MEALS.size() - 1)]
+			return ""
+		"MEAL_HEX":
+			if me == null or answer == null:
+				return ""
+			if engine.place_meal(s, me, str(ctx.get("meal", CoreState.MEAT)), JsonUtil.as_hex(answer)) == null:
+				return "that hex will not do"
 			return ""
 		"SEE_AIMS":
 			engine.reveal_aims(s, player)

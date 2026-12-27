@@ -155,3 +155,37 @@ func test_an_outcome_keeps_the_start_of_a_path() -> void:
 	assert_eq(RollResult.from_dict(r.to_dict()).start_at, 1.25)
 	r.start_at = 0.0
 	assert_false(r.to_dict().has("start_at"))
+
+
+## Meals (GDD 10, 2026-12-26): a cook's ball does not take its own meal. The nearest friendly ball within its reach
+## gets it; with nobody that near the meal stays and the ball rolls over it.
+func test_a_cook_serves_the_nearest_friend_within_reach() -> void:
+	var cook: BallBody = _ball("cook", Vector3.ZERO)
+	_ball("near", Vector3(4, 0, 3))
+	_ball("far", Vector3(4, 0, -9))
+	says["meal"] = {"what": "serve", "friends": ["near", "far"], "reach": 3}
+	field.put("meal", Vector3(4, 0, 0), 0.56)
+	var got: Array = []
+	field.served.connect(func(core: String, ball: String, to: String) -> void: got.append([core, ball, to]))
+	await _roll(cook, Vector3.RIGHT, 0.4)
+	assert_eq(got, [["meal", "cook", "near"]])
+	assert_false(field.has("meal"))
+	assert_eq(outcome.result_for("cook").cores_picked, PackedStringArray(["meal"]))
+	assert_eq(str(outcome.core_touches[0]["to"]), "near")
+	assert_gt(cook.global_position.x, 5.0, "the cook rolls on")
+
+
+func test_a_meal_stays_when_no_friend_is_within_reach() -> void:
+	var cook: BallBody = _ball("cook", Vector3.ZERO)
+	_ball("far", Vector3(4, 0, -20))
+	_ball("foe", Vector3(4, 0, 3))
+	says["meal"] = {"what": "serve", "friends": ["far"], "reach": 3}
+	field.put("meal", Vector3(4, 0, 0), 0.56)
+	var shook: Array = []
+	field.left.connect(func(core: String, _ball: String) -> void: shook.append(core))
+	await _roll(cook, Vector3.RIGHT, 0.4)
+	assert_eq(shook, ["meal"], "once, however long the ball lies over it")
+	assert_true(field.has("meal"))
+	assert_eq(outcome.result_for("cook").cores_picked.size(), 0)
+	assert_eq(outcome.core_touches.size(), 0)
+

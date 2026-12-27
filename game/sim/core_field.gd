@@ -10,6 +10,10 @@ extends RefCounted
 
 ## A ball took the core; `info` is what RulesEngine.core_touch said.
 signal taken(core: String, ball: String, info: Dictionary)
+## A cook's ball touched its own meal and the hero of ball `to` gets it (meals, GDD 10): the meal is off the table.
+signal served(core: String, ball: String, to: String)
+## A cook's ball touched its own meal with no friend near enough: it stays where it lies (once a roll for each meal).
+signal left(core: String, ball: String)
 ## The core slid ahead of a ball and lies at `to` now.
 signal pushed(core: String, to: Vector3)
 ## A ball pushed the core over the edge of the map.
@@ -30,6 +34,9 @@ var _gone_over: Dictionary[String, bool] = {}
 ## Cores each ball has taken in this roll and still has.
 var _with: Dictionary[String, int] = {}
 var _takes: Array[Dictionary] = []
+## The balls of the step being worked (who is near a cook as it touches its meal), and the meals already left.
+var _balls: Array[BallBody] = []
+var _left: Dictionary[String, bool] = {}
 
 
 func _init(world_: BallWorld, rule_: Callable, blast_moves_: Callable = Callable(), open_ground_: Callable = Callable()) -> void:
@@ -55,6 +62,7 @@ func position_of(core: String) -> Vector3:
 
 ## One physics step: every rolling ball against every core.
 func step(balls: Array[BallBody]) -> void:
+	_balls = balls
 	for b: BallBody in balls:
 		# A ghost ball picks up nothing on its way.
 		if b.motion == BallBody.Motion.MOVING and not b.ghosting():
@@ -83,9 +91,40 @@ func touch(ball: String, pos: Vector3, radius: float) -> Array[Dictionary]:
 				_takes.append({"core": core, "ball": ball, "near": []})
 				out.append({"core": core, "at": at, "info": info})
 				taken.emit(core, ball, info)
+			"serve":
+				var to: String = _guest(pos, info)
+				if to.is_empty():
+					if not _left.has(core):
+						_left[core] = true
+						left.emit(core, ball)
+					continue
+				_at.erase(core)
+				_takes.append({"core": core, "ball": ball, "near": [], "to": to})
+				served.emit(core, ball, to)
 			"push":
 				_push(core, pos, apart, least)
 	return out
+
+
+## The friendly ball nearest to the cook at `pos`, within its reach in hexes ("" when there is none). With no balls
+## to look at (a puppet roll) the rules decide when the outcome is applied.
+func _guest(pos: Vector3, info: Dictionary) -> String:
+	var friends: Array = JsonUtil.as_array(info.get("friends", []))
+	var reach: int = JsonUtil.as_int(info.get("reach", 0))
+	var from: Vector2i = world.hex_at(pos)
+	var best: String = ""
+	var best_far: float = INF
+	for b: BallBody in _balls:
+		if not friends.has(b.ball_id) or not b.visible or not b.in_play() or b.motion == BallBody.Motion.OUT \
+				or world.area_at(b.global_position) != BallWorld.Area.MAP:
+			continue
+		if Hex.distance(from, world.hex_at(b.global_position)) > reach:
+			continue
+		var far: float = Vector2(b.global_position.x - pos.x, b.global_position.z - pos.z).length()
+		if far < best_far:
+			best_far = far
+			best = b.ball_id
+	return best
 
 
 func _push(core: String, from: Vector3, apart: Vector2, least: float) -> void:

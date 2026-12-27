@@ -30,6 +30,19 @@ const CARDS: Array = [
 	{"id": "TR-010-1", "name": "Round", "type": "Action", "color": "Red", "cost": 0, "token": true, "traits": ["General"],
 		"fx": "BATTLE: BUFF SELF DMG 1; BUFF SELF PWR 1000\nPLAY: SALVO"},
 	{"id": "TR-011", "name": "Holster", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: KEEP_TOKENS {Round} 6"},
+	# Table combos: one that uses up two of its parts, one that stays while its hero holds all three.
+	{"id": "TR-030", "name": "Thunder", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TR-031", "name": "Flame", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TR-032", "name": "Hat", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TR-033", "name": "First Blade", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TR-034", "name": "Second Blade", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TRC-001", "name": "Storm", "type": "Combo", "comboKind": "table", "ingredients": ["TR-030", "TR-031", "TR-032"], "extraCost": 3,
+		"fx": "PLAY RANGE: DISCARD_PART {Thunder} {Flame}; DAMAGE ALL_ENEMY_IN_RANGE 3"},
+	{"id": "TRC-002", "name": "Two Blades", "type": "Combo", "comboKind": "table", "ingredients": ["TR-033", "TR-034"], "extraCost": 3,
+		"fx": "PASSIVE: BUFF SELF RNG 1"},
+	# Meals: a cook's card puts two on the table, a helper one at random.
+	{"id": "TR-041", "name": "Kitchen", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"], "fx": "POSTROLL RANGE: MEAL 2"},
+	{"id": "TR-042", "name": "Old Chef", "type": "Assist", "color": "Red", "cost": 3, "traits": ["General"], "fx": "END: MEAL RANDOM FOR {Alpha}"},
 	# Cards that cost their hero HP, and the cards in play that watch for them.
 	{"id": "TR-020", "name": "Bloodprice", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 1000},
 		"fx": "BATTLE: COST_DAMAGE 2"},
@@ -545,4 +558,269 @@ func test_an_equipment_makes_hp_cost_cards_for_its_hero_stronger() -> void:
 	assert_eq(engine.stat(s, a, "pwr"), pwr + 1000 + 1000, "the card's own box and the Equipment's answer")
 	assert_eq(_play(s, 0, "TR-020", ALPHA), "")
 	assert_eq(engine.stat(s, a, "pwr"), pwr + 4000, "every such card, not once a turn")
+
+
+# --- table combos (GDD 10, 2026-12-26) -----------------------------------------------------------------
+
+func _combo(s: GameState, slot: int, combo: String, hero: String = "") -> String:
+	s.to_act = slot
+	var args: Dictionary = {"combo": combo}
+	if not hero.is_empty():
+		args["hero"] = hero
+	return engine.apply(s, Move.make(Move.TABLE_COMBO, slot, args))
+
+
+func test_a_table_combo_fires_when_every_part_is_on_the_table() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 2)
+	var f: HeroState = _near(s, FOXTROT, ALPHA, 3, 3)
+	s.player(0).assists.append("TR-030")
+	a.equipment.append("TR-032")
+	assert_eq(engine.table_combo_options(s, 0).size(), 0, "one Assist is missing")
+	assert_ne(_combo(s, 0, "TRC-001"), "")
+	s.player(0).assists.append("TR-031")
+	var offered: Array[Dictionary] = engine.table_combo_options(s, 0)
+	assert_eq(offered.size(), 1)
+	assert_eq(str(offered[0]["combo"]), "TRC-001")
+	assert_eq(str(offered[0]["hero"]), ALPHA)
+	assert_eq(JsonUtil.as_int(offered[0]["cost"]), 3)
+	var e_hp: int = e.hp
+	var f_hp: int = f.hp
+	assert_eq(_combo(s, 0, "TRC-001"), "")
+	assert_eq(s.player(0).energy, 7, "X paid")
+	assert_eq(e.hp, e_hp - 3)
+	assert_eq(f.hp, f_hp - 3, "every opponent's hero in the range of the hero that wears the Equipment")
+	assert_eq(Array(s.player(0).assists), [], "the two Assists are used up")
+	assert_true(s.player(0).graveyard.has("TR-030") and s.player(0).graveyard.has("TR-031"))
+	assert_true(a.equipment.has("TR-032"), "the Equipment stays")
+	assert_eq(s.player(0).table_combos.size(), 0, "nothing of it stays in play")
+	assert_eq(s.to_act, 1, "a move of the card round")
+	assert_eq(_events(s, "table_combo").size(), 1)
+
+
+func test_a_table_combo_is_once_a_turn_and_needs_its_price() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	_near(s, ECHO, ALPHA, 0, 2)
+	s.player(0).assists = PackedStringArray(["TR-030", "TR-031"])
+	a.equipment.append("TR-032")
+	s.player(0).energy = 2
+	assert_string_contains(_combo(s, 0, "TRC-001"), "not enough energy")
+	s.player(0).energy = 10
+	assert_eq(_combo(s, 0, "TRC-001"), "")
+	# The parts are back the same turn: still once.
+	s.player(0).assists = PackedStringArray(["TR-030", "TR-031"])
+	assert_eq(_combo(s, 0, "TRC-001"), "once per turn")
+	assert_eq(engine.table_combo_options(s, 0).size(), 0)
+	s.abilities_used.clear()
+	assert_eq(_combo(s, 0, "TRC-001"), "", "a new turn")
+	# Not out of turn, and not a combo of played cards.
+	s.player(0).assists = PackedStringArray(["TR-030", "TR-031"])
+	s.abilities_used.clear()
+	s.to_act = 1
+	assert_eq(engine.apply(s, Move.make(Move.TABLE_COMBO, 0, {"combo": "TRC-001"})), "not your turn")
+	assert_ne(_combo(s, 0, "TA-001"), "")
+
+
+func test_the_equipment_of_a_table_combo_is_on_one_hero() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 2, 2)
+	a.equipment.append("TR-033")
+	b.equipment.append("TR-034")
+	assert_ne(_combo(s, 0, "TRC-002"), "", "one blade each: no combo")
+	b.equipment.clear()
+	a.equipment.append("TR-034")
+	assert_eq(_combo(s, 0, "TRC-002"), "")
+
+
+func test_a_table_combo_that_stays_lasts_while_its_hero_holds_every_part() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment = PackedStringArray(["TR-033", "TR-034"])
+	var rng: int = engine.stat(s, a, "rng")
+	assert_eq(_combo(s, 0, "TRC-002"), "")
+	assert_eq(engine.stat(s, a, "rng"), rng + 1)
+	assert_eq(s.player(0).table_combos.size(), 1)
+	assert_true(a.equipment.has("TR-033") and a.equipment.has("TR-034"), "the blades stay")
+	assert_eq(_combo(s, 0, "TRC-002"), "that combo is already in play")
+	# It is there next turn too, and a save keeps it.
+	s.abilities_used.clear()
+	var again: GameState = GameState.from_dict(s.to_dict())
+	assert_eq(engine.stat(again, again.hero(ALPHA), "rng"), rng + 1)
+	# One blade gone: the combo is gone, and getting the blade back does not bring it back.
+	engine.remove_equipment(s, a, "TR-034")
+	assert_eq(engine.apply(s, Move.make(Move.PASS, 0)), "")
+	assert_eq(s.player(0).table_combos.size(), 0)
+	assert_eq(engine.stat(s, a, "rng"), rng)
+	assert_eq(_events(s, "table_combo_lost").size(), 1)
+	a.equipment.append("TR-034")
+	assert_eq(engine.stat(s, a, "rng"), rng, "it has to be paid again")
+	s.player(0).energy = 10
+	assert_eq(_combo(s, 0, "TRC-002"), "")
+	assert_eq(engine.stat(s, a, "rng"), rng + 1)
+
+
+func test_two_played_cards_never_make_a_table_combo() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-030"), "")
+	assert_eq(_play(s, 0, "TR-031"), "")
+	assert_eq(s.pending.filter(func(d: Dictionary) -> bool: return str(d.get("type", "")) == RulesEngine.DECISION_COMBO).size(), 0)
+
+
+# --- meals (GDD 10, 2026-12-26) ------------------------------------------------------------------------
+
+func _meal(s: GameState, kind: String, dir: int, far: int, cook: String = ALPHA) -> CoreState:
+	var c: CoreState = engine.place_meal(s, s.hero(cook), kind, s.hero(cook).hex + Hex.DIRECTIONS[dir] * far)
+	assert_not_null(c, "a meal %d from its cook" % far)
+	return c
+
+
+func test_a_card_puts_two_meals_of_the_players_choice_in_range() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["Meat", "Spicy Curry", "Dessert"])
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(str(_ask(s).get("kind", "")), "hex")
+	var first: Vector2i = a.hex + Hex.DIRECTIONS[0] * 2
+	assert_true(JsonUtil.as_array(_ask(s)["options"]).has(Hex.to_json(first)))
+	assert_false(JsonUtil.as_array(_ask(s)["options"]).has(Hex.to_json(a.hex + Hex.DIRECTIONS[0] * 5)), "out of range")
+	assert_eq(_choose(s, 0, Hex.to_json(first)), "")
+	assert_eq(_choose(s, 0, 2), "")
+	assert_false(JsonUtil.as_array(_ask(s)["options"]).has(Hex.to_json(first)), "the first meal lies there")
+	assert_eq(_choose(s, 0, Hex.to_json(a.hex + Hex.DIRECTIONS[3] * 1)), "")
+	var meals: Array[CoreState] = engine.meals_of(s, 0)
+	assert_eq(meals.size(), 2)
+	assert_eq(meals[0].special, CoreState.CURRY)
+	assert_eq(meals[1].special, CoreState.DESSERT)
+	assert_eq(meals[0].cook, ALPHA)
+	assert_eq(meals[0].hex, first)
+	assert_true(s.pending.is_empty())
+	assert_eq(CoreState.from_dict(meals[0].to_dict()).cook, ALPHA, "a save keeps the cook")
+
+
+func test_a_player_has_two_meals_on_the_table_at_most() -> void:
+	var s: GameState = _state()
+	_meal(s, CoreState.MEAT, 0, 2)
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "")
+	assert_eq(_choose(s, 0, 0), "")
+	assert_eq(_choose(s, 0, Hex.to_json(s.hero(ALPHA).hex + Hex.DIRECTIONS[3] * 2)), "")
+	assert_true(s.pending.is_empty(), "one more fitted, the second is not asked for")
+	assert_eq(engine.meals_of(s, 0).size(), 2)
+	var energy: int = s.player(0).energy
+	assert_string_contains(_play(s, 0, "TR-041", ALPHA), "already have 2 Meals")
+	assert_eq(s.player(0).energy, energy, "not played, not paid")
+	assert_null(engine.place_meal(s, s.hero(ALPHA), CoreState.MEAT, s.hero(ALPHA).hex + Hex.DIRECTIONS[1] * 2))
+	# The other player's meals are counted apart.
+	_near(s, ECHO, ALPHA, 0, 6)
+	assert_not_null(engine.place_meal(s, s.hero(ECHO), CoreState.MEAT, s.hero(ECHO).hex + Hex.DIRECTIONS[0]))
+
+
+func test_whoever_touches_a_meal_first_eats_it() -> void:
+	var s: GameState = _state()
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 5)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 3, 5)
+	# Meat: an opponent eats it as well as a friend.
+	var meat: CoreState = _meal(s, CoreState.MEAT, 0, 2)
+	e.hp -= 5
+	assert_eq(str(engine.core_touch(s, meat.id, e.id)["what"]), "take")
+	assert_true(JsonUtil.as_bool(engine.core_touch(s, meat.id, e.id)["gone"]), "it takes no room on the hero")
+	engine.pick_core(s, e, meat)
+	assert_eq(e.hp, engine.max_hp(s, e) - 5 + RulesEngine.MEAL_HEAL)
+	assert_false(s.cores.has(meat))
+	assert_eq(e.cores.size(), 0)
+	# Spicy Curry: Power for the turn.
+	var curry: CoreState = _meal(s, CoreState.CURRY, 0, 2)
+	var pwr: int = engine.stat(s, b, "pwr")
+	engine.pick_core(s, b, curry)
+	assert_eq(engine.stat(s, b, "pwr"), pwr + 1000)
+	assert_eq(JsonUtil.as_int(b.turn_bonus.get("pwr", 0)), 1000, "this turn")
+	# Dessert: the player of the hero that ate it draws.
+	var dessert: CoreState = _meal(s, CoreState.DESSERT, 0, 2)
+	var hand: int = s.player(1).hand.size()
+	var own: int = s.player(0).hand.size()
+	engine.pick_core(s, e, dessert)
+	assert_eq(s.player(1).hand.size(), hand + 1)
+	assert_eq(s.player(0).hand.size(), own)
+	assert_eq(_events(s, "meal_eaten").size(), 3)
+	assert_eq(engine.meals_of(s, 0).size(), 0)
+
+
+func test_the_cook_serves_the_nearest_friendly_hero_in_range() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 3, 3)
+	var c: HeroState = _near(s, CHARLIE, ALPHA, 1, 2)
+	_near(s, ECHO, ALPHA, 0, 1)
+	var meat: CoreState = _meal(s, CoreState.MEAT, 5, 2)
+	b.hp -= 4
+	c.hp -= 4
+	a.hp -= 4
+	var touch: Dictionary = engine.core_touch(s, meat.id, ALPHA)
+	assert_eq(str(touch["what"]), "serve")
+	assert_eq(JsonUtil.as_array(touch["friends"]), [BRAVO, CHARLIE])
+	assert_eq(JsonUtil.as_int(touch["reach"]), engine.stat(s, a, "rng"))
+	engine.pick_core(s, a, meat)
+	assert_eq(c.hp, engine.max_hp(s, c) - 2, "the nearer friend eats")
+	assert_eq(b.hp, engine.max_hp(s, b) - 4)
+	assert_eq(a.hp, engine.max_hp(s, a) - 4, "the cook does not eat its own meal")
+	assert_eq(str(_events(s, "meal_served")[0]["hero"]), CHARLIE)
+	# What the table saw as the ball touched it counts before where the heroes lie afterwards.
+	var curry: CoreState = _meal(s, CoreState.CURRY, 5, 2)
+	var roll := RollOutcome.new()
+	roll.core_touches.append({"core": curry.id, "ball": ALPHA, "near": [], "to": BRAVO})
+	engine._note_served(roll)
+	engine.pick_core(s, a, curry)
+	assert_eq(JsonUtil.as_int(b.turn_bonus.get("pwr", 0)), 1000)
+	engine._served.clear()
+
+
+func test_a_meal_stays_when_its_cook_has_nobody_to_serve() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	_near(s, BRAVO, ALPHA, 3, 6)
+	var meat: CoreState = _meal(s, CoreState.MEAT, 0, 2)
+	var at: Vector2i = meat.hex
+	a.hp -= 4
+	engine.pick_core(s, a, meat)
+	assert_true(s.cores.has(meat), "it stays")
+	assert_eq(meat.hex, at)
+	assert_eq(a.hp, engine.max_hp(s, a) - 4)
+	assert_eq(_events(s, "meal_left").size(), 1)
+	# The cook stops right on it: the meal moves to a free hex beside the ball.
+	a.hex = at
+	engine.land_on_cores(s, a)
+	assert_true(s.cores.has(meat))
+	assert_eq(Hex.distance(meat.hex, a.hex), 1)
+	# Another hero of its player is not a cook: it eats.
+	var b: HeroState = s.hero(BRAVO)
+	b.hp -= 3
+	b.hex = meat.hex
+	engine.land_on_cores(s, b)
+	assert_false(s.cores.has(meat))
+	assert_eq(b.hp, engine.max_hp(s, b) - 1)
+
+
+func test_a_helper_puts_a_random_meal_in_the_cooks_range_as_the_turn_ends() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).assists.append("TR-042")
+	engine.fx.fire_phase(s, GameState.PHASE_END)
+	var meals: Array[CoreState] = engine.meals_of(s, 0)
+	assert_eq(meals.size(), 1)
+	assert_true(CoreState.MEALS.has(meals[0].special))
+	assert_true(engine.reaches_hex(s, a, meals[0].hex))
+	assert_eq(meals[0].cook, ALPHA)
+	engine.fx.fire_phase(s, GameState.PHASE_END)
+	engine.fx.fire_phase(s, GameState.PHASE_END)
+	assert_eq(engine.meals_of(s, 0).size(), 2, "two at most")
+	# The cook is not on the map: nothing.
+	s = _state()
+	s.player(0).assists.append("TR-042")
+	s.hero(ALPHA).zone = HeroState.ZONE_STRIP
+	engine.fx.fire_phase(s, GameState.PHASE_END)
+	assert_eq(engine.meals_of(s, 0).size(), 0)
 

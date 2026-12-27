@@ -40,6 +40,8 @@ var _setup_plans: Dictionary[String, SetupPlan] = {}
 ## it stopped (_resolve_mines): {"hero", "hex", "mines": [...], "touched"}. Never outlives one call of the engine.
 var _fired: Array[Dictionary] = []
 var _mine_hold: int = 0
+## Meals their cook touched in the roll being applied: core id -> [the hero the table saw get it].
+var _served: Dictionary = {}
 
 
 func _init(catalog_: CardCatalog) -> void:
@@ -471,7 +473,9 @@ func apply(s: GameState, m: Move) -> String:
 			if start_err.is_empty():
 				_continue(s)
 			return start_err
-		return _apply_decision(s, m)
+		var answered: String = _apply_decision(s, m)
+		_prune_table_combos(s)
+		return answered
 	var err: String = ""
 	match s.phase:
 		GameState.PHASE_SETUP_STAGES:
@@ -492,6 +496,7 @@ func apply(s: GameState, m: Move) -> String:
 			err = "no moves in phase %s" % s.phase
 	if err.is_empty():
 		_continue(s)
+	_prune_table_combos(s)
 	return err
 
 
@@ -710,6 +715,16 @@ func _apply_card_round_move(s: GameState, m: Move) -> String:
 			return err
 		# A core the ability took off comes back now, after the ability's own choices.
 		_queue_core_returns(s)
+		s.passed = PackedInt32Array()
+		s.to_act = _next_slot(s, s.to_act)
+		return ""
+	if m.type == Move.TABLE_COMBO:
+		if pass_only(s, m.player):
+			return PASS_ONLY_WHY
+		var err: String = table_combo_error(s, m.player, m.str_arg("combo"), m.str_arg("hero"))
+		if not err.is_empty():
+			return err
+		_fire_table_combo(s, m.player, catalog.get_card(m.str_arg("combo")), table_combo_hero(s, m.player, catalog.get_card(m.str_arg("combo")), m.str_arg("hero")))
 		s.passed = PackedInt32Array()
 		s.to_act = _next_slot(s, s.to_act)
 		return ""
@@ -1078,6 +1093,7 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 	s.pending_knockbacks.clear()
 	var causes: Dictionary[String, int] = _causes(s, o, movers)
 	var landed: Dictionary[String, bool] = {}
+	_note_served(o)
 	_mine_hold += 1
 	for r: RollResult in o.results:
 		_apply_companion_result(s, r)
@@ -1134,6 +1150,7 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 	# A thrown ball that passes through everything this turn (GHOST) is put down last, when the others lie where
 	# they stopped: on a taken hex or in a wall it sits on the nearest free hex (Marko 2026-12-09).
 	var ghosts: Array[RollResult] = []
+	_note_served(o)
 	# Mines the balls set off wait until every ball lies where it stopped.
 	_mine_hold += 1
 	for r: RollResult in o.results:
@@ -1910,9 +1927,131 @@ func place_arrow_core(s: GameState) -> CoreState:
 	return place_special_core(s, CoreState.ARROW, at)
 
 
+# --- meals (GDD 10, 2026-12-26) -------------------------------------------------------------------------
+# A cook's cards put meals on the table: special cores. Whoever touches one first eats it, friend or foe. The cook
+# does not eat: when it touches a meal, the nearest friendly hero in its Range gets it; with nobody near the meal
+# stays where it is. A player has MEAL_CAP meals on the table at most.
+
+const MEAL_CAP: int = 2
+const MEAL_HEAL: int = 2
+const MEAL_POWER: int = 1000
+
+
+## What the table saw of meals in this roll: who got each meal its cook touched ("to" of a core touch).
+func _note_served(o: RollOutcome) -> void:
+	_served.clear()
+	for t: Dictionary in o.core_touches:
+		if t.has("to"):
+			_served[str(t.get("core", ""))] = [str(t["to"])]
+
+
+## The meals on the table that heroes of `slot` cooked.
+func meals_of(s: GameState, slot: int) -> Array[CoreState]:
+	var out: Array[CoreState] = []
+	for c: CoreState in s.cores:
+		if c.is_meal() and c.place == CoreState.ON_FIELD and c.owner == slot:
+			out.append(c)
+	return out
+
+
+## The empty hexes in the cook's Range a meal may be put on.
+func meal_spots(s: GameState, cook: HeroState) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if cook == null or not cook.is_on_map():
+		return out
+	for a: Vector2i in s.map().cells():
+		if special_core_spot_error(s, a).is_empty() and reaches_hex(s, cook, a):
+			out.append(a)
+	return out
+
+
+## Puts a meal of `kind` on `a`. Null when the hex will not do or its player has MEAL_CAP meals lying already.
+func place_meal(s: GameState, cook: HeroState, kind: String, a: Vector2i) -> CoreState:
+	if cook == null or not CoreState.MEALS.has(kind) or meals_of(s, cook.owner).size() >= MEAL_CAP or not meal_spots(s, cook).has(a):
+		return null
+	s.specials_made += 1
+	var c := CoreState.new()
+	c.id = "special:%d" % s.specials_made
+	c.special = kind
+	c.owner = cook.owner
+	c.cook = cook.id
+	c.place = CoreState.ON_FIELD
+	c.hex = a
+	c.face_up = true
+	s.cores.append(c)
+	s.event("meal_placed", {"core": c.id, "kind": kind, "hex": Hex.to_json(a), "cook": cook.id, "player": cook.owner})
+	return c
+
+
+## A random meal on a random empty hex in the cook's Range (null: no room for one).
+func random_meal(s: GameState, cook: HeroState) -> CoreState:
+	var spots: Array[Vector2i] = meal_spots(s, cook)
+	if spots.is_empty() or meals_of(s, cook.owner).size() >= MEAL_CAP:
+		return null
+	var kind: String = CoreState.MEALS[s.random_int(CoreState.MEALS.size())]
+	return place_meal(s, cook, kind, spots[s.random_int(spots.size())])
+
+
+## Who gets the meal its cook has just touched: the nearest friendly hero in the cook's Range, null when there is
+## none. `near`: what the table saw as the ball touched it (the friendly balls in Range, nearest first); without it
+## the heroes are judged where they lie now, and of two as near the one with less HP eats.
+func meal_guest(s: GameState, cook: HeroState, near: Array = []) -> HeroState:
+	for id: Variant in near:
+		var seen: HeroState = s.hero(str(id))
+		if seen != null and seen != cook and seen.owner == cook.owner and not seen.is_ko():
+			return seen
+	if not near.is_empty() or not cook.is_on_map():
+		return null
+	var best: HeroState = null
+	for h: HeroState in s.heroes_of(cook.owner):
+		if h == cook or not h.is_on_map() or h.is_hidden() or not in_range(s, cook, h):
+			continue
+		if best == null or Hex.distance(cook.hex, h.hex) < Hex.distance(cook.hex, best.hex) \
+				or (Hex.distance(cook.hex, h.hex) == Hex.distance(cook.hex, best.hex) and h.hp < best.hp):
+			best = h
+	return best
+
+
+## The friendly heroes a cook could serve and how far it reaches, for the table (it knows where the balls are as
+## the cook's ball touches the meal): {"friends": [hero ids], "reach": hexes}.
+func meal_service(s: GameState, cook: HeroState) -> Dictionary:
+	var friends: Array = []
+	for h: HeroState in s.heroes_of(cook.owner):
+		if h != cook and h.is_on_map() and not h.is_hidden():
+			friends.append(h.id)
+	return {"friends": friends, "reach": stat(s, cook, "rng")}
+
+
+## Hero `h` touched meal `c`. Its cook serves it (false when nobody is near: the meal stays); anyone else eats it.
+func _take_meal(s: GameState, h: HeroState, c: CoreState) -> bool:
+	var eater: HeroState = h
+	if c.cook == h.id:
+		eater = meal_guest(s, h, JsonUtil.as_array(_served.get(c.id, [])))
+		if eater == null:
+			s.event("meal_left", {"core": c.id, "kind": c.special, "cook": h.id, "hex": Hex.to_json(c.hex)})
+			return false
+		s.event("meal_served", {"core": c.id, "kind": c.special, "cook": h.id, "hero": eater.id})
+	s.cores.erase(c)
+	c.place = CoreState.UNPLACED
+	s.event("meal_eaten", {"core": c.id, "kind": c.special, "hero": eater.id, "cook": c.cook, "hex": Hex.to_json(c.hex), "served": eater != h})
+	match c.special:
+		CoreState.MEAT:
+			heal(s, eater, MEAL_HEAL)
+			s.event("heal", {"hero": eater.id, "amount": MEAL_HEAL, "hp": eater.hp, "by": "meal"})
+		CoreState.CURRY:
+			eater.add_bonus(eater.turn_bonus, "pwr", MEAL_POWER)
+			s.event("buff", {"hero": eater.id, "stat": "pwr", "amount": MEAL_POWER, "by": "meal"})
+		CoreState.DESSERT:
+			draw(s, s.player(eater.owner), 1)
+	return true
+
+
 ## A hero picked up (or an effect activated) a special core: it does its one thing and is removed. It takes no slot
 ## and never goes to the inventory. A trap on it (Life Giver) springs like on any core.
 func _use_special_core(s: GameState, h: HeroState, c: CoreState) -> void:
+	if c.is_meal():
+		_take_meal(s, h, c)
+		return
 	var was: String = c.special
 	s.event("special_core_used", {"core": c.id, "kind": was, "hero": h.id, "hex": Hex.to_json(c.hex), "turned": c.turned})
 	if c.turned:
@@ -2077,6 +2216,7 @@ func _continue(s: GameState) -> void:
 	while not s.is_over() and guard < 64:
 		guard += 1
 		_sync_companions(s)
+		_prune_table_combos(s)
 		_drop_held_hits(s)
 		for st: StageState in s.stages:
 			_leave_glass(s, s.hero(st.glass_hero), -1)
@@ -3238,12 +3378,17 @@ func _carry_core(s: GameState, h: HeroState, c: CoreState, touched: bool = true)
 ## Spent cores: a core lying under hero `h` (it could not take it) is pushed to the nearest free hex, the one
 ## farthest from the ball's centre.
 func _push_cores_from_under(s: GameState, h: HeroState) -> void:
-	if not s.settings.spent_cores() or h == null or not h.is_on_map():
+	if h == null or not h.is_on_map():
 		return
 	for a: Vector2i in s.footprint(h):
 		var c: CoreState = s.core_at(a)
 		# A core in its crystal stays where it is: the ball lies over it.
-		if c == null or not c.special.is_empty() or c.locked:
+		if c == null or c.locked:
+			continue
+		# A meal its cook stopped on with nobody to serve moves beside the ball; any other special core is used by
+		# the touch, and with worn cores a ball takes every core it stops on.
+		var plate: bool = c.is_meal() and c.cook == h.id
+		if not plate and (not s.settings.spent_cores() or not c.special.is_empty()):
 			continue
 		var from: Vector2i = c.hex
 		var to: Vector2i = _farthest(_core_spots_near(s, c, from), h.hex, from)
@@ -3564,9 +3709,15 @@ func core_touch(s: GameState, cid: String, hero_id: String, taken: int = 0) -> D
 	var h: HeroState = s.hero(hero_id)
 	if c == null or h == null or c.place != CoreState.ON_FIELD or c.locked or c.fell_from == h.id:
 		return {"what": "over"}
+	if c.is_meal() and c.cook == h.id:
+		# The cook serves: the table finds the nearest of those friends within reach of the cook as it touches the meal
+		# (CoreField), and the ball rolls over a meal nobody is near enough to get.
+		var service: Dictionary = meal_service(s, h)
+		service["what"] = "serve"
+		return service
 	if not c.special.is_empty():
-		# A Ladybug or an Arrow takes no slot: it is used at once.
-		return {"what": "take", "ball": "", "gone": true, "kinds": []}
+		# A Ladybug, an Arrow or a meal takes no slot: it is used at once.
+		return {"what": "take", "ball": "", "gone": true, "kinds": [], "special": c.special}
 	if h.cores.size() + taken >= s.settings.core_cap():
 		return {"what": "push"}
 	var kinds: Array = mines_under(s, cid).map(func(m: Dictionary) -> String: return str(m.get("kind", "")))
@@ -5819,6 +5970,137 @@ func _accept_combo(s: GameState, slot: int, d: Dictionary, option: Dictionary) -
 			_run_play_effect(s, slot, lead[0] if not lead.is_empty() else null, combo, e, s.battle_index)
 	_queue_core_returns(s)
 	return ""
+
+
+# --- Table combos (GDD 10, 2026-12-26) ---------------------------------------------------------------
+# "You have every part on the table: pay and fire, once a turn." The parts are two or three cards already in
+# play: Assists of the player and Equipment on one of its heroes. Firing is a move of the card round, in any
+# phase that has one. The cards stay unless the combo's own text sends them away.
+
+## Are the combo's cards all in play for `slot`, its Equipment all on `h`?
+func table_combo_parts_on(s: GameState, slot: int, combo: CardDef, h: HeroState) -> bool:
+	var p: PlayerState = s.player(slot)
+	for cid: String in combo.ingredients:
+		var part: CardDef = catalog.get_card(cid)
+		if part == null:
+			return false
+		if part.type == "Equipment":
+			if h == null or not h.equipment.has(cid):
+				return false
+		elif not p.assists.has(cid):
+			return false
+	return true
+
+
+## The hero a table combo of `slot` is for: the one that wears its Equipment; with no Equipment in it, the hero
+## asked for, or the activated one. Null when its cards are not all on the table.
+func table_combo_hero(s: GameState, slot: int, combo: CardDef, asked: String = "") -> HeroState:
+	if combo == null or combo.type != "Combo" or combo.combo_kind != "table":
+		return null
+	var worn: bool = false
+	for cid: String in combo.ingredients:
+		var part: CardDef = catalog.get_card(cid)
+		worn = worn or (part != null and part.type == "Equipment")
+	var first: HeroState = null
+	for h: HeroState in s.heroes_of(slot):
+		if not h.is_on_map() or h.is_hidden() or not table_combo_parts_on(s, slot, combo, h):
+			continue
+		if h.id == asked:
+			return h
+		if first == null or (not worn and h.id == str(s.active.get(slot, ""))):
+			first = h
+	return first if asked.is_empty() or worn else null
+
+
+static func _table_combo_key(slot: int, combo: CardDef) -> String:
+	return "table_combo|%d|%s" % [slot, combo.id]
+
+
+## Does the combo stay in play after it fires (any line that is not a PLAY line)?
+static func table_combo_stays(combo: CardDef) -> bool:
+	for e: FxEffect in combo.effects:
+		if e.when != "PLAY":
+			return true
+	return false
+
+
+func table_combo_active(s: GameState, slot: int, combo_id: String) -> bool:
+	for held: Dictionary in s.player(slot).table_combos:
+		if str(held.get("combo", "")) == combo_id:
+			return true
+	return false
+
+
+## Why `slot` cannot fire the table combo now ("" when it can).
+func table_combo_error(s: GameState, slot: int, combo_id: String, hero_id: String = "") -> String:
+	var combo: CardDef = catalog.get_card(combo_id)
+	if combo == null or combo.type != "Combo" or combo.combo_kind != "table" or not combo.is_ready():
+		return "that is not a table combo"
+	var h: HeroState = table_combo_hero(s, slot, combo, hero_id)
+	if h == null:
+		return "not all of its cards are on the table"
+	if table_combo_active(s, slot, combo.id):
+		return "that combo is already in play"
+	if s.abilities_used.has(_table_combo_key(slot, combo)):
+		return "once per turn"
+	var cost: int = combo_cost(s, slot, combo)
+	if s.player(slot).energy < cost:
+		return "not enough energy (%d, costs %d)" % [s.player(slot).energy, cost]
+	var heroes: Array[HeroState] = [h]
+	if not _combo_payable(s, slot, combo, heroes):
+		return "the hero cannot pay the combo's additional cost"
+	return _play_blocker(s, slot, h, combo)
+
+
+## The table combos `slot` could fire now: {"combo", "hero", "cost", "cards"}. The HUD shows each as a card
+## with a price beside the hand; nothing is said about a combo that lacks a part.
+func table_combo_options(s: GameState, slot: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if s.player(slot) == null:
+		return out
+	for combo: CardDef in catalog.of_type("Combo"):
+		if combo.combo_kind != "table" or not table_combo_error(s, slot, combo.id).is_empty():
+			continue
+		out.append({"combo": combo.id, "hero": table_combo_hero(s, slot, combo).id, "cost": combo_cost(s, slot, combo), "cards": Array(combo.ingredients)})
+	return out
+
+
+func _fire_table_combo(s: GameState, slot: int, combo: CardDef, h: HeroState) -> void:
+	var p: PlayerState = s.player(slot)
+	var cost: int = combo_cost(s, slot, combo)
+	p.energy -= cost
+	s.abilities_used.append(_table_combo_key(slot, combo))
+	var stays: bool = table_combo_stays(combo)
+	s.event("table_combo", {"combo": combo.id, "player": slot, "hero": h.id, "cards": Array(combo.ingredients), "extra": cost, "stays": stays})
+	# In play before its PLAY lines run: a line that sends a part away ends it at once.
+	if stays:
+		p.table_combos.append({"combo": combo.id, "hero": h.id})
+	for k: String in combo.bonus:
+		h.add_bonus(h.phase_bonus if s.phase == GameState.PHASE_BATTLE else h.turn_bonus, k, combo.bonus[k])
+	for e: FxEffect in combo.effects:
+		if e.when == "PLAY":
+			_run_play_effect(s, slot, h, combo, e, s.battle_index if s.phase == GameState.PHASE_BATTLE else -1)
+	_queue_core_returns(s)
+	_prune_table_combos(s)
+	if stays:
+		clamp_hp(s, h)
+		_resize(s, h)
+
+
+## A table combo in play ends the moment one of its cards leaves the table or its hero does: to have it again
+## the player pays again.
+func _prune_table_combos(s: GameState) -> void:
+	for p: PlayerState in s.players:
+		for held: Dictionary in p.table_combos.duplicate():
+			var combo: CardDef = catalog.get_card(str(held.get("combo", "")))
+			var h: HeroState = s.hero(str(held.get("hero", "")))
+			if combo != null and h != null and h.is_on_map() and table_combo_parts_on(s, p.slot, combo, h):
+				continue
+			p.table_combos.erase(held)
+			s.event("table_combo_lost", {"combo": held.get("combo", ""), "player": p.slot, "hero": held.get("hero", "")})
+			if h != null:
+				clamp_hp(s, h)
+				_resize(s, h)
 
 
 ## The extra energy a combo costs this player now ("Your combos cost 2 Energy less").

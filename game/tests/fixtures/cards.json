@@ -1345,6 +1345,20 @@
       ],
       "text": "x",
       "fx": "PREROLL: MOVE_STAGE 5"
+    },
+    {
+      "id": "TC-010",
+      "name": "Table Trick",
+      "type": "Combo",
+      "ingredients": [
+        "TA-030",
+        "TA-020"
+      ],
+      "extraCost": 2,
+      "introducedIn": "TA",
+      "comboKind": "table",
+      "text": "Helper One goes to your graveyard. Each Opponent\u0027s Hero in your Hero\u0027s Range takes 2 DMG.",
+      "fx": "PLAY RANGE: DISCARD_PART {Helper One}; DAMAGE ALL_ENEMY_IN_RANGE 2"
     }
   ]
 }
