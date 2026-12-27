@@ -48,6 +48,7 @@ export const VERBS = {
   // The card rework of 2026-12-26: game/docs/fx-keywords.md, "Words that came with the card rework".
   SCATTER_CORES: [false, 0], SALVO: [false, 0], KEEP_TOKENS: [false, 2], DISCARD_PART: [false, 1],
   MEAL: [false, 1], MEAL_PICK: [false, 0], MEAL_HEX: [false, 0],
+  SHOT: [false, 1], ANY_COLOR: [false, 1], BAN_TAG: [false, 1], STOP_MOVES: [false, 3],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];

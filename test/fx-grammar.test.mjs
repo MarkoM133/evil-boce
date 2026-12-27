@@ -248,6 +248,10 @@ test('the words that came with the card rework read (2026-12-26)', () => {
     'PASSIVE: BUFF SELF RNG 1',
     'POSTROLL RANGE: MEAL 2',
     'END: MEAL RANDOM FOR {Alpha}',
+    'POSTROLL ONCE OPTIONAL: SHOT 1 FROM {Alpha}',
+    'PASSIVE: ANY_COLOR {Sage}',
+    'PASSIVE: BAN_TAG {Lightning}',
+    'PASSIVE: STOP_MOVES {Echo} 5 2',
   ]) assert.equal(lineProblem(line), '', line);
   assert.match(lineProblem('PASSIVE: KEEP_TOKENS {Round}'), /needs 2 more/);
   assert.match(lineProblem('CORE_SPENT: BUFF SELF PWR 1000'), /is not a WHEN/);

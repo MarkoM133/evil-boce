@@ -26,6 +26,10 @@ const DECISION_COMBO: String = "combo_offer"
 const DECISION_DROP_CORE: String = "drop_core"
 ## Mines: turn 3, 6, 9 ..., the player has fewer than its two and plants one now: answered with `plant_mine {core, kind}`.
 const DECISION_PLANT_MINE: String = "plant_mine"
+## An opponent's card or ability would move a hero near a hero this player's card guards (STOP_MOVES): {"card": what
+## was played, "by": who played it, "guard": the guarding card, "cost": Energy}. Answered with `choose {value: true}`
+## to pay and stop it, or `pass`.
+const DECISION_STOP: String = "stop_offer"
 
 var catalog: CardCatalog
 ## Card effects (docs/fx-keywords.md).
@@ -838,6 +842,27 @@ func _apply_decision(s: GameState, m: Move) -> String:
 			# effect has nothing more to ask, not at the next phase.
 			if not s.pending.any(func(x: Dictionary) -> bool: return str(x.get("type", "")) == FxRuntime.DECISION_CHOOSE):
 				_queue_core_returns(s)
+		DECISION_STOP:
+			if m.type != Move.CHOOSE and m.type != Move.PASS:
+				return "pay to stop it, or pass"
+			var pays: bool = m.type == Move.CHOOSE and JsonUtil.as_bool(m.data.get("value", false))
+			var price: int = JsonUtil.as_int(d.get("cost", 0))
+			if pays and s.player(who).energy < price:
+				return "not enough energy (%d, costs %d)" % [s.player(who).energy, price]
+			s.pending.pop_front()
+			var by: int = JsonUtil.as_int(d.get("by", -1), -1)
+			if pays:
+				s.player(who).energy -= price
+				s.event("card_stopped", {"card": d.get("card", ""), "by": by, "guard": d.get("guard", ""), "player": who, "cost": price, "what": d.get("what", "card")})
+			elif str(d.get("what", "")) == "ability":
+				var again: FxEffect = FxEffect.parse_line(str(d.get("fx", "")))
+				if again != null:
+					var failed: String = fx.run(s, JsonUtil.as_dict(d.get("ctx", {})), again)
+					if not failed.is_empty():
+						s.event("fx_skipped", {"card": d.get("card", ""), "why": failed})
+				_queue_core_returns(s)
+			else:
+				_run_play_effects(s, by, s.hero(str(d.get("hero", ""))), catalog.get_card(str(d.get("card", ""))), JsonUtil.as_int(d.get("battle", -1), -1), true)
 		DECISION_ROLL_OFFER:
 			var err: String = _answer_roll_offer(s, offer, m)
 			if not err.is_empty():
@@ -1007,7 +1032,7 @@ func _offer_roll_effects(s: GameState) -> void:
 				var card: CardDef = catalog.get_card(cid)
 				if card == null or not card.is_ready() or _play_phase(card) != "ROLL":
 					continue
-				if hero_card != null and not card.plays_for_color(hero_card.color):
+				if hero_card != null and not plays_for(s, card, h):
 					continue
 				if hero_card != null and not JsonUtil.as_bool(FirstTag.play_verdict(catalog, card, hero_card, stat_card(h), gained_tags(s, h))["ok"]):
 					continue
@@ -5490,6 +5515,9 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 		return "playable only when your hero would be KO'd"
 	elif not phase_lock.is_empty() and phase_lock != s.phase.to_upper():
 		return "playable in the %s phase" % phase_lock.to_lower()
+	var banned: String = banned_by(s, slot, card)
+	if not banned.is_empty():
+		return banned
 	var same_colour: Array[HeroState] = []
 	if forced != null:
 		same_colour.append(forced)
@@ -5502,8 +5530,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			return "no hero to play cards for"
 		# A colorless card is for a hero of any colour (its bonus is worked out per hero).
 		for h: HeroState in context:
-			var hc: CardDef = catalog.get_card(h.card_id)
-			if hc != null and card.plays_for_color(hc.color):
+			if plays_for(s, card, h):
 				same_colour.append(h)
 		if same_colour.is_empty():
 			if s.phase == GameState.PHASE_BATTLE:
@@ -5972,6 +5999,95 @@ func _accept_combo(s: GameState, slot: int, d: Dictionary, option: Dictionary) -
 	return ""
 
 
+# --- the card rework of 2026-12-26: colours, a banned tag, a shot, a stopped move ------------------------
+
+## May `card` be played for `h` as far as colour goes: its own colour, a colorless card, or a tag a card on the
+## hero lets it play in any colour ("X can play {Sage} cards of any color.").
+func plays_for(s: GameState, card: CardDef, h: HeroState) -> bool:
+	var hc: CardDef = catalog.get_card(h.card_id)
+	return hc != null and (card.plays_for_color(hc.color) or fx.tag_passive(s, h, "ANY_COLOR", card))
+
+
+## Why `slot` may not play `card` in the battle being fought ("" when it may): a hero of the other side in it
+## bans the card's tag ("{Lightning} cards can't be played in a Battle against this Hero.").
+func banned_by(s: GameState, slot: int, card: CardDef) -> String:
+	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
+		return ""
+	for id: String in JsonUtil.as_strings(s.battles[s.battle_index].get("heroes", [])):
+		var h: HeroState = s.hero(id)
+		if h != null and s.team_of(h.owner) != s.team_of(slot) and fx.tag_passive(s, h, "BAN_TAG", card):
+			return "that card can't be played in a battle against %s" % hero_name(h)
+	return ""
+
+
+## Is there nothing between hexes `a` and `b` on the straight line from one to the other: no wall, no hero but
+## those in `but`, no companion?
+func clear_line(s: GameState, a: Vector2i, b: Vector2i, but: Array[HeroState] = []) -> bool:
+	var n: int = Hex.distance(a, b)
+	for i: int in range(1, n):
+		var t: float = float(i) / float(n)
+		var at: Vector2i = Hex.cube_round(a.x + (b.x - a.x) * t + 0.000001, a.y + (b.y - a.y) * t + 0.000002)
+		var on: HeroState = s.hero_at(at)
+		if s.wall_at(at) or s.companion_at(at) != null or (on != null and not but.has(on)):
+			return false
+	return true
+
+
+## The heroes a shot from `from` can hit: every other hero on the map with a clear straight line to it, friend or
+## foe ("The first Hero it hits takes 1 DMG, friendly or not.").
+func shot_targets(s: GameState, from: HeroState) -> Array[HeroState]:
+	var out: Array[HeroState] = []
+	if from == null or not from.is_on_map():
+		return out
+	for h: HeroState in s.heroes:
+		var ends: Array[HeroState] = [from, h]
+		if h != from and h.is_on_map() and not h.is_hidden() and clear_line(s, from.hex, h.hex, ends):
+			out.append(h)
+	return out
+
+
+## A card in play of an opponent of `slot` that stops moves near its hero (STOP_MOVES), when these effects could
+## move a hero within its reach and its player has the Energy: {"player", "guard", "cost"}; {} when there is none.
+## Where the heroes stand before anything moves is what counts.
+func _stop_guard(s: GameState, slot: int, ctx: Dictionary, effects: Array) -> Dictionary:
+	var moved: Array[HeroState] = []
+	var looked: bool = false
+	for src: Dictionary in fx.sources(s):
+		var owner: int = JsonUtil.as_int(src["player"], -1)
+		if owner < 0 or s.team_of(owner) == s.team_of(slot):
+			continue
+		var guard: CardDef = src["card"]
+		for e: FxEffect in guard.effects_when("PASSIVE"):
+			for a: Dictionary in e.actions:
+				if str(a["verb"]) != "STOP_MOVES":
+					continue
+				var args: PackedStringArray = a["args"]
+				if s.player(owner).energy < args[2].to_int():
+					continue
+				if not looked:
+					looked = true
+					moved = fx.could_move(s, ctx, effects)
+				for near: HeroState in s.heroes_of(owner):
+					if not near.is_on_map() or not hero_is(s, near, args[0]):
+						continue
+					for h: HeroState in moved:
+						if Hex.distance(h.hex, near.hex) <= args[1].to_int():
+							return {"player": owner, "guard": guard.id, "cost": args[2].to_int()}
+	return {}
+
+
+## Asks the guarding player (see _stop_guard) before these effects run; `later` is what the answer needs to run them
+## after all. True when it asked: the effects wait for the answer.
+func stop_offer(s: GameState, slot: int, ctx: Dictionary, effects: Array, later: Dictionary) -> bool:
+	var guard: Dictionary = _stop_guard(s, slot, ctx, effects)
+	if guard.is_empty():
+		return false
+	var d: Dictionary = {"type": DECISION_STOP, "player": guard["player"], "by": slot, "card": ctx.get("card", ""), "guard": guard["guard"], "cost": guard["cost"]}
+	d.merge(later)
+	s.pending.append(d)
+	return true
+
+
 # --- Table combos (GDD 10, 2026-12-26) ---------------------------------------------------------------
 # "You have every part on the table: pay and fire, once a turn." The parts are two or three cards already in
 # play: Assists of the player and Equipment on one of its heroes. Firing is a move of the card round, in any
@@ -6157,7 +6273,11 @@ func _requirement(s: GameState, slot: int, target: HeroState, card: CardDef) -> 
 
 ## Effects that happen as the card is played: PLAY ones, and phase ones on an Action
 ## (its WHEN only says when it may be played). "If you win" ones wait for the battle.
-func _run_play_effects(s: GameState, slot: int, target: HeroState, card: CardDef, battle: int = -1) -> void:
+func _run_play_effects(s: GameState, slot: int, target: HeroState, card: CardDef, battle: int = -1, asked: bool = false) -> void:
+	# A card in play of an opponent may stop a card that would move a hero near its own: asked before anything runs.
+	if not asked and stop_offer(s, slot, {"player": slot, "hero": target.id if target != null else "", "card": card.id, "stage": ""}, card.effects,
+			{"what": "card", "hero": target.id if target != null else "", "battle": battle}):
+		return
 	for e: FxEffect in card.effects:
 		_run_play_effect(s, slot, target, card, e, battle)
 	# A core the card took off comes back now, after the card's own choices.
@@ -6271,7 +6391,7 @@ func playable_heroes(s: GameState, slot: int, card: CardDef) -> Array[HeroState]
 	var out: Array[HeroState] = []
 	for h: HeroState in card_context_heroes(s, slot):
 		var hc: CardDef = catalog.get_card(h.card_id)
-		if hc == null or not card.plays_for_color(hc.color):
+		if hc == null or not plays_for(s, card, h):
 			continue
 		if JsonUtil.as_bool(FirstTag.play_verdict(catalog, card, hc, stat_card(h), gained_tags(s, h))["ok"]):
 			out.append(h)

@@ -171,6 +171,10 @@ const VERBS: Dictionary[String, Array] = {
 	"MEAL": [false, 1],         # MEAL <n|RANDOM> [FOR {Name}]  (n meals of the player's choice on empty hexes SELF reaches; RANDOM: a random meal on a random one; FOR: the cook is the player's hero called that)
 	"MEAL_PICK": [false, 0],    # MEAL_PICK  (which meal; written by the runtime)
 	"MEAL_HEX": [false, 0],     # MEAL_HEX  (where it goes; written by the runtime)
+	"SHOT": [false, 1],         # SHOT <n> [FROM {Name}]  (a shot in a straight line from SELF, or from the player's hero called that: the player picks a hero with nothing between them, friend or foe; it takes n DMG)
+	"ANY_COLOR": [false, 1],    # ANY_COLOR {Tag}  (passive: cards with the tag are played for this hero whatever their colour)
+	"BAN_TAG": [false, 1],      # BAN_TAG {Tag}  (passive: opponents play no card with the tag in a battle this hero is in)
+	"STOP_MOVES": [false, 3],   # STOP_MOVES {Name} <reach> <energy>  (passive, on an Assist: when an opponent's card or ability would move a hero within reach of the hero called that, its player may pay that much Energy and the card or ability has no effect)
 	"SALVO": [false, 0],        # SALVO  (on a token card: any number of it may be played as one play)
 	"KEEP_TOKENS": [false, 2],  # KEEP_TOKENS {Token name} <n>  (passive: the player's tokens called that stay at the end of the turn, n at most)
 }

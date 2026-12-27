@@ -497,6 +497,15 @@ activated one). Its lines read in two ways:
   one of its cards leaves the table or the hero does (event `table_combo_lost`); having the cards again does not
   bring it back, the player pays again.
 
+### A shot, colours, a banned tag, a stopped move
+
+| verb | effect |
+|---|---|
+| `SHOT <n> [FROM {Name}]` | "Aim a shot in a straight line from X. The first Hero it hits takes 1 DMG, friendly or not.": the player picks a hero with nothing between it and the shooter on the straight line from one to the other (a wall, another hero or a companion is in the way), friend or foe; it takes n DMG. The shooter is SELF, or with `FROM {Name}` the player's hero called that (an Assist's line). Not offered when nobody is in line. `POSTROLL ONCE OPTIONAL: SHOT 1 FROM {X}` |
+| `ANY_COLOR {Tag}` | passive, on a hero or a card on it: "X can play {Tag} cards of any color." The first tag rule still decides whether the card may go to that hero |
+| `BAN_TAG {Tag}` | passive, on a hero: "{Tag} cards can't be played in a Battle against this Hero." The other side plays no card with the tag in a battle this hero is in; its own side does |
+| `STOP_MOVES {Name} <reach> <energy>` | passive, on an Assist: "When an Opponent's card or ability would move a Hero who is within <reach> spaces of X, you may pay <energy> Energy. If you do, it has no effect." Before the card's lines or the ability run, the game asks the Assist's player (decision `stop_offer`: `choose {value: true}` pays, `pass` lets it through). Paid: the card or ability does nothing, though it was played, paid for and used. Asked only when the player has the Energy and one of the heroes the card could move (every hero a moving action could be pointed at: KNOCKBACK, MOVE, SWAP, TELEPORT, REWIND, JOIN, REVERSE_ROLL, MOVE_STAGE) stands within reach of X, X included, where they stand before anything moves. A throw is no card: nothing stops it |
+
 ### Meals
 
 A meal is a special core a cook's card puts on the table (`CoreState.MEAT`, `CURRY`, `DESSERT`; `cook` is the

@@ -296,6 +296,15 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 					best_v = evaluate(engine, after, slot)
 					best = m
 			return best
+		RulesEngine.DECISION_STOP:
+			# An opponent's card would move a hero near the one its card guards: pay when the table looks better
+			# without that card's effect than with it.
+			var stop: Move = Move.make(Move.CHOOSE, slot, {"value": true})
+			var stopped: GameState = _try(engine, s, stop)
+			var through: GameState = _try(engine, s, Move.make(Move.PASS, slot))
+			if stopped != null and (through == null or evaluate(engine, stopped, slot) > evaluate(engine, through, slot)):
+				return stop
+			return Move.make(Move.PASS, slot)
 		RulesEngine.DECISION_DAMAGE:
 			return _damage_split(engine, s, slot, d)
 		RulesEngine.DECISION_STAGE_ENERGY:

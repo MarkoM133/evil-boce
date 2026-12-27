@@ -383,6 +383,9 @@ func use_ability(s: GameState, slot: int, hero_id: String, card_id: String, inde
 				s.abilities_used.append(str(a["key"]))
 			var ctx: Dictionary = {"player": slot, "hero": hero_id if not hero_id.is_empty() else _acting_hero(s, slot), "card": card_id, "stage": ""}
 			s.event("ability", {"hero": hero_id, "card": card_id, "index": index})
+			# A card in play of an opponent may stop an ability that would move a hero near its own.
+			if engine.stop_offer(s, slot, ctx, [e], {"what": "ability", "fx": e.line, "ctx": ctx}):
+				return ""
 			# An Assist's "your Hero" with two of the player's heroes acting (both in the battle): the player picks.
 			if hero_id.is_empty() and engine.card_context_heroes(s, slot).size() > 1 and e.to_fx().contains(" SELF"):
 				var asked := FxEffect.new()
@@ -959,9 +962,67 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 
 
 ## Is the card called that ("{Red Blade}")? Upper and lower case are the same.
+## Does a passive of a card on `h` (its own, an Evolution, an Equipment) say this of `card`: ANY_COLOR or BAN_TAG
+## with a tag the card carries?
+func tag_passive(s: GameState, h: HeroState, verb: String, card: CardDef) -> bool:
+	for src: Dictionary in sources(s):
+		if src["hero"] != h:
+			continue
+		var from: CardDef = src["card"]
+		for e: FxEffect in from.effects_when("PASSIVE"):
+			for a: Dictionary in e.actions:
+				var args: PackedStringArray = a["args"]
+				if str(a["verb"]) == verb and card.has_trait(args[0].trim_prefix("{").trim_suffix("}")) and cond_ok(s, _ctx_of(src), e):
+					return true
+	return false
+
+
+const MOVERS: Array[String] = ["KNOCKBACK", "MOVE", "SWAP", "TELEPORT", "REWIND", "JOIN", "REVERSE_ROLL", "MOVE_STAGE"]
+
+## The heroes these effects of `ctx`'s card could move, as far as can be told before anything is picked: every
+## hero a moving action could be pointed at.
+func could_move(s: GameState, ctx: Dictionary, effects: Array) -> Array[HeroState]:
+	var out: Array[HeroState] = []
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	for e: FxEffect in effects:
+		if e.when == "PASSIVE" or e.when == "REVEAL" or e.when == "PLAYED" or not cond_ok(s, ctx, e):
+			continue
+		var last: Array[HeroState] = []
+		for a: Dictionary in e.actions:
+			var verb: String = str(a["verb"])
+			var target: String = str(a["target"])
+			var aimed: Array[HeroState] = []
+			if FxEffect.PICKED_TARGETS.has(target):
+				for id: Variant in _hero_options(s, ctx, e, target, verb):
+					aimed.append(s.hero(str(id)))
+			elif target == "LAST":
+				aimed = last
+			elif FxEffect.HERO_TARGETS.has(target):
+				aimed = _targets(s, ctx, e, target, null, verb)
+			if not aimed.is_empty():
+				last = aimed
+			if not MOVERS.has(verb):
+				continue
+			if me != null and ["SWAP", "JOIN", "REVERSE_ROLL"].has(verb):
+				aimed = aimed + ([me] as Array[HeroState])
+			if verb == "MOVE_STAGE" and me != null and engine.stage_under(s, me) != null:
+				for h: HeroState in s.heroes:
+					if h.is_on_map() and engine.stage_under(s, h) == engine.stage_under(s, me):
+						aimed.append(h)
+			for h: HeroState in aimed:
+				if h != null and h.is_on_map() and not out.has(h):
+					out.append(h)
+	return out
+
+
 ## The hero whose meals a MEAL action makes: SELF, or with FOR {Name} the player's hero on the map called that.
 func _cook(s: GameState, ctx: Dictionary, args: PackedStringArray) -> HeroState:
-	var at: int = args.find("FOR")
+	return _hero_after(s, ctx, args, "FOR")
+
+
+## SELF, or the player's hero on the map called what follows `word` in the action (null when it is not there).
+func _hero_after(s: GameState, ctx: Dictionary, args: PackedStringArray, word: String) -> HeroState:
+	var at: int = args.find(word)
 	if at < 0 or at + 1 >= args.size():
 		return s.hero(str(ctx.get("hero", "")))
 	for h: HeroState in s.heroes_of(JsonUtil.as_int(ctx.get("player", -1), -1)):
@@ -1859,6 +1920,14 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if zips.is_empty():
 				return {"error": "no room for a Zipper"}
 			return {"player": player, "kind": "hex", "options": zips, "prompt": "Place the other Zipper" if ctx.has("zip_a") else "Place a Zipper"}
+		"SHOT":
+			var shooter: HeroState = _hero_after(s, ctx, args, "FROM")
+			if shooter == null or not shooter.is_on_map():
+				return {"error": "needs a hero on the map"}
+			var in_line: Array = engine.shot_targets(s, shooter).map(func(h: HeroState) -> String: return h.id)
+			if in_line.is_empty():
+				return {"error": "no hero in a straight line"}
+			return {"player": player, "kind": "hero", "options": in_line, "from": shooter.id, "prompt": "Aim the shot"}
 		"MEAL":
 			var cook: HeroState = _cook(s, ctx, args)
 			# A random meal that has no cook on the map or no room is simply not made.
@@ -2278,8 +2347,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					dirs[args[0]] = JsonUtil.as_int(answer) - 1
 				s.battles[fought]["kb_dirs"] = dirs
 			return ""
-		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW", "SALVO", "KEEP_TOKENS":
-			# Read where they count (RulesEngine.salvo, token_cap).
+		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW", "SALVO", "KEEP_TOKENS", "ANY_COLOR", "BAN_TAG", "STOP_MOVES":
+			# Read where they count (RulesEngine.salvo, token_cap, plays_for, banned_by, _stop_offer).
 			return ""
 		# DQ2 (2026-12-09).
 		"PERMANENT", "TRADE_IN":
@@ -2550,6 +2619,14 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			return ""
 		"ARROW_CORE":
 			engine.place_arrow_core(s)
+			return ""
+		"SHOT":
+			var shooter: HeroState = _hero_after(s, ctx, args, "FROM")
+			var hit: HeroState = s.hero(str(answer)) if answer != null else null
+			if shooter == null or hit == null or not engine.shot_targets(s, shooter).has(hit):
+				return "pick a hero in a straight line"
+			s.event("shot", {"from": shooter.id, "hero": hit.id, "card": ctx.get("card", ""), "amount": args[0].to_int()})
+			engine.hero_damage(s, hit, args[0].to_int(), false, "", str(ctx.get("card", "")), s.team_of(player))
 			return ""
 		"MEAL":
 			var cook: HeroState = _cook(s, ctx, args)

@@ -43,6 +43,19 @@ const CARDS: Array = [
 	# Meals: a cook's card puts two on the table, a helper one at random.
 	{"id": "TR-041", "name": "Kitchen", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"], "fx": "POSTROLL RANGE: MEAL 2"},
 	{"id": "TR-042", "name": "Old Chef", "type": "Assist", "color": "Red", "cost": 3, "traits": ["General"], "fx": "END: MEAL RANDOM FOR {Alpha}"},
+	# A shot in a straight line, a tag in any colour, a banned tag, a stopped move.
+	{"id": "TR-050", "name": "Marksman", "type": "Assist", "color": "Red", "cost": 3, "traits": ["General"], "fx": "POSTROLL ONCE OPTIONAL: SHOT 1 FROM {Alpha}"},
+	{"id": "TR-051", "name": "Scholar", "type": "Hero", "color": "Red", "wt": 2, "traits": ["Scholar", "Sage"], "stats": {"hp": 8, "dmg": 2, "pwr": 2000, "rng": 3, "kb": 1},
+		"fx": "PASSIVE: ANY_COLOR {Sage}"},
+	{"id": "TR-052", "name": "Blue Lore", "type": "Action", "color": "Blue", "cost": 1, "traits": ["Sage"], "fx": "POSTROLL: HEAL SELF 1"},
+	{"id": "TR-053", "name": "Blue Trick", "type": "Action", "color": "Blue", "cost": 1, "traits": ["General"], "fx": "POSTROLL: HEAL SELF 1"},
+	{"id": "TR-054", "name": "Rubber Man", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 8, "dmg": 2, "pwr": 2000, "rng": 3, "kb": 1},
+		"fx": "PASSIVE: BAN_TAG {Lightning}"},
+	{"id": "TR-055", "name": "Bolt", "type": "Action", "color": "Red", "cost": 1, "traits": ["General", "Lightning"], "fx": "BATTLE: BUFF SELF PWR 1000"},
+	{"id": "TR-056", "name": "First Mate", "type": "Assist", "color": "Red", "cost": 4, "traits": ["General"], "fx": "PASSIVE: STOP_MOVES {Echo} 5 2"},
+	{"id": "TR-057", "name": "Gust", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: KNOCKBACK ENEMY 2 AWAY"},
+	{"id": "TR-058", "name": "Mover", "type": "Hero", "color": "Red", "wt": 2, "stats": {"hp": 8, "dmg": 2, "pwr": 2000, "rng": 3, "kb": 1},
+		"fx": "POSTROLL ONCE OPTIONAL RANGE: KNOCKBACK ENEMY 2 AWAY"},
 	# Cards that cost their hero HP, and the cards in play that watch for them.
 	{"id": "TR-020", "name": "Bloodprice", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 1000},
 		"fx": "BATTLE: COST_DAMAGE 2"},
@@ -823,4 +836,168 @@ func test_a_helper_puts_a_random_meal_in_the_cooks_range_as_the_turn_ends() -> v
 	s.hero(ALPHA).zone = HeroState.ZONE_STRIP
 	engine.fx.fire_phase(s, GameState.PHASE_END)
 	assert_eq(engine.meals_of(s, 0).size(), 0)
+
+
+# --- SHOT: a straight line from a hero -------------------------------------------------------------------
+
+func test_a_shot_hits_a_hero_with_nothing_between_friend_or_foe() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).assists.append("TR-050")
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 4)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 2, 3)
+	# Foxtrot stands right behind Echo: Echo is in the way.
+	var f: HeroState = _near(s, FOXTROT, ALPHA, 0, 6)
+	assert_eq(engine.shot_targets(s, a).map(func(h: HeroState) -> String: return h.id), [BRAVO, ECHO])
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": "", "card": "TR-050", "index": 0})), "")
+	assert_eq(str(_ask(s).get("kind", "")), "hero")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), [BRAVO, ECHO])
+	assert_ne(_choose(s, 0, FOXTROT), "", "not through another hero")
+	var hp: int = e.hp
+	assert_eq(_choose(s, 0, ECHO), "")
+	assert_eq(e.hp, hp - 1)
+	assert_eq(f.hp, engine.max_hp(s, f))
+	assert_eq(_events(s, "shot").size(), 1)
+	assert_eq(_offered(s, "TR-050"), 0, "once a turn")
+	# A friend can be hit too.
+	s.abilities_used.clear()
+	s.to_act = 0
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": "", "card": "TR-050", "index": 0})), "")
+	assert_eq(_choose(s, 0, BRAVO), "")
+	assert_eq(b.hp, engine.max_hp(s, b) - 1)
+
+
+func test_a_wall_stops_a_shot_and_with_nobody_in_line_it_is_not_offered() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).assists.append("TR-050")
+	_near(s, ECHO, ALPHA, 0, 4)
+	assert_eq(_offered(s, "TR-050"), 1)
+	var wall := WallState.new()
+	wall.id = "wall:t"
+	wall.hexes.append(a.hex + Hex.DIRECTIONS[0] * 2)
+	s.walls.append(wall)
+	assert_eq(engine.shot_targets(s, a).size(), 0)
+	assert_eq(_offered(s, "TR-050"), 0)
+	# The hero the shot comes from is not on the map: nothing.
+	s.walls.clear()
+	a.zone = HeroState.ZONE_STRIP
+	assert_eq(_offered(s, "TR-050"), 0)
+
+
+# --- ANY_COLOR and BAN_TAG -------------------------------------------------------------------------------
+
+func test_a_hero_plays_cards_with_a_tag_in_any_colour() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TR-051")
+	var h: HeroState = s.hero("p0:TR-051")
+	h.hp -= 3
+	assert_eq(_play(s, 0, "TR-052", h.id), "", "a blue card with the tag, a red hero")
+	assert_eq(h.hp, engine.max_hp(s, h) - 2)
+	assert_ne(_play(s, 0, "TR-053", h.id), "", "another blue card stays out")
+	# A hero without the line plays neither.
+	s = _state()
+	assert_ne(_play(s, 0, "TR-052", ALPHA), "")
+
+
+func test_a_tag_is_banned_in_a_battle_against_the_hero() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TR-054")
+	var r: HeroState = s.hero("p0:TR-054")
+	_battle(s, PackedStringArray(), r.id)
+	assert_string_contains(_play(s, 1, "TR-055", ECHO), "can't be played in a battle against")
+	assert_eq(_play(s, 1, "TR-024", ECHO), "", "any other card is fine")
+	assert_eq(_play(s, 0, "TR-055", r.id), "", "its own side plays the tag")
+	# In a battle it is not in, the tag is played as ever.
+	s = _state(GameState.PHASE_POSTROLL, "TR-054")
+	_put(s, "p0:TR-054", 2, 2)
+	_battle(s, PackedStringArray(), BRAVO)
+	catalog.get_card("TR-055").color = "None"
+	assert_eq(_play(s, 1, "TR-055", ECHO), "")
+	catalog.get_card("TR-055").color = "Red"
+
+
+# --- STOP_MOVES: an opponent's move near a guarded hero ----------------------------------------------------
+
+func test_the_guard_may_pay_and_the_card_that_would_move_a_hero_does_nothing() -> void:
+	var s: GameState = _state()
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 2)
+	s.player(1).assists.append("TR-056")
+	var at: Vector2i = e.hex
+	s.settings.knockback = "grid"
+	assert_eq(_play(s, 0, "TR-057", ALPHA), "")
+	var ask: Dictionary = _ask(s)
+	assert_eq(str(ask.get("type", "")), RulesEngine.DECISION_STOP)
+	assert_eq(JsonUtil.as_int(ask.get("player", -1)), 1, "the guard's player is asked")
+	assert_eq(JsonUtil.as_int(ask.get("cost", 0)), 2)
+	assert_eq(e.hex, at, "nothing has happened yet")
+	assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 1, {"value": true})), "")
+	assert_eq(s.player(1).energy, 8)
+	assert_eq(e.hex, at, "the card has no effect")
+	assert_eq(s.player(0).energy, 9, "it was paid for all the same")
+	assert_true(s.player(0).graveyard.has("TR-057"))
+	assert_eq(_events(s, "card_stopped").size(), 1)
+
+
+func test_the_guard_may_let_it_through() -> void:
+	var s: GameState = _state()
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 2)
+	s.player(1).assists.append("TR-056")
+	var at: Vector2i = e.hex
+	s.settings.knockback = "grid"
+	assert_eq(_play(s, 0, "TR-057", ALPHA), "")
+	assert_eq(engine.apply(s, Move.make(Move.PASS, 1)), "")
+	assert_eq(s.player(1).energy, 10)
+	assert_eq(e.hex, at + Hex.DIRECTIONS[0] * 2, "knocked back as the card says")
+
+
+func test_the_guard_is_not_asked_when_it_cannot_pay_or_nobody_near_would_move() -> void:
+	var s: GameState = _state()
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 2)
+	s.player(1).assists.append("TR-056")
+	s.settings.knockback = "grid"
+	s.player(1).energy = 1
+	var at: Vector2i = e.hex
+	assert_eq(_play(s, 0, "TR-057", ALPHA), "")
+	assert_true(s.pending.is_empty(), "no Energy: not asked")
+	assert_eq(e.hex, at + Hex.DIRECTIONS[0] * 2)
+	# The hero that would be moved is far from the guarded one: not asked.
+	s = _state()
+	s.player(1).assists.append("TR-056")
+	s.settings.knockback = "grid"
+	_put(s, ECHO, 1, 1)
+	var f: HeroState = _near(s, FOXTROT, ALPHA, 0, 2)
+	assert_gt(Hex.distance(f.hex, s.hero(ECHO).hex), 5)
+	at = f.hex
+	assert_eq(_play(s, 0, "TR-057", ALPHA), "")
+	assert_true(s.pending.is_empty())
+	assert_eq(f.hex, at + Hex.DIRECTIONS[0] * 2)
+	# A card that moves nobody is never asked about; nor is the guard's own player's card.
+	s = _state()
+	_near(s, ECHO, ALPHA, 0, 2)
+	s.player(1).assists.append("TR-056")
+	s.hero(ALPHA).hp -= 2
+	assert_eq(_play(s, 0, "TR-024", ALPHA), "playable in the battle phase")
+	s.settings.knockback = "grid"
+	_near(s, BRAVO, ECHO, 2, 2)
+	assert_eq(_play(s, 1, "TR-057", ECHO), "")
+	assert_eq(s.pending.filter(func(d: Dictionary) -> bool: return str(d.get("type", "")) == RulesEngine.DECISION_STOP).size(), 0, "its own card")
+
+
+func test_an_ability_that_would_move_a_hero_can_be_stopped_too() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TR-058")
+	var m: HeroState = s.hero("p0:TR-058")
+	var e: HeroState = _near(s, ECHO, m.id, 0, 2)
+	s.player(1).assists.append("TR-056")
+	s.settings.knockback = "grid"
+	var at: Vector2i = e.hex
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": m.id, "card": "TR-058", "index": 0})), "")
+	assert_eq(str(_ask(s).get("type", "")), RulesEngine.DECISION_STOP)
+	assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 1, {"value": true})), "")
+	assert_eq(e.hex, at)
+	assert_eq(_offered(s, "TR-058"), 0, "used all the same")
+	# Next turn it is let through.
+	s.abilities_used.clear()
+	s.to_act = 0
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": m.id, "card": "TR-058", "index": 0})), "")
+	assert_eq(engine.apply(s, Move.make(Move.PASS, 1)), "")
+	assert_eq(e.hex, at + Hex.DIRECTIONS[0] * 2)
 
