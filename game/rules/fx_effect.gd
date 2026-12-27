@@ -34,11 +34,13 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# is its player's activated hero and Stays this turn (with REQUIRE: "Play this card only if your Hero Stays").
 	"LOSE", "STAYS",
 	# DQ2 (2026-12-09), see docs/fx-keywords.md, "Words that came with DQ2".
-	"HAS_EVO", "OPP_TAG", "TWO_ON_ONE", "NO_BATTLE", "PUT_ENERGY", "KO_LAST_TURN", "IN_PLAY", "ALLIES", "GRAVE_CARD", "WIN_HALF"]
+	"HAS_EVO", "OPP_TAG", "TWO_ON_ONE", "NO_BATTLE", "PUT_ENERGY", "KO_LAST_TURN", "IN_PLAY", "ALLIES", "GRAVE_CARD", "WIN_HALF",
+	# 2026-12-27: won, and its hits are not dealt yet (FxRuntime.run_won_first).
+	"WIN_FIRST"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
-const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW", "LOSE", "WIN_HALF"]
+const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW", "LOSE", "WIN_HALF", "WIN_FIRST"]
 ## Verbs of a BATTLE IF WIN line that arm as the card is played and count only on a win: they change how the win
 ## itself is dealt (the hit, where the loser flies), which is over by the time the other IF WIN lines run.
 const ARMED_VERBS: Array[String] = ["FULL_HIT", "HIT_ALL", "AIM_KNOCKBACK"]

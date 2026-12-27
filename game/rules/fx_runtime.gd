@@ -97,6 +97,8 @@ func fire_phase(s: GameState, phase: String) -> void:
 			var ctx: Dictionary = _ctx_of(src)
 			if not cond_ok(s, ctx, e):
 				continue
+			if e.cond == "WIN_FIRST":
+				continue  # read off the table as the battle is won (won_first)
 			if e.waits_for_battle() and not e.arms_on_play():
 				s.deferred.append({"player": ctx["player"], "hero": ctx["hero"], "fx": e.line, "ctx": ctx})
 				continue
@@ -130,6 +132,8 @@ func fire_battle(s: GameState) -> void:
 				continue
 			var ctx: Dictionary = {"player": slot, "hero": mine.id, "card": card.id, "stage": ""}
 			if not cond_ok(s, ctx, e):
+				continue
+			if e.cond == "WIN_FIRST":
 				continue
 			# "Whenever you win a Battle …" on an Assist waits for this battle's end, as a hero's own line does.
 			if e.waits_for_battle() and not e.arms_on_play():
@@ -703,6 +707,104 @@ func on_reveal(s: GameState, st: StageState, by: HeroState) -> void:
 	var ctx: Dictionary = {"player": by.owner, "hero": by.id, "card": card.id, "stage": st.id}
 	for e: FxEffect in card.effects_when("REVEAL"):
 		run(s, ctx, e)
+
+
+## WIN_FIRST ("If you win this Battle, you may …", 2026-12-27): what the winners may do once the winner is named and
+## before their hits: lines of their cards in play, then of cards played for this battle, each once a battle and only
+## for a winner whose hit reaches somebody. SELF is the card's own hero, for an Assist its player's activated hero when
+## that one hits, else the first that does. [{"key", "ctx", "fx": FxEffect}]
+func won_first(s: GameState, b: Dictionary, winners: Array[HeroState], losers: Array[HeroState]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var hitting: Array[HeroState] = []
+	for w: HeroState in winners:
+		if losers.any(func(l: HeroState) -> bool: return engine.in_range(s, w, l) and not l.has_status("flee")):
+			hitting.append(w)
+	if hitting.is_empty():
+		return out
+	var asked: Array = JsonUtil.as_array(b.get("asked_first", []))
+	for src: Dictionary in sources(s):
+		if src["stage"] != null:
+			continue
+		var card: CardDef = src["card"]
+		for i: int in card.effects.size():
+			var e: FxEffect = card.effects[i]
+			if e.when != "BATTLE" or e.cond != "WIN_FIRST":
+				continue
+			var me: HeroState = src["hero"]
+			if me == null:
+				for w: HeroState in hitting:
+					if w.owner == JsonUtil.as_int(src["player"]) and (me == null or str(s.active.get(w.owner, "")) == w.id):
+						me = w
+			if me == null or not hitting.has(me):
+				continue
+			var ctx: Dictionary = {"player": src["player"], "hero": me.id, "card": card.id, "stage": "", "battle": s.battle_index, "first": true}
+			var key: String = "%d|%s|%s|%d" % [src["player"], src["hero"].id if src["hero"] != null else "", card.id, i]
+			if not asked.has(key) and cond_ok(s, ctx, e) and first_error(s, ctx, e).is_empty():
+				out.append({"key": key, "ctx": ctx, "fx": e})
+	for i: int in s.deferred.size():
+		var d: Dictionary = s.deferred[i]
+		var e: FxEffect = FxEffect.parse_line(str(d.get("fx", "")))
+		var me: HeroState = s.hero(str(d.get("hero", "")))
+		if e == null or e.cond != "WIN_FIRST" or not hitting.has(me):
+			continue
+		var ctx: Dictionary = JsonUtil.as_dict(d.get("ctx", {})).duplicate(true)
+		ctx["battle"] = s.battle_index
+		ctx["first"] = true
+		var key: String = "played|%d" % i
+		if not asked.has(key) and first_error(s, ctx, e).is_empty():
+			out.append({"key": key, "ctx": ctx, "fx": e})
+	return out
+
+
+## Runs those one after another. True while one of them waits for an answer.
+func run_won_first(s: GameState, b: Dictionary, winners: Array[HeroState], losers: Array[HeroState]) -> bool:
+	for _i: int in 16:
+		var due: Array[Dictionary] = won_first(s, b, winners, losers)
+		if due.is_empty():
+			return false
+		var one: Dictionary = due[0]
+		var asked: Array = JsonUtil.as_array(b.get("asked_first", []))
+		asked.append(one["key"])
+		b["asked_first"] = asked
+		var e: FxEffect = one["fx"]
+		# Bare from here on: the battle is won, nothing is left to wait for.
+		var now: FxEffect = FxEffect.parse_line(e.line)
+		now.set_cond("")
+		now.line = now.to_fx()
+		var ctx: Dictionary = one["ctx"]
+		run(s, ctx, now)
+		if not s.pending.is_empty():
+			return true
+	return false
+
+
+## What the asked hero's hit is now and what each card put away would add to it, for the question of a MELT before the
+## hit: {"hit", "adds": one a card of `ore`}. The card's own DMG goes with it.
+func _melt_hit(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, ore: Array) -> Dictionary:
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	var each: int = 0
+	for x: Dictionary in e.actions.slice(e.actions.find(a) + 1):
+		var words: PackedStringArray = x["args"]
+		if str(x["verb"]) == "BUFF" and words.has("COUNT") and words[0] == "DMG":
+			each += words[1].to_int()
+	var args: PackedStringArray = a["args"]
+	var bare: int = engine.stat(s, me, "dmg")
+	var adds: Array = []
+	for x: Variant in ore:
+		var pair: Array = x
+		var wearer: HeroState = s.hero(str(pair[0]))
+		var worn: PackedStringArray = wearer.equipment.duplicate()
+		wearer.equipment.remove_at(wearer.equipment.find(str(pair[1])))
+		var without: int = engine.stat(s, me, "dmg")
+		wearer.equipment = worn
+		adds.append(each * _melt_worth(str(pair[1]), args) + without - bare)
+	return {"hit": bare + each * JsonUtil.as_int(ctx.get("count", 0)), "adds": adds}
+
+
+## A card put away counts once, one with the second tag twice.
+func _melt_worth(cid: String, args: PackedStringArray) -> int:
+	var c: CardDef = engine.catalog.get_card(cid)
+	return 2 if args.size() > 1 and c != null and c.has_trait(args[1].trim_prefix("{").trim_suffix("}")) else 1
 
 
 ## After a battle: deferred "if you win" effects of the winners run, the losers' are dropped.
@@ -2127,7 +2229,16 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			for x: Variant in ore:
 				var pair: Array = x
 				bars.append("%s (%s)" % [_card_title(str(pair[1])), engine.hero_name(s.hero(str(pair[0])))])
-			return {"player": player, "kind": "option", "options": bars, "prompt": "Put a %s card into the graveyard?" % args[0]}
+			var asks: Dictionary = {"player": player, "kind": "option", "options": bars, "prompt": "Put a %s card into the graveyard?" % args[0]}
+			# Before a won battle's hit it says what the hit is now and what each card does to it.
+			if ctx.has("first") and me != null:
+				var hit: Dictionary = _melt_hit(s, ctx, e, a, ore)
+				asks["hit"] = hit["hit"]
+				asks["adds"] = hit["adds"]
+				asks["prompt"] = "%s hits for %d DMG. Put a %s card into the graveyard?" % [engine.hero_name(me), hit["hit"], args[0]]
+				for i: int in ore.size():
+					bars[i + 1] = "%s: %+d DMG" % [bars[i + 1], hit["adds"][i]]
+			return asks
 		"TUCK":
 			if not s.player(player).assists.has(str(ctx.get("card", ""))):
 				return {"error": "that card is not in play"}
@@ -2468,7 +2579,6 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					_handed_on = true
 				return ""
 			var gone: Array = ore[picked]
-			var gone_def: CardDef = engine.catalog.get_card(str(gone[1]))
 			var from_hero: HeroState = s.hero(str(gone[0]))
 			from_hero.equipment.remove_at(from_hero.equipment.find(str(gone[1])))
 			s.player(from_hero.owner).graveyard.append(str(gone[1]))
@@ -2476,7 +2586,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			s.event("equipment_removed", {"card": gone[1], "hero": from_hero.id, "why": "sacrificed"})
 			engine._resize(s, from_hero)
 			# A card with the second tag counts twice.
-			ctx["count"] = JsonUtil.as_int(ctx.get("count", 0)) + (2 if args.size() > 1 and gone_def != null and gone_def.has_trait(args[1].trim_prefix("{").trim_suffix("}")) else 1)
+			ctx["count"] = JsonUtil.as_int(ctx.get("count", 0)) + _melt_worth(str(gone[1]), args)
 			ctx["melted"] = true
 			return _hand_on(s, ctx, e, a, [a])
 		"DISCARD_PART":

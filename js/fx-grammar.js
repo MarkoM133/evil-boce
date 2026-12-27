@@ -13,7 +13,9 @@ export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // JO1 (2026-11-30): LOSE waits for the battle like WIN; STAYS: the activated hero Stays this turn.
   'LOSE', 'STAYS',
   // DQ2 (2026-12-09): game/docs/fx-keywords.md, "Words that came with DQ2". WIN_HALF waits for the battle like WIN.
-  'HAS_EVO', 'OPP_TAG', 'TWO_ON_ONE', 'NO_BATTLE', 'PUT_ENERGY', 'KO_LAST_TURN', 'IN_PLAY', 'ALLIES', 'GRAVE_CARD', 'WIN_HALF'];
+  'HAS_EVO', 'OPP_TAG', 'TWO_ON_ONE', 'NO_BATTLE', 'PUT_ENERGY', 'KO_LAST_TURN', 'IN_PLAY', 'ALLIES', 'GRAVE_CARD', 'WIN_HALF',
+  // 2026-12-27: won, and the hit is not dealt yet.
+  'WIN_FIRST'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];
 // Glagol -> [ima metu, najmanje dodatnih argumenata].
 export const VERBS = {

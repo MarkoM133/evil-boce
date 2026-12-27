@@ -77,6 +77,11 @@ const CARDS: Array = [
 	{"id": "TQ-029", "name": "Mimic", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: COPY_ABILITY ENEMY TURN"},
 	{"id": "TQ-031", "name": "Smith", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "PASSIVE: COST ME -2 {Sword}\nBATTLE OPTIONAL: MELT {General} {Sword}; BUFF ALL_FRIENDLY DMG 2 PICK PER COUNT; TUCK 5"},
+	{"id": "TQ-071", "name": "Late Smith", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN_FIRST: MELT {General} {Sword}; BUFF SELF DMG 2 PER COUNT; TUCK 5"},
+	{"id": "TQ-072", "name": "Heavy Sword", "type": "Equipment", "color": "Red", "cost": 2, "traits": ["General", "Sword"], "bonus": {"dmg": 1}},
+	{"id": "TQ-073", "name": "Last Blow", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 1000},
+		"fx": "BATTLE IF WIN_FIRST: MELT {General} {Sword}; BUFF SELF DMG 1 PER COUNT"},
 	{"id": "TQ-033", "name": "Judge", "type": "Hero", "color": "Red", "wt": 2, "stats": HERO,
 		"fx": "BATTLE ONCE OPTIONAL: DISCARD_FOR_LAST; NEGATE_LAST"},
 	{"id": "TQ-036", "name": "Healer", "type": "Hero", "color": "Red", "wt": 2, "stats": HERO, "fx": "BATTLE RANGE IF WIN: HEAL FRIENDLY 1"},
@@ -1107,6 +1112,106 @@ func test_melt_with_nothing_put_away_does_nothing_more() -> void:
 	assert_true(s.pending.is_empty())
 	assert_true(p.assists.has("TQ-031"))
 	assert_eq(engine.stat(s, a, "dmg"), 3)
+
+
+## The card round of a battle passed by both; what waits then is asked.
+func _pass_round(s: GameState) -> void:
+	s.settings.knockback = "grid"
+	for _i: int in 6:
+		if s.phase != GameState.PHASE_BATTLE or s.round_over:
+			break
+		assert_eq(engine.apply(s, Move.make(Move.PASS, s.to_act)), "")
+
+
+func test_melt_after_a_win_comes_before_the_hit() -> void:
+	var s: GameState = _state()
+	var p: PlayerState = s.player(0)
+	var a: HeroState = s.hero(ALPHA)
+	p.assists.append("TQ-071")
+	a.equipment = PackedStringArray(["TA-020", "TQ-072"])
+	_battle(s)
+	s.player(1).hand = PackedStringArray()
+	_stronger(s, ALPHA)
+	assert_eq(engine.fx.usable_abilities(s, 0).size(), 0, "nothing to click before the battle is decided")
+	var bare: int = engine.stat(s, a, "dmg")
+	_pass_round(s)
+	var d: Dictionary = _ask(s)
+	assert_eq(JsonUtil.as_int(d.get("hit", 0)), bare)
+	assert_eq(JsonUtil.as_array(d.get("adds", [])), [2, 3], "the heavy one counts twice and takes its own DMG along")
+	assert_true(s.pending.all(func(x: Dictionary) -> bool: return str(x.get("type", "")) != RulesEngine.DECISION_DAMAGE), "no hit yet")
+	assert_eq(_choose(s, 0, 2), "")
+	assert_eq(JsonUtil.as_int(_ask(s).get("hit", 0)), bare + 3)
+	assert_eq(_choose(s, 0, 0), "")
+	var hit: Dictionary = s.pending[0]
+	assert_eq(str(hit.get("type", "")), RulesEngine.DECISION_DAMAGE)
+	assert_eq(JsonUtil.as_int(hit.get("amount", 0)), bare + 3)
+	assert_eq(Array(a.equipment), ["TA-020"])
+	assert_false(p.assists.has("TQ-071"))
+	assert_eq(p.deck[4], "TQ-071", "the fifth card from the top")
+
+
+func test_melt_after_a_win_with_nothing_put_away_changes_nothing() -> void:
+	var s: GameState = _state()
+	var p: PlayerState = s.player(0)
+	var a: HeroState = s.hero(ALPHA)
+	p.assists.append("TQ-071")
+	a.equipment = PackedStringArray(["TA-020"])
+	_battle(s)
+	_stronger(s, ALPHA)
+	var bare: int = engine.stat(s, a, "dmg")
+	_pass_round(s)
+	# Kept through a save in the middle of the question.
+	var t: GameState = GameState.from_dict(s.to_dict())
+	assert_eq(_choose(t, 0, 0), "")
+	assert_eq(JsonUtil.as_int(t.pending[0].get("amount", 0)), bare)
+	assert_eq(str(t.pending[0].get("type", "")), RulesEngine.DECISION_DAMAGE, "asked once a battle")
+	assert_true(t.player(0).assists.has("TQ-071"))
+
+
+func test_melt_after_a_win_is_not_asked_without_one() -> void:
+	# Lost.
+	var s: GameState = _state()
+	s.player(0).assists.append("TQ-071")
+	s.hero(ALPHA).equipment = PackedStringArray(["TA-020"])
+	_battle(s)
+	_stronger(s, ECHO)
+	_pass_round(s)
+	assert_eq(str(s.pending[0].get("type", "")), RulesEngine.DECISION_DAMAGE)
+	assert_eq(JsonUtil.as_int(s.pending[0].get("player", -1)), 0)
+	# Won with nothing equipped.
+	var t: GameState = _state()
+	t.player(0).assists.append("TQ-071")
+	_battle(t)
+	_stronger(t, ALPHA)
+	_pass_round(t)
+	assert_eq(str(t.pending[0].get("type", "")), RulesEngine.DECISION_DAMAGE)
+
+
+func test_a_card_played_for_the_battle_may_ask_before_the_hit_too() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment = PackedStringArray(["TA-020"])
+	_battle(s)
+	_stronger(s, ALPHA)
+	assert_eq(_play(s, 0, "TQ-073", ALPHA), "")
+	var bare: int = engine.stat(s, a, "dmg")
+	_pass_round(s)
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(JsonUtil.as_int(s.pending[0].get("amount", 0)), bare + 1, "nothing left to put away: no more questions")
+
+
+func test_the_bot_melts_only_for_a_knock_out() -> void:
+	for hp: int in [20, 4]:
+		var s: GameState = _state()
+		s.player(0).assists.append("TQ-071")
+		s.hero(ALPHA).equipment = PackedStringArray(["TA-020", "TQ-040"])
+		_battle(s)
+		_stronger(s, ALPHA)
+		s.player(1).hand = PackedStringArray()
+		s.hero(ECHO).hp = hp
+		_pass_round(s)
+		var m: Move = Bot.new(1)._decide(engine, s, 0, _ask(s))
+		assert_eq(JsonUtil.as_int(m.data.get("value", -1)), 0 if hp == 20 else 2, "HP %d" % hp)
 
 
 func test_discard_for_last_costs_half_the_card_it_undoes() -> void:

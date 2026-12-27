@@ -486,6 +486,8 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   prompt for every other seat. In the Start phase such a look holds nobody else's hero pick
   (`only_looks_of_others`, 2026-12-21): the other players' `select` is taken meanwhile, and the phase waits for the look. The card a DIG takes is a `card_shown` event with `found`. A DIG also says where in `cards` the ones that may be taken stand (`fits`, in the
   order of the options after "Take none") and which `tag` it asks for; the HUD lays the cards out by it.
+- **Before a won hit** (`BATTLE IF WIN_FIRST`, 2026-12-27): the battle is decided and its event is out, the hits wait
+  (`hits_due` on the battle) until every such line is answered; then they are worked out from the stats of that moment.
 - **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers
   them); `_resolve_battle` keeps the HP of every hero as the winner is named (`hp_then`).
 - **The rulings of 2026-12-09**: a ward (`warded_from`) lets through only what is the hero's own side's doing, by

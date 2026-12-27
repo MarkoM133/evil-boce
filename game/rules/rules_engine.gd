@@ -2496,6 +2496,14 @@ func _continue(s: GameState) -> void:
 					b["hits_done"] = true
 					if not s.pending.is_empty():
 						return
+				# What a winner may do before its hit ("If you win this Battle, you may …", WIN_FIRST), then the hits.
+				if JsonUtil.as_bool(b.get("hits_due", false)):
+					if fx.run_won_first(s, b, _battle_side(s, b, true), _battle_side(s, b, false)):
+						return
+					b.erase("hits_due")
+					_deal_hits(s, _battle_side(s, b, true), _battle_side(s, b, false), {})
+					if not s.pending.is_empty():
+						return
 				_finish_battle(s, s.battle_index)
 			GameState.PHASE_END:
 				if s.settings.energy_claims() and not s.energy_banked:
@@ -3017,6 +3025,25 @@ func _resolve_battle(s: GameState, index: int) -> void:
 	# Spent cores: a win that reaches someone knocks one core off the losing side, before the hits.
 	if s.settings.spent_cores():
 		_offer_core_drop(s, index, winners, losers, told)
+	# A card that may still change the hit is asked about first; the hits follow in _continue.
+	if not fx.won_first(s, b, winners, losers).is_empty():
+		b["hits_due"] = true
+		return
+	_deal_hits(s, winners, losers, told)
+
+
+## The heroes of a decided battle that won it, or that lost it.
+func _battle_side(s: GameState, b: Dictionary, won: bool) -> Array[HeroState]:
+	var best: int = JsonUtil.as_int(b.get("winner_team", -1), -1)
+	var out: Array[HeroState] = []
+	for h: HeroState in _battle_heroes(s, b):
+		if (s.team_of(h.owner) == best) == won:
+			out.append(h)
+	return out
+
+
+## The hits of a won battle. `told` is the battle's event, which says what they were (empty when it went out already).
+func _deal_hits(s: GameState, winners: Array[HeroState], losers: Array[HeroState], told: Dictionary) -> void:
 	var dealt: Array = []
 	told["hits"] = dealt
 	# Each winner that reaches a loser hits with its own DMG; the loser picks the target.

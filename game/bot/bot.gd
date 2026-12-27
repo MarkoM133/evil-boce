@@ -342,6 +342,8 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 			var options: Array = JsonUtil.as_array(d.get("options", []))
 			if options.is_empty():
 				return null
+			if d.has("hit"):
+				return Move.make(Move.CHOOSE, slot, {"value": _melt_for_ko(engine, s, d)})
 			var by_index: bool = str(d.get("kind", "")) == "option"
 			var moves: Array[Move] = []
 			for i: int in options.size():
@@ -350,6 +352,36 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 				return _best(engine, s, slot, moves)
 			return moves[rng.randi_range(0, moves.size() - 1)]
 	return null
+
+
+## Cards put away for DMG before a won hit: only when that knocks out whoever the loser puts the hit on, with as many
+## cards from the hand as they can pay, and no more cards than it takes. The option to pick (0: done).
+func _melt_for_ko(engine: RulesEngine, s: GameState, d: Dictionary) -> int:
+	var hit: int = JsonUtil.as_int(d.get("hit", 0))
+	var adds: Array = JsonUtil.as_array(d.get("adds", []))
+	var me: HeroState = s.hero(str(JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {})).get("hero", "")))
+	if me == null:
+		return 0
+	var knocks_out: Callable = func(amount: int) -> bool:
+		var any: bool = false
+		for id: String in JsonUtil.as_strings(s.battles[s.battle_index].get("heroes", [])):
+			var l: HeroState = s.hero(id)
+			if l == null or s.same_team(l, me) or not l.is_on_map() or l.has_status("flee") or not engine.in_range(s, me, l):
+				continue
+			any = true
+			var least: int = amount if engine.fx.full_hit(s, me) else RulesEngine.hero_share(amount)
+			if maxi(least, amount - s.player(l.owner).hand.size()) < l.hp:
+				return false
+		return any
+	if knocks_out.call(hit):
+		return 0
+	var best: int = 0
+	var most: int = hit
+	for i: int in adds.size():
+		most += maxi(JsonUtil.as_int(adds[i]), 0)
+		if JsonUtil.as_int(adds[i]) > (JsonUtil.as_int(adds[best - 1]) if best > 0 else 0):
+			best = i + 1
+	return best if knocks_out.call(most) else 0
 
 
 ## A lost battle's hit (GDD 10, 2026-11-02): at least half lands on a hero, the rest may be cards

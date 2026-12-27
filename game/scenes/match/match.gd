@@ -7637,6 +7637,21 @@ func demo_choose_option() -> void:
 	hud.refresh()
 
 
+## Screenshot helper (after demo_battle): a won battle, asked before the hit whether equipped cards go for more DMG.
+func demo_choose_melt() -> void:
+	var worn: PackedStringArray = []
+	for c: CardDef in engine.catalog.of_type("Equipment"):
+		if c.has_trait("Weapon") and worn.size() < 3:
+			worn.append(c.id)
+	var me: HeroState = state.heroes_of(0)[0]
+	me.equipment = worn
+	var e: FxEffect = FxEffect.parse_line("BATTLE: MELT {Weapon} {Orichalcum}; BUFF SELF DMG 2 PER COUNT")
+	state.pending.clear()
+	engine.fx.run(state, {"player": 0, "hero": me.id, "card": "DQ2-057", "stage": "", "first": true}, e)
+	hud.local_slots = PackedInt32Array([0])
+	hud.refresh()
+
+
 ## Screenshot helpers (after demo_battle): the combo window; then COMBO is pressed, as the engine
 ## tells it (`demo_combo_other`: seen by the player who did not choose it).
 func demo_combo_offer() -> void:
