@@ -18,7 +18,7 @@ import { ASSIST_AREA, PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isA
 import { createPortraitsView, createFaceEdit, createAssistEdit, drawAssist, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
-import { decorate, comboProblems, touchedIngredients, ingredientTypes, ingredientList, TABLE } from './combo.js';
+import { decorate, comboProblems, touchedIngredients, ingredientTypes, ingredientList, takesThird, TABLE } from './combo.js';
 import { planMove, targetCode, renameKeys, moveDrafts } from './card-move.js';
 import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves } from './art-files.js';
 import { BALL_COLORS, DEFAULT_ACCENT, heroDefaultColor, ballColors, pieceCard } from './look.js';
@@ -2539,12 +2539,12 @@ export function createEditor(env) {
       ];
     } else if (w.type === 'Combo') {
       // Sastojci po imenu i kodu: Action i Assist karte (ability heroja nije dio para); Table combo Assist i Equipment.
-      const table = w.comboKind === TABLE;
+      const table = w.comboKind === TABLE, third = takesThird(w.comboKind);
       const pool = allCards().filter(c => ingredientTypes(w.comboKind).includes(c.type) && !c.token).sort((a, b) => a.name.localeCompare(b.name));
       const ing = ingredientList(w.ingredients, w.comboKind);
       const colourName = c => (c.color === 'None' ? 'Colorless' : c.color);
       const choose = (k, id) => { const next = [...ing]; next[k] = id; ed.comboPick = null; ed.comboQ = ''; set('ingredients', ingredientList(next, w.comboKind)); env.render(); };
-      // Another kind takes other cards: a third one goes with Table, the rest stay and Checks says which do not fit.
+      // Another kind takes other cards: a third one goes with Solo and Table, the rest stay and Checks says which do not fit.
       const chooseKind = v => { set('comboKind', v === 'solo' ? null : v); set('ingredients', ingredientList(ing, v)); ed.comboPick = null; ed.comboQ = ''; env.render(); };
       const setCodes = sets.list().map(s => s.code);
       body = [
@@ -2554,20 +2554,20 @@ export function createEditor(env) {
           field(table ? 'COST (X)' : 'EXTRA ENERGY (X)', num(w.extraCost, e => set('extraCost', e.target.value === '' ? null : Number(e.target.value)), { min: 0, max: 10 })),
           field('INTRODUCED IN', h('select', { onchange: e => set('introducedIn', e.target.value) }, h('option', { value: '' }, '–'),
             setCodes.map(c => h('option', { value: c, selected: c === w.introducedIn }, c))))),
-        // Solo or Team (Marko 2026-11-22): Solo is one hero playing both cards and has no mark; Team is two heroes, one card
+        // Solo or Team (Marko 2026-11-22): Solo is one hero playing its two or three cards and has no mark; Team is two heroes, one card
         // each, and the card shows two figures in the colours of its cards beside COMBO.
         // Table (Marko 2026-12-26): two or three cards that already lie on the table.
         field('KIND', seg([['solo', 'Solo'], ['team', 'Team'], ['table', 'Table']], w.comboKind || 'solo', chooseKind)),
         // Dvije karte comboa (Marko 2026-11-07): dva utora, zamjena u sredini; klik na sliku je poveća (s Open card),
         // Change otvara tražilicu s mrežom sličica, Open otvara kartu.
-        h('div', { class: `ce-combo-slots${table ? ' table' : ''}` },
+        h('div', { class: `ce-combo-slots${third ? ' three' : ''}` },
           comboSlot(0, pool.find(x => x.id === ing[0]), colourName),
           h('button', { type: 'button', class: 'ce-combo-swap', disabled: !ing[0] && !ing[1], title: 'Swap the two cards: the first gives the left colour of the rim and the COMBO tag', 'aria-label': 'Swap the two cards',
             onclick: () => { set('ingredients', ingredientList([ing[1], ing[0], ing[2]], w.comboKind)); env.render(); } }, '⇄'),
           comboSlot(1, pool.find(x => x.id === ing[1]), colourName),
-          table ? comboSlot(2, pool.find(x => x.id === ing[2]), colourName, () => { set('ingredients', ingredientList(ing.slice(0, 2), w.comboKind)); env.render(); }) : null),
+          third ? comboSlot(2, pool.find(x => x.id === ing[2]), colourName, () => { set('ingredients', ingredientList(ing.slice(0, 2), w.comboKind)); env.render(); }) : null),
         ed.comboPick == null ? null : comboPicker(pool, ing, colourName, choose),
-        h('p', { class: 'small muted' }, table ? 'Table: two or three different cards that already lie on the table, Assists and the Equipment of one hero. With all of them there the player pays X and fires it, once per turn. The cards stay unless the text says they go to the graveyard. The rim takes the colours of the cards. Combo cards never go in a deck or a pack.' : w.comboKind === 'team' ? 'Team: two of your heroes in the same battle play one card each; the player may pay X more energy and this card comes on top of them, for both heroes. The card shows two figures beside COMBO. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.' : 'Solo: one hero plays both cards in the same battle; the player may pay X more energy and this card comes on top of them, for that hero. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.'),
+        h('p', { class: 'small muted' }, table ? 'Table: two or three different cards that already lie on the table, Assists and the Equipment of one hero. With all of them there the player pays X and fires it, once per turn. The cards stay unless the text says they go to the graveyard. The rim takes the colours of the cards. Combo cards never go in a deck or a pack.' : w.comboKind === 'team' ? 'Team: two of your heroes in the same battle play one card each; the player may pay X more energy and this card comes on top of them, for both heroes. The card shows two figures beside COMBO. The same card twice is a pair too. The rim takes the colours of the two cards. Combo cards never go in a deck or a pack.' : 'Solo: one hero plays the two or three cards in the same battle; the player may pay X more energy and this card comes on top of them, for that hero. X may be 0. The same card may be asked for more than once. The rim takes the colours of the cards. Combo cards never go in a deck or a pack.'),
         h('h2', {}, 'Effect text'),
         ...text,
       ];

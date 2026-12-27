@@ -5838,9 +5838,9 @@ func _card_back(sz: Vector2, rim: Color = Palette.ACCENT) -> Control:
 	return card
 
 
-## Combo offer (2026-11-07; Marko 2026-11-08, from the mockups): the second card of a pair was played.
-## The two cards, one over the other, equal the combo, its name and extra energy beside them; with more
-## than one combo on offer the first one shows and each has its button. COMBO sends the two cards off
+## Combo offer (2026-11-07; Marko 2026-11-08, from the mockups): the last card of a combo was played.
+## Its two or three cards, one over the other, equal the combo, its name and extra energy beside them; with more
+## than one combo on offer the first one shows and each has its button. COMBO sends the cards off
 ## from where they stand here (_combo_merge).
 func _combo_dialog(d: Dictionary, who: int) -> void:
 	_small_dialog(Palette.GOLD)
@@ -5857,7 +5857,8 @@ func _combo_dialog(d: Dictionary, who: int) -> void:
 	parts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(parts)
 	_combo_pics = []
-	for id: String in [str(first.get("with", "")), cid]:
+	var made: PackedStringArray = JsonUtil.as_strings(first.get("cards", [str(first.get("with", "")), cid]))
+	for id: String in made:
 		var pic: Control = _combo_pic(id)
 		if pic != null:
 			parts.add_child(pic)
@@ -5934,17 +5935,17 @@ func _combo_pic(id: String) -> Control:
 	return pic
 
 
-## Where the two cards stand in the window: the merge starts from there.
+## Where its cards stand in the window: the merge starts from there.
 func combo_take_off() -> void:
 	_combo_from = []
-	if _combo_pics.size() != 2:
+	if _combo_pics.size() < 2:
 		return
 	for pic: Control in _combo_pics:
 		if is_instance_valid(pic):
 			_combo_from.append(pic.get_global_rect())
 
 
-## The two cards (three of a table combo) fly to the middle, side by side, dash into each other and flash; the combo card comes
+## The cards of a combo, two or three, fly to the middle, side by side, dash into each other and flash; the combo card comes
 ## out of the flash (Marko 2026-11-08, from the mockups). They start where they stood in the window for
 ## the player who chose it, and at the middle for everyone else; a table combo's start in the block of its owner.
 func _combo_merge(show: Panel, cid: String, parts: PackedStringArray, meet: Vector2, dim: ColorRect, t: Tween) -> void:

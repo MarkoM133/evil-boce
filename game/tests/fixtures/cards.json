@@ -1194,6 +1194,50 @@
       "comboKind": "team"
     },
     {
+      "id": "TF-041",
+      "name": "Grey Hook",
+      "type": "Action",
+      "color": "None",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "bonus": {
+        "pwr": 1000
+      },
+      "text": ""
+    },
+    {
+      "id": "TF-042",
+      "name": "Grey Kick",
+      "type": "Action",
+      "color": "None",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "bonus": {
+        "pwr": 1000
+      },
+      "text": ""
+    },
+    {
+      "id": "TC-005",
+      "name": "Grey Flurry",
+      "type": "Combo",
+      "ingredients": [
+        "TF-040",
+        "TF-041",
+        "TF-042"
+      ],
+      "extraCost": 0,
+      "introducedIn": "TA",
+      "bonus": {
+        "dmg": 3
+      },
+      "text": ""
+    },
+    {
       "id": "TF-050",
       "name": "Scorched Earth",
       "type": "Action",

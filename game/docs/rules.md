@@ -136,7 +136,7 @@ above holds (`energy_claims()` is true for it too) except how energy goes in
 
 ## Combo cards (decided 2026-11-07, built the same day)
 
-- Data: `type: "Combo"` in `cards.json` with `ingredients: [id, id]` (exactly two Action or Assist cards),
+- Data: `type: "Combo"` in `cards.json` with `ingredients: [id, id]` (Action or Assist cards: two, or two or three for a solo combo, Marko 2026-12-27),
   `extraCost` (X) and `introducedIn` (a set code). Combo cards are never in a deck, a pack or Draft
   (`DeckCode.DECK_TYPES` already leaves them out). The web app helpers are in `js/combo.js`.
 - The battle being fought remembers what its card round played (`battles[i].played`: player, card, hero,
@@ -147,7 +147,7 @@ above holds (`energy_claims()` is true for it too) except how energy goes in
   combo yet, and the player can pay X, the move puts `combo_offer {player, card, hero, combos: [{id, with,
   with_hero, extra}]}` on `pending`, behind the choices the card itself asked for.
 - The pair, by the Combo card's kind (`comboKind`, Marko 2026-11-22; `CardDef.combo_kind`): a **team** combo is two cards played for two different heroes of the player, who has two or more heroes in the battle
-  (an Assist pairs with any); a **solo** combo (the default: a Combo card without the team mark) is both cards played for the same hero. The same holds when the
+  (an Assist pairs with any); a **solo** combo (the default: a Combo card without the team mark) is all of its two or three cards played for the same hero, in any order; the offer comes with the last of them and lists all three in `cards`. The same holds when the
   pair is two copies of one card (`ingredients: [id, id]`). A solo combo so works for one hero, a team combo for
   both.
 - `choose {value: combo id}` accepts: X is paid, both records are marked used, event `combo`, and the Combo
@@ -159,11 +159,11 @@ above holds (`energy_claims()` is true for it too) except how energy goes in
   HP than it takes) is not offered. `choose {value: ""}` or `pass` declines: nothing changes.
 - Same combo again: any time the condition holds. A card may be in several combos; all that fit are offered.
 - `ALL_FRIENDLY_IN_BATTLE`: every hero of the card's player in the battle the context names, else the one
-  being fought. Scenarios 57, 58, 87 (a solo combo: two copies, one hero, tag bonus) and 88 (a team combo: both heroes); the bot takes the first combo on offer.
+  being fought. Scenarios 57, 58, 87 (a solo combo: two copies, one hero, tag bonus) and 88 (a team combo: both heroes) and 101 (a solo combo of three cards); the bot takes the first combo on offer.
 - Match scene (no rules): the offer dialog shows the combo card above its buttons. Event `combo` shows the
   combo card over the screen (`MatchHud._combo_show`, queued with the bands; a click or Enter skips it).
   The pause menu's right side has tabs MATCH LOG and COMBO LIST (when there are combos); COMBO LIST shows the
-  pictures of each combo and its two cards, and the combos this screen's deck can make, or every combo (ALL); it reads
+  pictures of each combo and its cards, and the combos this screen's deck can make, or every combo (ALL); it reads
   the deck from the match record, or the deck an online guest sent (`NetClient.my_deck`), never the
   opponent's.
 

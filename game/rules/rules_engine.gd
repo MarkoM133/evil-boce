@@ -6073,8 +6073,8 @@ func note_card_bonus(s: GameState, stat_key: String, amount: int) -> void:
 ## Combo (2026-11-07; Marko 2026-11-21: a bonus on top, not a replacement): two cards of a combo's pair played by
 ## one player in the same battle. Both resolve as ever; right after the second, its player may pay the combo's
 ## extra energy and the Combo card's effect comes on top of them. The Combo card says who plays them (Marko
-## 2026-11-22): a team combo two different heroes, a solo combo one hero both. The decision, or {} when no combo
-## is on offer.
+## 2026-11-22): a team combo two different heroes, a solo combo one hero both. A solo combo may name three cards
+## (Marko 2026-12-27): it is offered once the last of them is played. The decision, or {} when no combo is on offer.
 func _combo_offer(s: GameState, slot: int, cid: String) -> Dictionary:
 	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
 		return {}
@@ -6090,63 +6090,89 @@ func _combo_offer(s: GameState, slot: int, cid: String) -> Dictionary:
 		# A table combo is made of what lies on the table, never of two cards played.
 		if combo.combo_kind == "table":
 			continue
-		if combo.ingredients.size() != 2 or not combo.ingredients.has(cid) or not combo.is_ready():
+		if not combo.ingredients.has(cid) or not combo.is_ready():
 			continue
-		var other: String = combo.ingredients[1] if combo.ingredients[0] == cid else combo.ingredients[0]
-		var other_card: CardDef = catalog.get_card(other)
-		if other_card != null and other_card.token:
+		if Array(combo.ingredients).any(func(id: String) -> bool: return catalog.get_card(id) != null and catalog.get_card(id).token):
 			continue
-		var pair: Array[Dictionary] = _combo_pair(s, slot, other, cid, combo.combo_kind == "solo")
-		if pair.is_empty() or s.player(slot).energy < combo_cost(s, slot, combo):
+		var made: Array[Dictionary] = _combo_played(s, slot, combo, cid)
+		if made.is_empty() or s.player(slot).energy < combo_cost(s, slot, combo):
 			continue
-		if not _combo_payable(s, slot, combo, _combo_heroes(s, pair)):
+		if not _combo_payable(s, slot, combo, _combo_heroes(s, made)):
 			continue
-		hero = str(pair[1].get("hero", ""))
-		options.append({"id": combo.id, "with": other, "with_hero": str(pair[0].get("hero", "")), "extra": combo_cost(s, slot, combo)})
+		hero = str(made[made.size() - 1].get("hero", ""))
+		var option: Dictionary = {"id": combo.id, "with": str(made[0].get("card", "")), "with_hero": str(made[0].get("hero", "")), "extra": combo_cost(s, slot, combo)}
+		# Of three cards: every one of them, in the order they were played.
+		if made.size() > 2:
+			option["cards"] = made.map(func(m: Dictionary) -> String: return str(m.get("card", "")))
+		options.append(option)
 	if options.is_empty():
 		return {}
 	return {"type": DECISION_COMBO, "player": slot, "card": cid, "hero": hero, "combos": options}
 
 
-## The two played cards a combo of `first_id` and `second_id` would be made of now: [the earlier one, the one
-## played last], records of this battle's card round not yet in a combo; [] when they are not both there.
-## A team combo (Marko 2026-11-22): the two cards were played for two different heroes of the player in the battle
-## (an Assist has no hero and pairs with any). A solo combo: both were played for the same hero (an Assist goes with
-## the other card's hero). The same holds when the pair is two copies of one card.
-func _combo_pair(s: GameState, slot: int, first_id: String, second_id: String, solo: bool = false) -> Array[Dictionary]:
+## The played cards `combo` would be made of now, in the order they were played, the one played last (`last_id`)
+## at the end: records of this battle's card round not yet in a combo; [] when they are not all there.
+## A team combo (Marko 2026-11-22): two cards played for two different heroes of the player in the battle (an
+## Assist has no hero and pairs with any). A solo combo: two or three cards played for the same hero (an Assist goes
+## with the others' hero). The same holds when a card is asked for more than once.
+func _combo_played(s: GameState, slot: int, combo: CardDef, last_id: String) -> Array[Dictionary]:
 	var none: Array[Dictionary] = []
-	var played: Array = JsonUtil.as_array(s.battles[s.battle_index].get("played", []))
-	var last: int = -1
-	for i: int in range(played.size() - 1, -1, -1):
-		var r: Dictionary = JsonUtil.as_dict(played[i])
-		if JsonUtil.as_int(r.get("player", -1), -1) == slot and str(r.get("card", "")) == second_id and not JsonUtil.as_bool(r.get("used", false)):
-			last = i
+	var solo: bool = combo.combo_kind == "solo"
+	if combo.ingredients.size() != 2 and not (solo and combo.ingredients.size() == 3):
+		return none
+	var rest: Array[String] = []
+	rest.assign(Array(combo.ingredients))
+	rest.erase(last_id)
+	if rest.size() != combo.ingredients.size() - 1 or (not solo and card_context_heroes(s, slot).size() < 2):
+		return none
+	# The records that may take part, oldest first; the newest one of `last_id` is the card just played.
+	var free: Array[Dictionary] = []
+	for v: Variant in JsonUtil.as_array(s.battles[s.battle_index].get("played", [])):
+		var r: Dictionary = JsonUtil.as_dict(v)
+		if JsonUtil.as_int(r.get("player", -1), -1) == slot and combo.ingredients.has(str(r.get("card", ""))) and not JsonUtil.as_bool(r.get("used", false)):
+			free.append(r)
+	var last: Dictionary = {}
+	for i: int in range(free.size() - 1, -1, -1):
+		if str(free[i].get("card", "")) == last_id:
+			last = free[i]
+			free.remove_at(i)
 			break
-	if last < 0:
+	if last.is_empty():
 		return none
-	var second: Dictionary = JsonUtil.as_dict(played[last])
-	if not solo and card_context_heroes(s, slot).size() < 2:
+	var by: String = str(last.get("hero", ""))
+	if not solo:
+		for r: Dictionary in free:
+			var other: String = str(r.get("hero", ""))
+			# Not both on one hero.
+			if str(r.get("card", "")) == rest[0] and (other.is_empty() or by.is_empty() or other != by):
+				var pair: Array[Dictionary] = [r, last]
+				return pair
 		return none
-	for i: int in played.size():
-		if i == last:
-			continue
-		var r: Dictionary = JsonUtil.as_dict(played[i])
-		if JsonUtil.as_int(r.get("player", -1), -1) != slot or str(r.get("card", "")) != first_id or JsonUtil.as_bool(r.get("used", false)):
-			continue
-		var a: String = str(r.get("hero", ""))
-		var b: String = str(second.get("hero", ""))
-		# Team: not both on one hero. Solo: not on two different heroes.
-		if not a.is_empty() and not b.is_empty() and (a == b) != solo:
-			continue
-		var out: Array[Dictionary] = [r, second]
-		return out
+	# One hero for all of them: the last card's, or when that was an Assist, whoever has the others.
+	var heroes: Array[String] = [by]
+	if by.is_empty():
+		heroes.clear()
+		for r: Dictionary in free:
+			if not heroes.has(str(r.get("hero", ""))):
+				heroes.append(str(r.get("hero", "")))
+	for h: String in heroes:
+		var want: Array[String] = rest.duplicate()
+		var out: Array[Dictionary] = []
+		for r: Dictionary in free:
+			var its: String = str(r.get("hero", ""))
+			if want.has(str(r.get("card", ""))) and (its.is_empty() or its == h):
+				want.erase(str(r.get("card", "")))
+				out.append(r)
+		if want.is_empty():
+			out.append(last)
+			return out
 	return none
 
 
-## The heroes a combo works for: the ones its two cards were played for (one, when both were played for it).
-func _combo_heroes(s: GameState, pair: Array[Dictionary]) -> Array[HeroState]:
+## The heroes a combo works for: the ones its cards were played for (one, when all were played for it).
+func _combo_heroes(s: GameState, made: Array[Dictionary]) -> Array[HeroState]:
 	var out: Array[HeroState] = []
-	for r: Dictionary in pair:
+	for r: Dictionary in made:
 		var h: HeroState = s.hero(str(r.get("hero", "")))
 		if h != null and not out.has(h):
 			out.append(h)
@@ -6162,8 +6188,8 @@ func _combo_payable(s: GameState, slot: int, combo: CardDef, heroes: Array[HeroS
 	return true
 
 
-## The combo is paid: the two cards stay as they were played, and the Combo card comes on top. Its stat boxes
-## and whatever its text does for "your Hero" go to both heroes the cards were played for (Marko 2026-11-21);
+## The combo is paid: its cards stay as they were played, and the Combo card comes on top. Its stat boxes
+## and whatever its text does for "your Hero" go to every hero the cards were played for (Marko 2026-11-21);
 ## an effect that names its own targets ("Each of your Heroes in this Battle …") runs once.
 func _accept_combo(s: GameState, slot: int, d: Dictionary, option: Dictionary) -> String:
 	var p: PlayerState = s.player(slot)
@@ -6174,20 +6200,24 @@ func _accept_combo(s: GameState, slot: int, d: Dictionary, option: Dictionary) -
 	var extra: int = combo_cost(s, slot, combo)
 	if p.energy < extra:
 		return "not enough energy (%d, costs %d)" % [p.energy, extra]
-	var pair: Array[Dictionary] = _combo_pair(s, slot, str(option.get("with", "")), cid, combo.combo_kind == "solo")
-	if pair.is_empty():
-		return "the other card of the combo is no longer in this battle"
-	var heroes: Array[HeroState] = _combo_heroes(s, pair)
+	var made: Array[Dictionary] = _combo_played(s, slot, combo, cid)
+	if made.is_empty():
+		return "the other cards of the combo are no longer in this battle"
+	var heroes: Array[HeroState] = _combo_heroes(s, made)
 	if not _combo_payable(s, slot, combo, heroes):
 		return "a hero cannot pay the combo's additional cost"
 	p.energy -= extra
-	pair[0]["used"] = true
-	pair[1]["used"] = true
-	s.event("combo", {"combo": combo.id, "cards": [str(pair[0].get("card", "")), cid], "heroes": [str(pair[0].get("hero", "")), str(pair[1].get("hero", ""))], "player": slot, "extra": extra})
+	var cards: Array = []
+	var by: Array = []
+	for r: Dictionary in made:
+		r["used"] = true
+		cards.append(str(r.get("card", "")))
+		by.append(str(r.get("hero", "")))
+	s.event("combo", {"combo": combo.id, "cards": cards, "heroes": by, "player": slot, "extra": extra})
 	for h: HeroState in heroes:
 		for k: String in combo.bonus:
 			h.add_bonus(h.phase_bonus, k, combo.bonus[k])
-	# The second card's hero leads (the first one's for an Assist): effects that run once run for it.
+	# The last card's hero leads (an earlier one's for an Assist): effects that run once run for it.
 	var lead: Array[HeroState] = []
 	if not heroes.is_empty():
 		lead.append(heroes[heroes.size() - 1])

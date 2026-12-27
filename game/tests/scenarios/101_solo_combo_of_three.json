@@ -1,0 +1,198 @@
+{
+  "name": "solo combo of three cards (Marko 2026-12-27): one hero plays all three, in any order, the third brings the offer; X may be 0; a card played for another hero does not count",
+  "steps": [
+    {
+      "setup": {
+        "seed": 1
+      }
+    },
+    {
+      "move": {
+        "type": "mulligan",
+        "player": 0,
+        "keep": true
+      }
+    },
+    {
+      "move": {
+        "type": "mulligan",
+        "player": 1,
+        "keep": true
+      }
+    },
+    {
+      "set": {
+        "heroes.p0:TA-001.zone": "map",
+        "heroes.p0:TA-001.hex": [
+          4,
+          8
+        ],
+        "heroes.p0:TA-002.zone": "map",
+        "heroes.p0:TA-002.hex": [
+          5,
+          9
+        ],
+        "heroes.p1:TB-002.zone": "map",
+        "heroes.p1:TB-002.hex": [
+          6,
+          8
+        ],
+        "players.p0.hand": [
+          "TF-042",
+          "TF-040",
+          "TF-041",
+          "TF-041"
+        ],
+        "players.p0.energy": 4,
+        "initiative": 0
+      }
+    },
+    {
+      "move": {
+        "type": "select",
+        "player": 0,
+        "hero": "p0:TA-001",
+        "roll": false
+      }
+    },
+    {
+      "move": {
+        "type": "select",
+        "player": 1,
+        "hero": "p1:TB-002",
+        "roll": false
+      }
+    },
+    {
+      "pass_round": true
+    },
+    {
+      "pass_round": true
+    },
+    {
+      "expect": {
+        "phase": "battle",
+        "battles": {
+          "$size": 1
+        },
+        "battles.0.heroes": {
+          "$size": 3
+        },
+        "to_act": 0
+      }
+    },
+    {
+      "move": {
+        "type": "play_card",
+        "player": 0,
+        "card": "TF-042",
+        "hero": "p0:TA-001"
+      }
+    },
+    {
+      "expect": {
+        "pending": {
+          "$size": 0
+        }
+      }
+    },
+    {
+      "move": {
+        "type": "pass",
+        "player": 1
+      }
+    },
+    {
+      "move": {
+        "type": "play_card",
+        "player": 0,
+        "card": "TF-041",
+        "hero": "p0:TA-002"
+      }
+    },
+    {
+      "expect": {
+        "pending": {
+          "$size": 0
+        }
+      }
+    },
+    {
+      "move": {
+        "type": "pass",
+        "player": 1
+      }
+    },
+    {
+      "move": {
+        "type": "play_card",
+        "player": 0,
+        "card": "TF-040",
+        "hero": "p0:TA-001"
+      }
+    },
+    {
+      "expect": {
+        "pending": {
+          "$size": 0
+        }
+      }
+    },
+    {
+      "move": {
+        "type": "pass",
+        "player": 1
+      }
+    },
+    {
+      "move": {
+        "type": "play_card",
+        "player": 0,
+        "card": "TF-041",
+        "hero": "p0:TA-001"
+      }
+    },
+    {
+      "expect": {
+        "pending": {
+          "$size": 1
+        },
+        "pending.0.type": "combo_offer",
+        "pending.0.hero": "p0:TA-001",
+        "pending.0.combos": {
+          "$size": 1
+        },
+        "pending.0.combos.0.id": "TC-005",
+        "pending.0.combos.0.extra": 0,
+        "pending.0.combos.0.cards": [
+          "TF-042",
+          "TF-040",
+          "TF-041"
+        ],
+        "players.p0.energy": 0
+      }
+    },
+    {
+      "move": {
+        "type": "choose",
+        "player": 0,
+        "value": "TC-005"
+      }
+    },
+    {
+      "expect": {
+        "pending": {
+          "$size": 0
+        },
+        "players.p0.energy": 0,
+        "heroes.p0:TA-001.phase_bonus.pwr": 3000,
+        "heroes.p0:TA-001.phase_bonus.dmg": 3,
+        "heroes.p0:TA-002.phase_bonus.pwr": 1000,
+        "battles.0.played.0.used": true,
+        "battles.0.played.1.used": false,
+        "battles.0.played.2.used": true,
+        "battles.0.played.3.used": true
+      }
+    }
+  ]
+}

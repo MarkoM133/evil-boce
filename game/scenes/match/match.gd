@@ -7662,6 +7662,27 @@ func demo_combo_offer() -> void:
 	hud.refresh()
 
 
+## The same window for a solo combo of three cards: a real combo with one more Action beside it.
+func demo_combo_three() -> void:
+	var combo: CardDef = engine.catalog.of_type("Combo")[0]
+	var cards: Array = Array(combo.ingredients)
+	for c: CardDef in engine.catalog.of_type("Action"):
+		if cards.size() < 3 and not cards.has(c.id):
+			cards.append(c.id)
+	state.pending = [{"type": RulesEngine.DECISION_COMBO, "player": 0, "card": cards[2], "hero": "", "cost": 0,
+		"combos": [{"id": combo.id, "extra": 0, "with": cards[0], "cards": cards}]}]
+	hud.local_slots = PackedInt32Array([0])
+	hud.refresh()
+
+
+func demo_combo_three_played() -> void:
+	hud.combo_take_off()
+	var d: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(state.pending[0].get("combos", []))[0])
+	state.pending.clear()
+	state.event("combo", {"combo": d["id"], "cards": d["cards"], "heroes": ["", "", ""], "player": 0, "extra": 0})
+	hud.refresh()
+
+
 func demo_combo_played() -> void:
 	hud.combo_take_off()
 	demo_combo_other()

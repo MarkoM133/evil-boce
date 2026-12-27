@@ -16,10 +16,13 @@ export const TABLE_TYPES = ['Assist', 'Equipment'];
 export const isTable = c => isCombo(c) && c.comboKind === TABLE;
 export const ingredientTypes = kind => (kind === TABLE ? TABLE_TYPES : INGREDIENT_TYPES);
 
-// The cards of a combo as the form keeps them: always two places, the third (a table combo only) just when it is filled.
+// A solo or a table combo may name a third card (solo: Marko 2026-12-27); a team combo is always two.
+export const takesThird = kind => kind !== 'team';
+
+// The cards of a combo as the form keeps them: always two places, the third just when it is filled.
 export function ingredientList(list, kind) {
   const [a, b, c] = list ?? [];
-  return kind === TABLE && c ? [a ?? '', b ?? '', c] : [a ?? '', b ?? ''];
+  return takesThird(kind) && c ? [a ?? '', b ?? '', c] : [a ?? '', b ?? ''];
 }
 
 // Combo karte koje imaju ovu kartu za sastojak.
@@ -64,7 +67,7 @@ export function nextComboId(cards) {
 }
 
 // Table combo: two or three different cards, Assists and Equipment.
-// Problemi comboa za Checks: točno dva sastojka (smiju biti dvije iste karte, Marko 2026-11-21), Action ili Assist, X barem 0.
+// Problemi comboa za Checks: dva sastojka (solo smije tri; smiju biti dvije iste karte, Marko 2026-11-21), Action ili Assist, X barem 0.
 export function comboProblems(cards, combo) {
   const out = [];
   const ing = combo.ingredients ?? [];
@@ -73,7 +76,9 @@ export function comboProblems(cards, combo) {
     if (ing.length < 2 || ing.length > 3 || ing.some(id => !id)) out.push('A table combo needs two or three cards');
     // Two copies of one card cannot both be asked for: the game looks for each card by its code.
     if (new Set(ing.filter(Boolean)).size < ing.filter(Boolean).length) out.push('A table combo needs different cards');
-  } else if (ing.length !== 2 || !ing[0] || !ing[1]) out.push('A combo needs exactly two cards');
+  } else if (takesThird(combo.comboKind)) {
+    if (ing.length < 2 || ing.length > 3 || ing.some(id => !id)) out.push('A solo combo needs two or three cards');
+  } else if (ing.length !== 2 || !ing[0] || !ing[1]) out.push('A team combo needs exactly two cards');
   for (const id of [...new Set(ing.filter(Boolean))]) {
     const c = cards.find(x => x.id === id);
     if (!c) out.push(`${id} is not a card`);
