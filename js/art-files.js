@@ -47,6 +47,25 @@ export function artMoves(files, codes) {
   return out;
 }
 
+// The same for standee sprites ("sprites/DQ1-001.ab12cd34.png"): used by a card, a draft or the last Publish.
+export function spriteRefs(cards = [], drafts = {}, lastPublish = null) {
+  const all = [...cards, ...Object.values(drafts ?? {}), ...(lastPublish?.before?.cards ?? []), ...Object.values(lastPublish?.drafts ?? {})];
+  return new Set(all.map(c => c?.sprite).filter(Boolean).map(String));
+}
+const SPRITE = /^sprites\/([A-Za-z]{2,4}\d{1,2}-\d{3})\.([^/]+)$/;
+export const spriteCode = path => SPRITE.exec(String(path ?? ''))?.[1] ?? null;
+export function spriteMoves(files, codes) {
+  return (files ?? []).filter(p => codes.has(spriteCode(p))).map(p => [p, p.replace(SPRITE, (_, code, rest) => `sprites/${codes.get(code)}.${rest}`)]);
+}
+
+// Map(code in the file names → new code) of the cards whose code changes. A file belongs to the card that uses it, not
+// to the card that has its code now, so a card that uses one goes before a card that only shares the code.
+export function fileCodes(plan, codeOf) {
+  const out = new Map([...plan].filter(([id]) => !codeOf(id)));
+  for (const [id, to] of plan) if (codeOf(id)) out.set(codeOf(id), to);
+  return out;
+}
+
 // Što Objava briše: ono što je bilo nekorišteno već pri prošloj Objavi i još je nekorišteno.
 export function artToDrop(lastUnused = [], unusedNow = []) {
   const now = new Set(unusedNow);

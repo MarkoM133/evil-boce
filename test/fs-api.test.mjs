@@ -22,7 +22,7 @@ test('the phone may save drafts, locks, Claude requests, the wishlist, art and s
 
 test('Publish stays on the computer: the database, card images and the rest are refused', () => {
   for (const p of ['data/cards.json', 'data/changelog.json', 'data/images/OP1-014.1a2b3c4d.png', 'data/thumbs/OP1-014.1a2b3c4d.jpg',
-    'data/editor/last-publish.json', 'data/traits.json', 'data/art/OP1-014.exe', 'data/fx-claude/OP1-014.json', 'data/text-claude/OP1-014.json', 'data/deck-claude/abcdefgh12.json', 'data/deck-claude/usage.json',
+    'data/editor/last-publish.json', 'data/editor/order.json', 'data/traits.json', 'data/art/OP1-014.exe', 'data/fx-claude/OP1-014.json', 'data/text-claude/OP1-014.json', 'data/deck-claude/abcdefgh12.json', 'data/deck-claude/usage.json',
     'decks/my-deck.json', 'server/config.local.json', 'data/locks/x.txt', 'data/sprites/DQ1-001.jpg', 'data/sprites/DQ1-001xpng', 'data/sprites/x/DQ1-001.png',
     'data/models/bochet_hand.exe', 'data/models/x/JO1-014.glb', 'data/models/JO1-014.gltf']) {
     assert.equal(canWrite(cleanPath(p)), false, p);

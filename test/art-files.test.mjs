@@ -1,7 +1,7 @@
 // Art koji nijedna karta ne koristi: vraćanje, brisanje pri drugoj Objavi, Clean up (Marko 2026-11-16).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves } from '../js/art-files.js';
+import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves, spriteRefs, spriteCode, spriteMoves, fileCodes } from '../js/art-files.js';
 
 const cards = [
   { id: 'DQ1-005', art: 'art/DQ1-005.new.png' },
@@ -43,4 +43,19 @@ test('moving codes renames the art saved under the moved codes (2026-11-22)', ()
   const moves = artMoves(files, new Map([['DQ1-005', 'DQ1-006'], ['DQ1-006', 'DQ1-007']]));
   assert.deepEqual(moves, [['art/DQ1-005.a.png', 'art/DQ1-006.a.png'], ['art/DQ1-006.b.png', 'art/DQ1-007.b.png'], ['art/DQ1-006.c.jpg', 'art/DQ1-007.c.jpg']]);
   assert.deepEqual(artMoves(files, new Map()), []);
+});
+
+test('sprites follow a changed code like art, and one another card uses stays', () => {
+  const plan = new Map([['AA1-003', 'AA1-001'], ['AA1-001', 'AA1-003']]);
+  assert.equal(spriteCode('sprites/AA1-003.ab12.webp'), 'AA1-003');
+  assert.deepEqual(spriteMoves(['sprites/AA1-003.ab12.webp', 'sprites/AA1-009.cc.png', 'sprites/readme.txt'], plan), [['sprites/AA1-003.ab12.webp', 'sprites/AA1-001.ab12.webp']]);
+  assert.deepEqual([...spriteRefs([{ sprite: 'sprites/a' }], { X: { sprite: 'sprites/b' } }, { before: { cards: [{ sprite: 'sprites/c' }] } })], ['sprites/a', 'sprites/b', 'sprites/c']);
+});
+
+test('a file goes with the card that uses it, not with the card that has its code now', () => {
+  // AA1-001 uses art saved under AA1-002's code; AA1-002 has none of its own.
+  const uses = { 'AA1-001': 'AA1-002' };
+  for (const plan of [new Map([['AA1-001', 'AA1-005'], ['AA1-002', 'AA1-006']]), new Map([['AA1-002', 'AA1-006'], ['AA1-001', 'AA1-005']])]) {
+    assert.equal(fileCodes(plan, id => uses[id] ?? null).get('AA1-002'), 'AA1-005');
+  }
 });

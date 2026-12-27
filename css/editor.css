@@ -1163,3 +1163,37 @@ button.link.ce-bal-more:hover { color: var(--bone); }
   .ce-ingame-controls .bk-swatch { width: 30px; height: 30px; }
   .ce-ingame-controls .bk-custom input[type=color] { width: 40px; height: 32px; }
 }
+
+/* Order codes (mockup order-codes, variant A): the groups as a board, the marker and the held card over the page. */
+.ce-order { display: grid; gap: 14px; }
+.ce-order .ce-page-actions { flex-wrap: wrap; }
+.ce-order-hint { margin: 0; }
+.ce-order-board { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+.ce-order-group { background: var(--surface); max-width: 100%; }
+.ce-order-name { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: grab; touch-action: none; user-select: none; }
+.ce-order-name:hover { background: var(--surface-2); }
+.ce-order-name i { flex: none; width: 12px; height: 18px; background: radial-gradient(circle, var(--muted) 1.6px, transparent 2px) 0 0 / 6px 6px; }
+.ce-order-name h3 { margin: 0; font-size: 19px; white-space: nowrap; }
+.ce-order-cards { display: flex; flex-wrap: wrap; gap: 8px 6px; padding: 4px 10px 9px; }
+.ce-order-card, .ce-order-card:hover { clip-path: none; background: none; padding: 0; display: grid; justify-items: center; gap: 3px; cursor: grab; user-select: none; touch-action: manipulation; font: 500 14px/1.3 var(--text); color: var(--bone); }
+.ce-order-card canvas { display: block; border-radius: 5px; pointer-events: none; }
+.ce-order-card:hover canvas { outline: 2px solid var(--bone); }
+.ce-order-card.on canvas { outline: 3px solid var(--straw); outline-offset: 1px; }
+.ce-order-code { white-space: nowrap; }
+.ce-order-code .was { color: var(--muted); }
+.ce-order-card.hand .ce-order-code::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--straw); margin-left: 5px; vertical-align: 1px; }
+.ce-order .drag { opacity: .28; }
+.ce-order-dock { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; background: var(--surface-2); border-top: 2px solid var(--straw); }
+.ce-order-dock label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ce-order-dock select { max-width: 260px; }
+.ce-order-dock .ghost { margin-left: auto; }
+.ce-order-bar { position: fixed; z-index: 70; width: 4px; background: var(--red); box-shadow: 0 0 0 1px #000, 0 0 14px var(--red); pointer-events: none; }
+.ce-order-ghost { position: fixed; z-index: 71; pointer-events: none; transform: rotate(-3deg); filter: drop-shadow(0 12px 18px #000); }
+.ce-order-ghost canvas { display: block; height: 130px; width: auto; border-radius: 5px; }
+.ce-order-ghost b { position: absolute; right: -12px; top: -12px; background: var(--straw); color: #000; border-radius: 20px; padding: 2px 10px; }
+.ce-order-ghost span { display: block; background: var(--red); color: #fff; padding: 10px 16px; font: italic 800 22px/1 var(--display); }
+body.ce-ordering, body.ce-ordering * { cursor: grabbing !important; user-select: none; }
+.ce-order-ask { width: min(640px, 100%); grid-template-rows: auto auto minmax(0, 1fr) auto; padding: 22px; }
+.ce-order-ask h3, .ce-order-ask p { margin: 0; }
+.ce-order-list { overflow: auto; max-height: 56vh; margin: 0; padding: 10px 14px; background: #000; list-style: none; columns: 2 230px; font-size: 15px; }
+.ce-order-list li { break-inside: avoid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

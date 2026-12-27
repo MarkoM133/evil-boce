@@ -21,7 +21,8 @@ import { deckPool, heroEvolutions, setTraits } from './deck.js';
 import { usesOf, useLines, leftWithout } from './retire.js';
 import { decorate, comboProblems, touchedIngredients, ingredientTypes, ingredientList, takesThird, TABLE } from './combo.js';
 import { planMove, targetCode, renameKeys, moveDrafts } from './card-move.js';
-import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves } from './art-files.js';
+import { artRefs, unusedArt, previousArtOf, artToDrop, artCode, artMoves, spriteRefs, spriteCode, spriteMoves, fileCodes } from './art-files.js';
+import { renameOrder } from './card-order.js';
 import { BALL_COLORS, DEFAULT_ACCENT, heroDefaultColor, ballColors, pieceCard } from './look.js';
 import * as fs from './fsdir.js';
 
@@ -32,6 +33,8 @@ const HISTORY_PATH = 'data/editor/history.json';
 // Intent (Marko 2026-11-14): what a card should do in the author's own words, by card id: { text, who, at, forText }.
 // forText is the card text it was last confirmed against. Players never see it; Claude gets it with every request.
 const INTENT_PATH = 'data/editor/intent.json';
+// Order codes: the groups of a set as they were applied, and the cards placed by hand ({ sets: { DQ3: { groups, hand } } }).
+const ORDER_PATH = 'data/editor/order.json';
 const INTENT_OPEN_KEY = 'evil-boce-intent-open';
 // Zadnja Objava iz editora: baza prije nje i objavljeni nacrti, za Undo.
 const LAST_PUBLISH_PATH = 'data/editor/last-publish.json';
@@ -94,7 +97,7 @@ export function createEditor(env) {
     ed.loading = true;
     try {
       ed.agency = await fontsReady();
-      [ed.drafts, ed.guide, ed.notes, ed.history, ed.wishlist, ed.intent, ed.terms, ed.portraits] = await Promise.all([readJson(DRAFTS_PATH, { version: 1, cards: {} }), readGuide(store()), readJson(NOTES_PATH, { cards: {} }), readJson(HISTORY_PATH, { cards: {} }), readJson(WISH_PATH, { version: 1, items: [] }), readJson(INTENT_PATH, { cards: {} }), readJson(TERMS_PATH, emptyTerms()), readJson(PORTRAITS_PATH, emptyPortraits())]);
+      [ed.drafts, ed.guide, ed.notes, ed.history, ed.wishlist, ed.intent, ed.terms, ed.portraits, ed.order] = await Promise.all([readJson(DRAFTS_PATH, { version: 1, cards: {} }), readGuide(store()), readJson(NOTES_PATH, { cards: {} }), readJson(HISTORY_PATH, { cards: {} }), readJson(WISH_PATH, { version: 1, items: [] }), readJson(INTENT_PATH, { cards: {} }), readJson(TERMS_PATH, emptyTerms()), readJson(PORTRAITS_PATH, emptyPortraits()), readJson(ORDER_PATH, { sets: {} })]);
       setRuleTerms(ed.terms.terms);
       ed.termsAt = Date.now();
       await readLocks();
@@ -1318,17 +1321,8 @@ export function createEditor(env) {
     const unpublished = new Set(Object.entries(fresh.cards ?? {}).filter(([id, d]) => d?.new && setOf(id) === set && !published.has(id)).map(([id]) => id));
     const plan = planMove({ from, to, published, unpublished });
     if (!plan.size) { env.toast(`${from} is already there.`); return; }
-    const moved = [...plan.keys()];
-    const busy = moved.find(id => ed.locks[id]);
-    if (busy) throw new Error(`${ed.locks[busy].who} has ${busy} open. Try again after they close it.`);
-    const usedBy = db().cards.find(c => !c.deleted && (c.ingredients ?? []).some(id => plan.has(id)));
-    if (usedBy) throw new Error(`${usedBy.id} is published and uses ${usedBy.ingredients.find(id => plan.has(id))}, so that code cannot change.`);
-    for (const id of moved) {
-      for (const path of [CLAUDE_REQ(id), TEXT_REQ(id)]) {
-        if ((await fs.readText(store().root, path).catch(() => null)) != null) throw new Error(`Claude is still reading ${id}. Try again in a minute.`);
-      }
-    }
-    const others = moved.filter(id => id !== from).map(id => `${id} → ${plan.get(id)}`);
+    await assertMovable(plan);
+    const others = [...plan.keys()].filter(id => id !== from).map(id => `${id} → ${plan.get(id)}`);
     if (!confirm(`Move ${from} to ${to}?${others.length ? `\n\nThese move one place:\n${others.join('\n')}` : ''}`)) return;
     await applyCodes(fresh, plan);
     env.toast(`${from} is now ${to}${others.length ? `; ${others.length} ${others.length === 1 ? 'card' : 'cards'} moved one place` : ''}.`);
@@ -1338,23 +1332,95 @@ export function createEditor(env) {
     env.go(to);
   }
 
-  // Every card in `plan` (Map old code → new code) gets its new code: its art files, its draft (with `patch`: Map new
-  // code → fields to set), notes, history, intent and Claude's answers. Used by moving a code and by Make token of….
-  async function applyCodes(fresh, plan, { patch = new Map(), note = id => `code changed from ${id}` } = {}) {
+  // Codes in `plan` change only when nobody has one of the cards open, no published combo names one and Claude isn't
+  // reading one. ed.locks must be fresh.
+  async function assertMovable(plan) {
+    const moved = [...plan.keys()];
+    const busy = moved.find(id => ed.locks[id]);
+    if (busy) throw new Error(`${ed.locks[busy].who} has ${busy} open. Try again after they close it.`);
+    const usedBy = db().cards.find(c => !c.deleted && (c.ingredients ?? []).some(id => plan.has(id)));
+    if (usedBy) throw new Error(`${usedBy.id} is published and uses ${usedBy.ingredients.find(id => plan.has(id))}, so that code cannot change.`);
+    const asked = await Promise.all(moved.map(async id => (await Promise.all([CLAUDE_REQ(id), TEXT_REQ(id)].map(path => fs.readText(store().root, path).catch(() => null)))).some(x => x != null)));
+    if (asked.includes(true)) throw new Error(`Claude is still reading ${moved[asked.indexOf(true)]}. Try again in a minute.`);
+  }
+
+  // The unpublished cards of a set that Order codes puts in order; tokens go with their makers. fixed: how many
+  // published cards the set shows (retired ones hold their codes too, but nobody looks for them).
+  function orderable(set, drafts = ed.drafts?.cards ?? {}) {
+    const mine = db().cards.filter(c => setOf(c.id) === set);
+    const published = new Set(mine.map(c => c.id));
+    const fresh = Object.entries(drafts).filter(([id, d]) => d?.new && setOf(id) === set && !published.has(id));
+    const token = ([id, d]) => d.token || makerOf(id) !== id;
+    return { ids: fresh.filter(x => !token(x)).map(([id]) => id), tokens: fresh.filter(token).map(([id]) => id), published, fixed: mine.filter(c => !c.deleted && !c.token).length };
+  }
+
+  // Apply on Order codes: the plan made on the screen, checked against the folder as it is now.
+  async function applyOrder({ set, ids, plan, saved }) {
+    if (!canPublish()) throw new Error('Ordering the codes needs the shared folder open on a computer (Chrome or Edge).');
+    if (ed.dirty) throw new Error('Save the open card first, then order the codes.');
+    await env.assertFresh();
+    const fresh = await readDrafts();
+    const now = orderable(set, fresh.cards);
+    const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+    if (!same(ids, now.ids) || !same(orderable(set).tokens, now.tokens)) {
+      ed.drafts = fresh;
+      throw new Error('Cards of this set were added or removed in the meantime. They are on the board now: look it over and click Apply again.');
+    }
+    await readLocks();
+    await assertMovable(plan);
+    const doc = await readJson(ORDER_PATH, { sets: {} });
+    await applyCodes(fresh, plan, { order: { ...doc, sets: { ...doc.sets, [set]: saved } } });
+    releaseLock();
+    ed.id = null;
+    ed.work = null;
+  }
+
+  // Every card in `plan` (Map old code → new code) gets its new code: its art and sprite files, its draft (with `patch`: Map
+  // new code → fields to set), notes, history, intent and Claude's answers. Used by moving a code, by Make token of…
+  // and by Order codes (`order`: the order.json to write). When something fails on the way (a file held by the sync),
+  // what was already done is put back, so a set is never left half renamed.
+  async function applyCodes(fresh, plan, options = {}) {
+    const undo = [];
+    const root = store().root;
+    const steps = {
+      move: async (a, b) => { undo.push(() => fs.moveFile(root, b, a)); await fs.moveFile(root, a, b); },
+      write: async (path, data) => {
+        const before = await fs.readText(root, path);
+        undo.push(() => (before == null ? fs.removeFile(root, path) : fs.writeFile(root, path, before)));
+        await writeJson(path, data);
+      },
+    };
+    try {
+      await changeCodes(fresh, plan, steps, options);
+    } catch (e) {
+      let left = 0;
+      for (const back of undo.reverse()) await back().catch(() => { left += 1; });
+      store().dropImageUrls?.();
+      [ed.portraits, ed.drafts, ed.notes, ed.history, ed.intent, ed.order] = await Promise.all([readJson(PORTRAITS_PATH, emptyPortraits()), readDrafts(), readJson(NOTES_PATH, { cards: {} }), readJson(HISTORY_PATH, { cards: {} }), readJson(INTENT_PATH, { cards: {} }), readJson(ORDER_PATH, { sets: {} })]);
+      throw new Error(left ? `The codes could not be changed (${e.message || e}), and ${left} files could not be put back. Save nothing until somebody has looked at the folder.`
+        : `The codes could not be changed (${e.message || e}). Everything is as it was; try again in a minute.`);
+    }
+  }
+
+  async function changeCodes(fresh, plan, steps, { patch = new Map(), note = id => `code changed from ${id}`, order = null }) {
     const moved = [...plan.keys()];
     // The art goes along (2026-11-22: "Previous art" showed the art of the card that held the code before): every art
     // file saved under the code a moved card's art carries gets the new code, in two steps (a card moving into a code
     // never meets the files of the one moving out), and the drafts point at the new names.
-    const codes = new Map();
-    for (const id of moved) codes.set(artCode(fresh.cards[id]?.art) ?? id, plan.get(id));
+    const codes = fileCodes(plan, id => artCode(fresh.cards[id]?.art));
     // Only art no other card uses: a published card, a card that stays, or the last Publish (its Undo) keep theirs.
     const staying = {};
     for (const [id, d] of Object.entries(fresh.cards ?? {})) if (!plan.has(id)) staying[id] = d;
-    const keep = artRefs(db().cards, staying, await readLast());
-    const renames = artMoves((await artFiles(true)).filter(f => !keep.has(f)), codes);
+    const last = await readLast();
+    const keep = artRefs(db().cards, staying, last);
+    // Standee sprites the same way.
+    const keepSprites = spriteRefs(db().cards, staying, last);
+    const spriteFiles = (await fs.listFileNames(store().root, 'data/sprites')).map(f => `sprites/${f}`).filter(f => !keepSprites.has(f));
+    const renames = [...artMoves((await artFiles(true)).filter(f => !keep.has(f)), codes),
+      ...spriteMoves(spriteFiles, fileCodes(plan, id => spriteCode(fresh.cards[id]?.sprite)))];
     // (Art paths are under data/: "art/DQ1-005.ab12.png" is data/art/DQ1-005.ab12.png in the folder.)
-    for (const [a, b] of renames) await fs.moveFile(store().root, `data/${a}`, `data/${b}.moving`);
-    for (const [, b] of renames) await fs.moveFile(store().root, `data/${b}.moving`, `data/${b}`);
+    for (const [a, b] of renames) await steps.move(`data/${a}`, `data/${b}.moving`);
+    for (const [, b] of renames) await steps.move(`data/${b}.moving`, `data/${b}`);
     // The tab remembers a picture by its path as the file it read then; a renamed file can no longer be read through
     // that, so a card whose art comes back to a path it had earlier in this tab drew no art until a reload
     // (2026-12-04: 31 cards went back to an earlier code in one morning of moves). Forget them all; they are read anew.
@@ -1363,30 +1429,32 @@ export function createEditor(env) {
     const renamed = new Map(renames);
     fresh.cards = moveDrafts(fresh.cards, plan);
     for (const [id, fields] of patch) if (fresh.cards[id]) Object.assign(fresh.cards[id], fields);
-    for (const d of Object.values(fresh.cards)) if (d?.art && renamed.has(d.art)) d.art = renamed.get(d.art);
-    await writeJson(DRAFTS_PATH, fresh);
+    for (const d of Object.values(fresh.cards)) for (const k of ['art', 'sprite']) if (d?.[k] && renamed.has(d[k])) d[k] = renamed.get(d[k]);
+    await steps.write(DRAFTS_PATH, fresh);
     ed.drafts = fresh;
     for (const path of [NOTES_PATH, HISTORY_PATH, INTENT_PATH]) {
       const doc = await readJson(path, { cards: {} });
       doc.cards = renameKeys(doc.cards, plan);
-      await writeJson(path, doc);
+      if (path === HISTORY_PATH) for (const id of moved) doc.cards[plan.get(id)] = [...(doc.cards[plan.get(id)] ?? []), { who: who() || '', at: new Date().toISOString(), what: note(id) }].slice(-50);
+      await steps.write(path, doc);
       if (path === NOTES_PATH) ed.notes = doc; else if (path === HISTORY_PATH) ed.history = doc; else ed.intent = doc;
     }
     const faces = await readJson(PORTRAITS_PATH, emptyPortraits());
-    if (moved.some(id => faces.cards?.[id])) await writeJson(PORTRAITS_PATH, ed.portraits = movePortraits(faces, plan, renamed));
+    if (moved.some(id => faces.cards?.[id])) await steps.write(PORTRAITS_PATH, ed.portraits = movePortraits(faces, plan, renamed));
+    const orders = order ?? renameOrder(await readJson(ORDER_PATH, { sets: {} }), plan);
+    if (Object.keys(orders.sets).length) await steps.write(ORDER_PATH, ed.order = orders);
     ed.answers = renameKeys(ed.answers, plan);
     // Claude's answers in two steps (a temporary name first), so a card moving into a code never meets the old file.
     for (const res of [CLAUDE_RES, TEXT_RES]) {
-      for (const id of moved) await fs.moveFile(store().root, res(id), `${res(plan.get(id))}.moving`);
+      for (const id of moved) await steps.move(res(id), `${res(plan.get(id))}.moving`);
       // An answer left under a new code by a card thrown away earlier is not this card's.
       for (const id of moved) await fs.removeFile(store().root, res(plan.get(id))).catch(() => {});
-      for (const id of moved) await fs.moveFile(store().root, `${res(plan.get(id))}.moving`, res(plan.get(id)));
+      for (const id of moved) await steps.move(`${res(plan.get(id))}.moving`, res(plan.get(id)));
     }
     ed.claude = renameKeys(ed.claude, plan);
     ed.textCheck = renameKeys(ed.textCheck, plan);
     ed.pubOff = new Set([...ed.pubOff].map(id => plan.get(id) ?? id));
     ed.thumbs.clear();
-    for (const id of moved) await logHistory(plan.get(id), note(id)).catch(() => {});
   }
 
   // Make token of… (Marko 2026-11-22: Magic Cylinder Gush was made as a card of its own): an unpublished Action becomes
@@ -4263,6 +4331,7 @@ export function createEditor(env) {
     h, state: env.state, store, canWrite, who, render: env.render, guard: env.guard, toast: env.toast,
     cards: allCards, drafts: () => ed.drafts, locks: () => ed.locks, thumbInto, go: id => go(id), newCard, nextId,
     pictureStale, checkPictures, redrawAll, canPublish, terms: () => ed.terms?.terms ?? [],
+    orderable, applyOrder, savedOrder: set => ed.order?.sets?.[set] ?? null,
     // The Work in progress set a card waits with (its own, Introduced in, or a combo ingredient's), or null.
     heldBy: id => wipSetOf(id, code => sets.isWip(code)),
     stalePictures: (prefix = '') => [...stale.ids].filter(([id, out]) => out && id.startsWith(prefix)).length,

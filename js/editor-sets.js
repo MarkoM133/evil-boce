@@ -4,6 +4,7 @@
 // (Syncthing, ne git); "default" je paket za Draft iz više setova. Igra će ih čitati u Draftu.
 import * as fs from './fsdir.js';
 import { fxProblems } from './fx-grammar.js';
+import { createOrderView } from './order-view.js';
 import { SPECIAL_CORES, makersOf, coreText, corePicture } from './special-cores.js';
 
 export const SETS_PATH = 'data/sets/sets.json';
@@ -71,7 +72,8 @@ export function seriesNames(list) {
   return [...new Set(list.map(s => (s.series ?? '').trim()).filter(Boolean))];
 }
 
-// ctx: { h, state, store, canWrite, who, render, guard, toast, cards(), drafts(), locks(), thumbInto(canvas, card, px), go(id), newCard(set, type), nextId(set) }
+// ctx: { h, state, store, canWrite, who, render, guard, toast, cards(), drafts(), locks(), thumbInto(canvas, card, px), go(id), newCard(set, type), nextId(set),
+//        orderable(set), applyOrder(…), savedOrder(set) }
 export function createSetsView(ctx) {
   const { h } = ctx;
   // types / colors: several at once (Marko 2026-11-15, mockup 2B: the pills and dots of the Cards page).
@@ -290,7 +292,20 @@ export function createSetsView(ctx) {
     const list = sets();
     v.code ??= list[0]?.code ?? 'Stage';
     return h('div', { class: 'ce-page ce-sets' }, rowNodes(list),
-      v.code === 'default' ? renderAllSettings(list) : renderSet(list.find(s => s.code === v.code) ?? { code: v.code, name: nameOf(v.code) }, list));
+      v.code === 'default' ? renderAllSettings(list) : v.ordering === v.code && ctx.orderable(v.code).ids.length ? order.render(v.code) : renderSet(list.find(s => s.code === v.code) ?? { code: v.code, name: nameOf(v.code) }, list));
+  }
+
+  // Order codes (Marko 2026-12-27): every unpublished card of the set gets its code in one go, on a board of its own.
+  const order = createOrderView({
+    h, cards: () => ctx.cards(true), sets, orderable: ctx.orderable, saved: ctx.savedOrder, thumbInto: ctx.thumbInto, guard: ctx.guard, toast: ctx.toast, canPublish: ctx.canPublish,
+    apply: async x => { try { await ctx.applyOrder(x); v.ordering = null; } finally { ctx.render(); } },
+    close: () => { v.ordering = null; ctx.render(); },
+  });
+  function orderButton(code) {
+    if (!ctx.orderable(code).ids.length) return null;
+    return h('button', { type: 'button', class: 'ghost', disabled: !ctx.canPublish(),
+      title: ctx.canPublish() ? 'Put the codes of the set\'s unpublished cards in order: heroes, their cards, then tags' : 'Ordering the codes renames files: a computer with the shared folder.',
+      onclick: () => { v.ordering = code; ctx.render(); scrollTo(0, 0); } }, 'Order codes');
   }
 
   function newSetButton(list) {
@@ -343,6 +358,7 @@ export function createSetsView(ctx) {
           h('p', { class: 'muted' }, special ? `${all.length} cards` : `Set ${String(s.number).padStart(2, '0')} · ${all.filter(c => !c.token).length} cards${all.some(c => c.token) ? ` · ${all.filter(c => c.token).length} tokens` : ''} · ${s.packSize ?? DEFAULT_PACK} per pack`)),
         h('div', { class: 'ce-page-actions' },
           redrawButton(`${s.code}-`, 'Redraw pictures'),
+          special ? null : orderButton(s.code),
           special ? null : wipButton(s),
           newCardButton(s.code, special ? [newType] : NEW_TYPES, 'primary'))),
       h('div', { class: 'ce-filters' },
