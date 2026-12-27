@@ -998,7 +998,7 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 .ce-settab .ce-pin { margin-left: -8px; visibility: hidden; }
 .ce-settab:hover .ce-pin, .ce-settab:focus-within .ce-pin, .ce-settab.temp .ce-pin { visibility: visible; }
 @media (hover: none) { .ce-settab .ce-pin { visibility: visible; } }
-.ce-series-ic { flex: none; display: inline-grid; align-self: center; }
+.ce-series-ic { flex: none; display: inline-grid; }
 .ce-count { font: 600 12px var(--text); color: var(--muted); font-style: normal; }
 .ce-allsets { clip-path: none; background: var(--surface-2); color: var(--bone); display: inline-flex; gap: 8px; align-items: center; padding: 8px 12px; font-size: 16px; white-space: nowrap; }
 .ce-allsets:hover:not(:disabled), .ce-allsets.open { background: #2a2a2a; }
@@ -1018,7 +1018,7 @@ button.link.ce-bal-more:hover { color: var(--bone); }
 .ce-allpanel { position: absolute; right: 0; top: calc(100% + 6px); width: min(660px, 100%); z-index: 9; background: #0e0e0e; border: 1px solid #333; box-shadow: 0 24px 60px rgba(0, 0, 0, .85); display: grid; grid-template-columns: minmax(0, 1fr); }
 .ce-all-head { display: flex; align-items: flex-end; gap: 8px; padding: 4px 10px 0; border-bottom: 1px solid var(--line); }
 .ce-all-series { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
-.ce-all-series button { clip-path: none; background: none; color: var(--muted); font-size: 15px; padding: 10px 12px 9px; border-bottom: 3px solid transparent; white-space: nowrap; display: inline-flex; gap: 6px; align-items: baseline; flex: none; }
+.ce-all-series button { clip-path: none; background: none; color: var(--muted); font-size: 15px; padding: 10px 12px 9px; border-bottom: 3px solid transparent; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; flex: none; }
 .ce-all-series button:hover:not(:disabled) { background: none; color: var(--bone); }
 .ce-all-series button.active { color: var(--bone); border-bottom-color: var(--red); }
 .ce-all-find { width: 160px; flex: none; margin-bottom: 6px; padding: 6px 10px; font-size: 14px; }
