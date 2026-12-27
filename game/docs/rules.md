@@ -616,6 +616,9 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
   phase, after the cores lie and before the hands are dealt, in turn and one by one from the initiative
   (`next_to_plant`); without `manual_setup` the game plants them at random. The log says only `mine_planted
   {player}`.
+- **The bot's mines**: a Hard bot picks among its best plantings (`Bot._plant`, `_mine_value`: cores the other side will go for,
+  not its own way), takes a mine it knows of off a throw over that core (`MINE_COST`), and never looks at a mine it may
+  not see. An Easy bot plants at random.
 - **Going off** (`_set_off`, from `_carry_core`): when a hero takes the core, every mine under it goes off, whoever
   planted it (event `mines_set_off {core, hex, hero, mines: [{id, owner, kind}], touch}`). The hero still has the
   core, except with a `gulp`: the core comes up on a random free hex (`fling_core`, why `gulp`) and nobody has it.

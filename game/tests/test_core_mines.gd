@@ -575,3 +575,51 @@ func test_a_core_the_balls_pushed_lies_where_the_table_left_it() -> void:
 	assert_eq(str(mine["core"]), c.id, "its mine went with it")
 	assert_eq(gone.place, CoreState.ON_FIELD)
 	assert_eq(str(_events(s, "core_scattered")[-1]["why"]), "edge", "one pushed off the table comes back somewhere")
+
+
+# --- the bot (Marko 2026-12-27) -------------------------------------------------------------------
+
+func _bot_plants(s: GameState, slot: int, level: Bot.Level, seed_: int) -> CoreState:
+	var m: Move = Bot.new(seed_, level)._plant(engine, s, slot)
+	assert_eq(engine.plant_mine_error(s, slot, m.str_arg("core"), m.str_arg("kind")), "")
+	return s.core(m.str_arg("core"))
+
+
+func test_hard_plants_where_the_other_side_gets_first() -> void:
+	var s: GameState = _setup()
+	var n: int = s.settings.map_size
+	var rows: Dictionary[int, float] = {}
+	for slot: int in 2:
+		for i: int in 20:
+			var c: CoreState = _bot_plants(s, slot, Bot.Level.HARD, i)
+			rows[slot] = rows.get(slot, 0.0) + float(s.row_of(c.hex)) / 20.0
+	# Team 0 starts at the high rows, team 1 at row 0.
+	assert_lt(rows[0], (n - 1) / 2.0, "player 0 mines the far half")
+	assert_gt(rows[1], (n - 1) / 2.0, "player 1 too")
+
+
+func test_hard_does_not_always_plant_the_same() -> void:
+	var s: GameState = _setup()
+	var seen := {}
+	for i: int in 20:
+		var m: Move = Bot.new(i, Bot.Level.HARD)._plant(engine, s, 0)
+		seen[m.str_arg("core") + m.str_arg("kind")] = true
+	assert_gt(seen.size(), 1)
+
+
+func test_hard_throws_round_its_own_mine_and_knows_nothing_of_the_others() -> void:
+	var s: GameState = _match()
+	var c: CoreState = _core(s)
+	var h: HeroState = _put(s, ALPHA, c.hex + Vector2i(0, 2) if s.map().contains(c.hex + Vector2i(0, 2)) else c.hex - Vector2i(0, 2))
+	var path := PackedVector2Array([s.map().to_world(h.hex), s.map().to_world(c.hex)])
+	var bot := Bot.new(1, Bot.Level.HARD)
+	var clean: float = bot._score_path(engine, s, h, path)
+	_mine(s, 1, c, "spikes")
+	assert_eq(bot._score_path(engine, s, h, path), clean, "the other player's mine is not its to know")
+	_mine(s, 0, c, "glue")
+	assert_lt(bot._score_path(engine, s, h, path), clean)
+	# Trying a move it knows no more either.
+	var after: GameState = bot._try(engine, s, Move.make(Move.PASS, 0))
+	if after != null:
+		assert_eq(after.mines.size(), 1)
+	assert_eq(s.mines.size(), 2, "the match itself keeps both")

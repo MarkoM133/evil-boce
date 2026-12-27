@@ -23,6 +23,8 @@ const LEAP_ENERGY: float = 4.0
 const LEAP_HIT: float = 12.0
 const LEAP_OUT: float = 40.0
 const LEAP_DMG: float = 6.0
+## What a mine the bot knows of takes off a throw over its core (a core picked up is worth 8).
+const MINE_COST: Dictionary[String, float] = {"spikes": 14.0, "bomb": 16.0, "blast": 14.0, "spring": 12.0, "glue": 10.0, "gulp": 8.0}
 ## A core a hero carries, against an HP: worn it helps every turn; one that is spent does nothing while it is kept
 ## and falls off with the hero, so it is worth little more than the wait for a better moment.
 const CORE_WORN: float = 4.0
@@ -214,9 +216,11 @@ func _energy_value(engine: RulesEngine, s: GameState, p: PlayerState) -> float:
 	return v
 
 
-## The state after `m`, or null when the engine refuses it.
+## The state after `m`, or null when the engine refuses it. The others' mines the player has not seen are left out:
+## the bot sits by the full state, but tries its moves knowing no more than a player would.
 func _try(engine: RulesEngine, s: GameState, m: Move) -> GameState:
 	var trial: GameState = GameState.from_dict(s.to_dict())
+	trial.mines = trial.mines.filter(func(x: Dictionary) -> bool: return RulesEngine.mine_known(x, m.player))
 	return trial if engine.apply(trial, m).is_empty() else null
 
 
@@ -260,12 +264,78 @@ func _try_through(engine: RulesEngine, s: GameState, m: Move, slot: int) -> Game
 # Decisions
 # =====================================================================================
 
-## Any mine it may plant, under any core: the bot does not plan its mines.
+## Easy plants any mine it may, under any core. Hard weighs core and kind (_mine_value) and takes one of its best
+## few by chance, or whoever plays it often would know where its mines lie.
 func _plant(engine: RulesEngine, s: GameState, slot: int) -> Move:
 	var options: Array[Dictionary] = engine.mine_choices(s, slot)
 	if options.is_empty():
 		return null
-	return Move.make(Move.PLANT_MINE, slot, options[rng.randi_range(0, options.size() - 1)].duplicate())
+	if not hard():
+		return Move.make(Move.PLANT_MINE, slot, options[rng.randi_range(0, options.size() - 1)].duplicate())
+	var worth: Dictionary[Dictionary, float] = {}
+	for o: Dictionary in options:
+		worth[o] = _mine_value(engine, s, slot, str(o["core"]), str(o["kind"]))
+	options.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return worth[a] > worth[b])
+	return Move.make(Move.PLANT_MINE, slot, options[rng.randi_range(0, mini(4, options.size() - 1))].duplicate())
+
+
+## How good a mine of `kind` under core `cid` is: the sooner the other side gets there, and the later its own
+## heroes do, the better; then what the place gives the kind.
+func _mine_value(engine: RulesEngine, s: GameState, slot: int, cid: String, kind: String) -> float:
+	var at: Vector2i = s.core(cid).hex
+	var team: int = s.team_of(slot)
+	var ours: float = 99.0
+	var theirs: float = 99.0
+	var weak: bool = false
+	for h: HeroState in s.heroes:
+		if h.is_ko():
+			continue
+		var way: float = _way_to(s, h, at)
+		if s.team_of(h.owner) == team:
+			ours = minf(ours, way)
+		else:
+			theirs = minf(theirs, way)
+			weak = weak or (h.hp <= MatchSettings.MINE_DAMAGE and way <= 8.0)
+	var v: float = clampf(ours - theirs, -8.0, 8.0) - theirs * 0.5
+	# By the edge a push is a ring-out; by an open stage a large mine clears it.
+	var edge: bool = Hex.ring(at, MatchSettings.MINE_PUSH).any(func(a: Vector2i) -> bool: return not s.map().contains(a))
+	var stage: bool = s.stages.any(func(st: StageState) -> bool: return st.placed and not st.is_claimed() and Hex.distance(st.center, at) <= MatchSettings.MINE_REACH + 1)
+	match kind:
+		"spikes":
+			v += 2.0 + (2.0 if weak else 0.0)
+		"bomb":
+			v += 2.5 + (1.0 if stage else 0.0) + (2.0 if weak else 0.0)
+		"blast":
+			v += 1.5 + (2.5 if edge else 0.0) + (1.0 if stage else 0.0)
+		"spring":
+			v += 1.0 + (1.5 if edge else 0.0)
+		"gulp":
+			v += 1.0
+	return v
+
+
+## How far hero `h` is from hex `at`: from where it lies, or from its side of the table when it is not on it yet.
+func _way_to(s: GameState, h: HeroState, at: Vector2i) -> float:
+	if h.is_on_map():
+		return float(Hex.distance(h.hex, at))
+	var row: int = s.row_of(at)
+	return float(s.settings.map_size - 1 - row if s.team_of(h.owner) == 0 else row) + 1.0
+
+
+## What the mines this hero's player knows of under core `c` take off a throw that picks it up. Easy forgets them.
+func _known_mines(engine: RulesEngine, s: GameState, h: HeroState, c: CoreState) -> float:
+	var v: float = 0.0
+	if not hard():
+		return v
+	for m: Dictionary in engine.mines_under(s, c.id):
+		if not RulesEngine.mine_known(m, h.owner):
+			continue
+		var kind: String = str(m.get("kind", ""))
+		var cost: float = MINE_COST.get(kind, 0.0)
+		if kind in ["spikes", "bomb"] and h.hp <= MatchSettings.MINE_DAMAGE:
+			cost = -RING_OUT * 0.6
+		v = maxf(v, cost)
+	return v
 
 
 func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Move:
@@ -839,7 +909,8 @@ func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVe
 	var m: HexMap = s.map()
 	var entered: bool = m.contains(m.from_world(path[0]))
 	var picked: int = 0
-	var free_slots: int = s.settings.core_slots - h.cores.size()
+	var free_slots: int = s.settings.core_cap() - h.cores.size()
+	var mined: float = 0.0
 	var seen := {}
 	for p: Vector2 in path:
 		var a: Vector2i = m.from_world(p)
@@ -849,13 +920,14 @@ func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVe
 			if picks and c != null and not seen.has(c.id) and picked < free_slots:
 				seen[c.id] = true
 				picked += 1
+				mined += _known_mines(engine, s, h, c)
 		elif entered:
 			return RING_OUT
 	var end: Vector2i = m.from_world(path[path.size() - 1])
 	if not m.contains(end):
 		# Still on its strip: a wasted throw, but not a ring-out.
 		return -30.0
-	var v: float = picked * 8.0
+	var v: float = picked * 8.0 - mined
 	if s.hero_at(end, h) != null:
 		v -= 5.0
 	var st: StageState = s.stage_at(end)
