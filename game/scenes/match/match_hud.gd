@@ -12,6 +12,9 @@ signal pass_pressed(slot: int)
 signal pick_confirmed(slot: int, hero_id: String, roll: bool)
 ## Knight Armor (Marko's pick W1): the walk picked on the table is confirmed in place of a throw.
 signal walk_confirmed(slot: int, to: Vector2i)
+## CONFIRM LEAP, and a leap's button pressed (the hexes it may land on light up or go dark).
+signal leap_confirmed(slot: int, card_id: String, to: Vector2i)
+signal leap_picked
 ## A Roll / Stay under a hovered ball picked that hero (Start).
 signal ball_choice_made(hero_id: String)
 signal keep_pressed(slot: int, keep: bool)
@@ -231,7 +234,9 @@ const DQ1_TOASTS: Array[String] = ["burn", "saved", "card_undone", "stage_cursed
 
 ## What the Team Bucciarati mechanics say in a toast as they happen (2026-11-30).
 const JO1_TOASTS: Array[String] = ["special_core_used", "bodies_swapped", "bodies_back", "rewound", "infected", "cured", "cloud_placed",
-	"cloud_hit", "zippers_placed", "slowed", "aims_peek", "kicked"]
+	"cloud_hit", "zippers_placed", "slowed", "aims_peek", "kicked",
+	# The card rework (2026-12-27).
+	"card_stopped", "meal_left"]
 
 var engine: RulesEngine
 var state: GameState
@@ -448,6 +453,8 @@ var pick_rolls: Dictionary = {}
 var pick_exits: Dictionary = {}
 ## Slot -> hex a local player clicked to walk to (pick W1), until CONFIRM WALK, a throw or a right click.
 var pick_walks: Dictionary = {}
+## The card a player leaps with instead of throwing, picked and not confirmed: slot -> card id. Its hex is in pick_walks.
+var pick_leaps: Dictionary = {}
 var _prompt_card: PanelContainer
 ## Slot -> the small deck in its column (_counts_strip): cards off the deck come from there.
 var _deck_pics: Dictionary = {}
@@ -2678,7 +2685,7 @@ func _refresh_prompt() -> void:
 			_detail.text = _choice_detail(d, who, "click a lit card in your hand.")
 		elif str(d.get("type", "")) == RulesEngine.DECISION_ROLL_OFFER:
 			_roll_offer_prompt(d, who)
-		elif str(d.get("type", "")) == RulesEngine.DECISION_COMBO:
+		elif str(d.get("type", "")) == RulesEngine.DECISION_COMBO or str(d.get("type", "")) == RulesEngine.DECISION_STOP:
 			# The window says it all, as for a hit.
 			pass
 		elif str(d.get("type", "")) == RulesEngine.DECISION_STAGE_ENERGY:
@@ -2773,7 +2780,34 @@ func _refresh_prompt() -> void:
 				# Knight Armor (pick W1): a lit hex walks instead; nobody sees which before the throws.
 				var walker: HeroState = state.active_hero(slot)
 				var opts: Array[Vector2i] = engine.walk_options(state, slot)
-				if not opts.is_empty():
+				if not state.extra_ball.is_empty():
+					_prompt.text = "Throw %s" % _card_name(str(state.extra_ball.get("card", "")))
+					_detail.text = ("%s: " % who if many else "") + "it rolls from %s's hex. Drag it back and let go." % hero_name(walker)
+				# A card that leaps in place of the throw: its button lights the hexes, a click on one picks it.
+				var leaps: Array[Dictionary] = engine.leap_options(state, slot)
+				if not leaps.any(func(o: Dictionary) -> bool: return o["card"] == pick_leaps.get(slot, "")):
+					pick_leaps.erase(slot)
+				for o: Dictionary in leaps:
+					var leap_id: String = o["card"]
+					var on: bool = pick_leaps.get(slot, "") == leap_id
+					var price: int = engine.card_cost(state, state.player(slot), engine.catalog.get_card(leap_id), walker)
+					_action("%s  ·  %d ENERGY" % [_card_name(leap_id).to_upper(), price] if not on else "THROW INSTEAD", func() -> void:
+						pick_walks.erase(slot)
+						if on:
+							pick_leaps.erase(slot)
+						else:
+							pick_leaps[slot] = leap_id
+						leap_picked.emit()
+						refresh(), &"" if on else &"Gold")
+				if pick_leaps.has(slot):
+					_prompt.text = "Leap with %s" % hero_name(walker)
+					_detail.text = ("%s: " % who if many else "") + "click a lit hex to land on it instead of rolling. Nobody sees it before the throws."
+					if pick_walks.has(slot):
+						var land: Vector2i = pick_walks[slot]
+						var with_card: String = pick_leaps[slot]
+						_detail.text = ("%s: " % who if many else "") + "it lands on the ringed hex. Click another lit hex to change it. Right click cancels."
+						_action("CONFIRM LEAP", func() -> void: leap_confirmed.emit(slot, with_card, land), &"Primary")
+				elif not opts.is_empty():
 					var reach: int = engine.walk_reach(state, walker)
 					if pick_walks.has(slot) and opts.has(pick_walks[slot]):
 						var to: Vector2i = pick_walks[slot]
@@ -4284,6 +4318,9 @@ func _refresh_dialog() -> void:
 	if str(d.get("type", "")) == RulesEngine.DECISION_COMBO:
 		_combo_dialog(d, who)
 		return
+	if str(d.get("type", "")) == RulesEngine.DECISION_STOP:
+		_stop_dialog(d, who)
+		return
 	if str(d.get("type", "")) != RulesEngine.DECISION_DAMAGE:
 		return
 	_damage_dialog(d, who)
@@ -5030,6 +5067,9 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 	if not pay.is_empty():
 		_pay_dialog(d, who, pay)
 		return
+	if JsonUtil.as_bool(d.get("grave", false)):
+		_grave_pick(d, who)
+		return
 	_open_choice(d, who)
 
 
@@ -5041,6 +5081,7 @@ func _open_choice(d: Dictionary, who: int) -> void:
 	var effects: Array = JsonUtil.as_array(d.get("effects", []))
 	var shown: Array[Dictionary] = []
 	var order: Array[int] = []
+	var meals: PackedStringArray = JsonUtil.as_strings(d.get("meals", []))
 	for i: int in options.size():
 		var o: Variant = options[i]
 		var text: String = str(o)
@@ -5053,6 +5094,8 @@ func _open_choice(d: Dictionary, who: int) -> void:
 				text = "%s CORE AT %s" % ["FACE-UP" if c != null and c.face_up else "FACE-DOWN", str(c.hex) if c != null else "?"]
 			"card":
 				text = _card_name(str(o)).to_upper()
+		if i < meals.size():
+			text = "%s:  %s" % [MealLooks.NAMES.get(meals[i], text), MealLooks.GIVES.get(meals[i], "")]
 		var fx: Dictionary = JsonUtil.as_dict(effects[i]) if i < effects.size() else {}
 		shown.append({"text": text, "rows": JsonUtil.as_array(fx.get("rows", [])), "error": str(fx.get("error", ""))})
 		order.append(i)
@@ -5075,6 +5118,85 @@ func _open_choice(d: Dictionary, who: int) -> void:
 		get_tree().create_timer(LOOK_ANSWER_MS * 0.001).timeout.connect(func() -> void:
 			if is_instance_valid(win) and win == _choice_win:
 				win.unpick()))
+
+
+## An opponent's card would move somebody near a hero its opponent guards (STOP_MOVES): both cards, and pay or let it
+## be. Nothing has moved yet.
+func _stop_dialog(d: Dictionary, who: int) -> void:
+	_small_dialog(Palette.GOLD)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	_dialog_box.add_child(row)
+	var theirs: Control = _combo_pic(str(d.get("card", "")))
+	if theirs != null:
+		row.add_child(theirs)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.custom_minimum_size.x = 300
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(col)
+	col.add_child(UiTheme.label(_card_name(str(d.get("guard", ""))).to_upper() + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else ""), 13, Palette.GOLD))
+	var title: Label = UiTheme.label("STOP %s?" % _card_name(str(d.get("card", ""))).to_upper(), 26)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(title)
+	var price: int = JsonUtil.as_int(d.get("cost", 0))
+	col.add_child(_damage_note("%s played it. Stopped, it does nothing." % player_name(JsonUtil.as_int(d.get("by", 0))), 14, Palette.MUTED))
+	for pay: bool in [true, false] as Array[bool]:
+		col.add_child(_pay_button("PAY %d ENERGY" % price if pay else "LET IT HAPPEN", 50 if pay else 40, 24 if pay else 18, pay, func() -> void:
+			choose_pressed.emit(who, pay)))
+	var guard: Control = _combo_pic(str(d.get("guard", "")))
+	if guard != null:
+		row.add_child(guard)
+		row.move_child(guard, 0)
+
+
+const GRAVE_ROW: int = 8
+const GRAVE_CARD_H: float = 150.0
+
+## One card of a graveyard, or none: they lie in rows, the newest first, and a click takes one.
+func _grave_pick(d: Dictionary, who: int) -> void:
+	_small_dialog(Palette.GOLD)
+	var cards: PackedStringArray = JsonUtil.as_strings(d.get("cards", []))
+	var source: String = str(JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {})).get("card", ""))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	_dialog_box.add_child(col)
+	col.add_child(_centred(_card_name(source).to_upper() + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else ""), 13, Palette.GOLD))
+	col.add_child(_centred(str(d.get("prompt", "Choose a card")).to_upper(), 24, Palette.FG))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var grid := GridContainer.new()
+	grid.columns = clampi(cards.size(), 1, GRAVE_ROW)
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(grid)
+	var rows: int = ceili(cards.size() / float(GRAVE_ROW))
+	var card_w: float = GRAVE_CARD_H * CARD_SIZE.x / CARD_SIZE.y
+	scroll.custom_minimum_size = Vector2(grid.columns * (card_w + 10.0) + 4.0, minf(rows, 2.4) * (GRAVE_CARD_H + 10.0))
+	col.add_child(scroll)
+	for i: int in range(cards.size() - 1, -1, -1):
+		var seat := Control.new()
+		seat.custom_minimum_size = Vector2(card_w, GRAVE_CARD_H)
+		seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var mover: Control = _look_mover(cards[i], seat.custom_minimum_size, false)
+		(mover.get_node("Turn/Front") as Control).visible = true
+		(mover.get_node("Turn/Back") as Control).visible = false
+		seat.add_child(mover)
+		var edge: Control = _look_edge(mover)
+		seat.mouse_entered.connect(func() -> void: edge.modulate.a = 1.0)
+		seat.mouse_exited.connect(func() -> void: edge.modulate.a = 0.0)
+		zoomable(seat, cards[i])
+		var nth: int = i + 1
+		seat.gui_input.connect(func(e: InputEvent) -> void:
+			var mb := e as InputEventMouseButton
+			if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+				choose_pressed.emit(who, nth))
+		grid.add_child(seat)
+	var none: Button = _option_button("TAKE NONE", func() -> void: choose_pressed.emit(who, 0))
+	_dialog_box.remove_child(none)
+	none.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	none.custom_minimum_size = Vector2(0, 44)
+	col.add_child(none)
 
 
 ## The question the window is open for, to tell it from the next one.
@@ -7135,6 +7257,14 @@ func _describe(e: Dictionary) -> String:
 			if str(e.get("kind", "")) == CoreState.ARROW:
 				return "%s picks up the Arrow Core: every body swap ends" % hero_l
 			return "%s picks up the Ladybug Core" % hero_l
+		"card_stopped":
+			return "%s pays %d: %s is stopped" % [player_name(JsonUtil.as_int(e.get("player", 0))), JsonUtil.as_int(e.get("cost", 0)), _card_name(str(e.get("card", "")))]
+		"leapt":
+			return "%s leaps %d" % [hero_l, Hex.distance(JsonUtil.as_hex(e.get("from", null)), JsonUtil.as_hex(e.get("to", null)))]
+		"shot":
+			return "%s shoots %s" % [_hero_label(str(e.get("from", ""))), hero_l]
+		"extra_ball":
+			return "%s throws %s" % [hero_l, _card_name(str(e.get("card", "")))]
 		"meal_placed":
 			return "%s serves %s" % [_hero_label(str(e.get("cook", ""))), _meal_name(str(e.get("kind", "")))]
 		"meal_served":
@@ -7384,7 +7514,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + "%s goes back to where it stood." % _hero_b(hero)
 		"moved":
 			# A walk in place of a throw says so itself ("walked").
-			if str(e.get("by", "")) == "walk":
+			if str(e.get("by", "")) == "walk" or str(e.get("by", "")) == "leap":
 				return ""
 			# Carried by a stage that is moved: the stage's line says it. Landed on by one: it makes room.
 			if str(e.get("by", "")) == "stage":
@@ -7621,7 +7751,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		# Team Bucciarati (2026-11-30): the plain sentence, with a dot.
 		"salvo":
 			return dot + "%s plays %d × %s on %s." % [_who(slot), JsonUtil.as_int(e.get("count", 1)), _card_b(str(e.get("card", ""))), _hero_b(hero)]
-		"meal_placed", "meal_served", "meal_eaten", "meal_left":
+		"card_stopped", "leapt", "shot", "extra_ball", "meal_placed", "meal_served", "meal_eaten", "meal_left":
 			return dot + _esc(_describe(e)) + "."
 		"special_core_placed", "special_core_used", "bodies_swapped", "bodies_back", "rewound", "infected", "cured", "cloud_placed", \
 				"cloud_gone", "zippers_placed", "zippers_gone", "slowed", "aims_peek", "kick_ready", "kicked":

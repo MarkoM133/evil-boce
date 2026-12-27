@@ -1139,3 +1139,50 @@ func test_a_card_throws_one_more_ball_from_the_heros_space_after_its_roll() -> v
 	assert_eq(_events(s, "extra_ball_gone").size(), 1)
 	assert_true(s.rolled)
 
+
+
+func test_the_bot_leaps_where_it_sends_an_opponent_flying() -> void:
+	var tuning: PhysicsTuning = PhysicsTuning.load_default()
+	var positions: Dictionary[String, Vector2] = {}
+	var leapt: int = 0
+	for seed_: int in [1, 2, 3, 4, 5, 6]:
+		var s: GameState = _roll_phase()
+		var e: HeroState = s.hero(ECHO)
+		# The opponent stands at the edge of the map: a hit there sends it over.
+		e.zone = HeroState.ZONE_MAP
+		for d: int in 6:
+			var far: Vector2i = s.hero(ALPHA).hex
+			while s.map().contains(far + Hex.DIRECTIONS[d]):
+				far += Hex.DIRECTIONS[d]
+			if Hex.distance(far, s.hero(ALPHA).hex) <= 6:
+				e.hex = far
+				break
+		s.player(0).hand.append("TR-061")
+		var m: Move = Bot.new(seed_, Bot.Level.HARD).next_move(engine, s, 0, positions, tuning)
+		assert_not_null(m)
+		if m.data.has("leap"):
+			leapt += 1
+			assert_eq(str(m.data.get("card", "")), "TR-061")
+			assert_eq(Hex.distance(JsonUtil.as_hex(m.data["leap"]), e.hex), 1, "right beside it")
+		assert_eq(engine.apply(s, m), "")
+	assert_gt(leapt, 3, "worth more than a throw")
+	# Nobody in reach of it: the card stays in the hand.
+	var t: GameState = _roll_phase()
+	t.hero(ECHO).zone = HeroState.ZONE_STRIP
+	t.player(0).hand.append("TR-061")
+	assert_true(Bot.new(1, Bot.Level.HARD).next_move(engine, t, 0, positions, tuning).data.has("dir"))
+
+
+func test_the_bot_throws_the_extra_ball_at_the_nearest_opponent() -> void:
+	var s: GameState = _roll_phase()
+	var e: HeroState = _near(s, ECHO, ALPHA, 0, 4)
+	s.rolled = true
+	s.aims = {0: {"skip": true}, 1: {"skip": true}}
+	assert_eq(engine.roll_extra_ball(s, 0, 3, "TR-062"), "")
+	var positions: Dictionary[String, Vector2] = {}
+	var m: Move = Bot.new(1, Bot.Level.HARD).next_move(engine, s, 0, positions, PhysicsTuning.load_default())
+	var d: Array = JsonUtil.as_array(m.data.get("dir"))
+	var way: Vector2 = (s.map().to_world(e.hex) - s.map().to_world(s.hero(ALPHA).hex)).normalized()
+	assert_gt(Vector2(JsonUtil.as_float(d[0]), JsonUtil.as_float(d[1])).dot(way), 0.95)
+	assert_eq(engine.apply(s, m), "")
+	assert_true(s.awaiting_roll)

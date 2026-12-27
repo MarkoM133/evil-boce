@@ -72,6 +72,18 @@ func finish(winners: PackedStringArray, losers: PackedStringArray) -> float:
 	return SHOT_STEP * maxi(n - 1, 0) + SHOT_TIME if n > 0 else 0.0
 
 
+## One round from hero `from` straight at hero `to` (a shot outside a battle).
+func shoot_at(from: String, to: String) -> void:
+	var a: BallBody = ball.call(from)
+	var b: BallBody = ball.call(to)
+	if a == null or b == null:
+		return
+	var node: Node3D = _round()
+	add_child(node)
+	node.position = a.global_position + Vector3(0, 0.8, 0)
+	_shoot(node, b, 0.0)
+
+
 func drop_all() -> void:
 	finish(PackedStringArray(), PackedStringArray())
 

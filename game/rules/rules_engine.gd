@@ -1927,7 +1927,7 @@ func leap_options(s: GameState, slot: int) -> Array[Dictionary]:
 		seen.append(cid)
 		var hexes: Array[Vector2i] = leap_hexes(s, h, leap[0].to_int())
 		if not hexes.is_empty():
-			out.append({"card": cid, "hexes": hexes.map(func(a: Vector2i) -> Variant: return Hex.to_json(a))})
+			out.append({"card": cid, "kb": leap[1].to_int(), "hexes": hexes.map(func(a: Vector2i) -> Variant: return Hex.to_json(a))})
 	return out
 
 

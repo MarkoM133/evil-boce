@@ -17,6 +17,11 @@ const BANKED: float = 0.6
 ## What a walk is worth over a throw scored the same: a throw goes off its aim (the bot's hand, the felt), a walk
 ## does not.
 const WALK_SURE: float = 6.0
+## What a leap must be worth over the throw for each energy its card costs, and what it gains with every opponent it
+## knocks back (more when that one goes over the edge) or loses with every hero of its own side.
+const LEAP_ENERGY: float = 4.0
+const LEAP_HIT: float = 12.0
+const LEAP_OUT: float = 40.0
 
 var level: Level = Level.EASY
 var rng := RandomNumberGenerator.new()
@@ -629,6 +634,8 @@ func _nearest_enemy(s: GameState, h: HeroState) -> HeroState:
 
 func _aim(engine: RulesEngine, s: GameState, h: HeroState, positions: Dictionary[String, Vector2],
 		tuning: PhysicsTuning) -> Move:
+	if not s.extra_ball.is_empty():
+		return _aim_extra(s, h)
 	var from: Vector2 = positions.get(h.id, s.map().to_world(h.hex))
 	var wt: int = engine.weight(h)
 	var full: float = tuning.full_power_hexes(wt) * tuning.hex_spacing()
@@ -671,6 +678,10 @@ func _aim(engine: RulesEngine, s: GameState, h: HeroState, positions: Dictionary
 			best_v = v
 			best_dir = dir
 			best_power = power
+	# A card that leaps in place of the throw, where it sends opponents flying.
+	var leap: Dictionary = _best_leap(engine, s, h)
+	if not leap.is_empty() and JsonUtil.as_float(leap["value"]) >= best_v:
+		return Move.make(Move.AIM, h.owner, {"leap": leap["hex"], "card": leap["card"]})
 	# A walk in place of the throw (Knight Armor): it lands exactly where it is aimed, picks up no cores and cannot
 	# ring out, so it wins over a throw scored no better than it plus what the throw's luck is worth.
 	var walk: Variant = _best_walk(engine, s, h)
@@ -683,6 +694,49 @@ func _aim(engine: RulesEngine, s: GameState, h: HeroState, positions: Dictionary
 	var dir_out: Vector2 = best_dir.rotated(rng.randf_range(-spread, spread))
 	var power_out: float = clampf(best_power * rng.randf_range(1.0 - spread, 1.0 + spread), 0.05, 1.0)
 	return Move.make(Move.AIM, h.owner, {"dir": [dir_out.x, dir_out.y], "power": power_out})
+
+
+## The extra ball takes no cores and wins no ground: it goes as hard as it can at the nearest opponent.
+func _aim_extra(s: GameState, h: HeroState) -> Move:
+	var from: Vector2 = s.map().to_world(h.hex)
+	var at: HeroState = _nearest_enemy(s, h)
+	var dir := Vector2(0, -1 if s.team_of(h.owner) == 0 else 1)
+	if at != null:
+		dir = (s.map().to_world(at.hex) - from).normalized()
+	var spread: float = 0.04 if hard() else 0.15
+	dir = dir.rotated(rng.randf_range(-spread, spread))
+	return Move.make(Move.AIM, h.owner, {"dir": [dir.x, dir.y], "power": 1.0})
+
+
+## The leap worth most (RulesEngine.leap_options): {"hex", "card", "value"}, its energy taken off; empty when none of
+## them knocks an opponent back.
+func _best_leap(engine: RulesEngine, s: GameState, h: HeroState) -> Dictionary:
+	var best: Dictionary = {}
+	var best_v: float = -INF
+	for o: Dictionary in engine.leap_options(s, h.owner):
+		var card: CardDef = engine.catalog.get_card(str(o["card"]))
+		var price: float = engine.card_cost(s, s.player(h.owner), card, h) * LEAP_ENERGY
+		for x: Variant in JsonUtil.as_array(o["hexes"]):
+			var a: Vector2i = JsonUtil.as_hex(x)
+			var hits: float = _leap_hits(s, h, a, JsonUtil.as_int(o["kb"], 0))
+			if hits <= 0.0:
+				continue
+			var v: float = _walk_value(engine, s, h, a) + hits - price
+			if v > best_v:
+				best_v = v
+				best = {"hex": x, "card": o["card"], "value": v}
+	return best
+
+
+## What hero `h` landing on `a` does to those beside it, who fly `kb` hexes away.
+func _leap_hits(s: GameState, h: HeroState, a: Vector2i, kb: int) -> float:
+	var out: float = 0.0
+	for o: HeroState in s.heroes:
+		if o == h or not o.is_on_map() or o.is_hidden() or Hex.distance(o.hex, a) - (1 if o.big else 0) - (1 if h.big else 0) > 1:
+			continue
+		var over: bool = not s.map().contains(o.hex + Hex.DIRECTIONS[Hex.direction_towards(a, o.hex)] * kb)
+		out += (LEAP_OUT if over else LEAP_HIT) * (-1.0 if s.same_team(o, h) else 1.0)
+	return out
 
 
 ## The best hex the hero may walk to instead of being thrown (RulesEngine.walk_options), or null without a walk.

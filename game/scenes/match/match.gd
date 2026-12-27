@@ -137,6 +137,10 @@ var _views: Dictionary[String, BallView] = {}
 ## Companions on the table (GDD 10, Marko 2026-11-21): a light ball each, so balls push them as they push each
 ## other, with a CompanionToken on it; the card each came from (a new one replaces the old under the same id).
 var _comp_bodies: Dictionary[String, BallBody] = {}
+## The ball a card throws from its hero's space (GameState.extra_ball), null when there is none; until it is thrown it
+## lies on top of that hero's ball.
+var _extra: BallBody
+var _extra_view: BallView
 var _comp_tokens: Dictionary[String, CompanionToken] = {}
 var _comp_cards: Dictionary[String, String] = {}
 ## Tokens that left the table during a roll: Evil Bochet has them now (or they fell into the dark).
@@ -173,6 +177,12 @@ var _walk_marks: Node3D
 var _walk_marks_turn: int = -1
 ## Hero id -> [from, to] of a walk the table has not shown yet; "turn|hero|log index" of those it has.
 var _walk_due: Dictionary = {}
+## Leaps in place of a throw, not shown yet: hero -> [from, to]; and the seconds until the one in the air lands: whom
+## it knocks away waits for it.
+var _leap_due: Dictionary = {}
+var _leap_hold: float = 0.0
+const LEAP_TIME: float = 0.75
+const LEAP_HIGH: float = 5.5
 var _walks_shown: Dictionary = {}
 ## Heroes whose waddle is on: the throws wait for them.
 var _walking: Dictionary[String, bool] = {}
@@ -878,6 +888,14 @@ func _build_hud() -> void:
 	hud.walk_confirmed.connect(func(slot: int, to: Vector2i) -> void:
 		hud.pick_walks.erase(slot)
 		_apply(Move.make(Move.AIM, slot, {"walk": Hex.to_json(to)})))
+	hud.leap_confirmed.connect(func(slot: int, cid: String, to: Vector2i) -> void:
+		hud.pick_walks.erase(slot)
+		hud.pick_leaps.erase(slot)
+		_apply(Move.make(Move.AIM, slot, {"leap": Hex.to_json(to), "card": cid})))
+	hud.leap_picked.connect(func() -> void:
+		_range_key = "-"
+		_draw_walk_pick()
+		_draw_marks())
 	hud.pick_confirmed.connect(func(slot: int, hero_id: String, roll: bool) -> void:
 		var data: Dictionary = {"hero": hero_id, "roll": roll}
 		# A hero hidden in a companion comes out where its player clicked (Marko 2026-11-22); with one exit, there.
@@ -1570,10 +1588,13 @@ func _on_net_balls(positions: Dictionary) -> void:
 		hud.refresh()
 		_say_kick()
 	for id: Variant in positions:
-		if _comp_bodies.has(str(id)):
+		if _extra != null and _extra.ball_id == str(id):
+			if not _net_to.has(str(id)):
+				_lower_extra()
+		if _comp_bodies.has(str(id)) or (_extra != null and _extra.ball_id == str(id)):
 			var cp: Array = JsonUtil.as_array(positions[id])
 			if cp.size() == 3:
-				_comp_bodies[str(id)].freeze = true
+				_any_ball(str(id)).freeze = true
 				_net_to[str(id)] = Vector3(JsonUtil.as_float(cp[0]), JsonUtil.as_float(cp[1]), JsonUtil.as_float(cp[2]))
 			continue
 		if not _bodies.has(str(id)):
@@ -1778,6 +1799,7 @@ func _sync() -> void:
 		for a: Vector2i in w.hexes:
 			world.blocked[a] = true
 	_sync_companions()
+	_sync_extra()
 	_note_spends()
 	_note_meals()
 	_find_walks()
@@ -1828,7 +1850,7 @@ func _sync() -> void:
 		return
 	if state.awaiting_roll and not _runner.is_running() and not _launching and _walking.is_empty():
 		_launch_roll()
-	elif not state.pending_knockbacks.is_empty() and not _runner.is_running() and not _launching:
+	elif not state.pending_knockbacks.is_empty() and not _runner.is_running() and not _launching and _walking.is_empty():
 		if _spend_wait > 0.0:
 			_launching = true
 			hud.rolling = true
@@ -1946,7 +1968,12 @@ func _sync_hero(h: HeroState) -> void:
 	var here := Vector3(b.global_position.x, 0, b.global_position.z)
 	# A ball waddling its walk (W6) gets there by itself.
 	if here.distance_to(target) > 0.05 and not _walking.has(h.id) and not _carried.has(h.id):
-		if animate and _walk_due.has(h.id) and h.is_on_map():
+		if animate and _leap_due.has(h.id) and h.is_on_map():
+			var jump: Array = _leap_due[h.id]
+			_leap_due.erase(h.id)
+			var l_from: Vector2i = jump[0]
+			_leap(h, l_from)
+		elif animate and _walk_due.has(h.id) and h.is_on_map():
 			var walk: Array = _walk_due[h.id]
 			_walk_due.erase(h.id)
 			var w_from: Vector2i = walk[0]
@@ -2023,6 +2050,8 @@ func _slide(b: BallBody, target: Vector3, v: BallView) -> void:
 	if v != null and (v.is_open() or v.state == BallView.State.OPENING):
 		v.close(true)
 		wait = BallView.CLOSE_TIME_FAST
+	# Knocked away by a hero that is still in the air.
+	wait = maxf(wait, _leap_hold)
 	var from: Vector3 = b.global_position
 	var to := Vector3(target.x, from.y, target.z)
 	var dist: float = Vector2(to.x - from.x, to.z - from.z).length()
@@ -2083,6 +2112,82 @@ func _sync_companions() -> void:
 	for id: String in _comp_bodies.keys():
 		if not live.has(id):
 			_drop_companion(id)
+
+
+## The extra ball comes when the state has one and goes when it is spent.
+func _sync_extra() -> void:
+	var id: String = str(state.extra_ball.get("id", ""))
+	if _extra != null and (id.is_empty() or _extra.ball_id != id):
+		_drop_extra()
+	var h: HeroState = state.hero(str(state.extra_ball.get("hero", "")))
+	if id.is_empty() or _extra != null or h == null or not _bodies.has(h.id):
+		return
+	var under: BallBody = _bodies[h.id]
+	var b := BallBody.new()
+	b.puppet = _replay != null or net_role == "client"
+	b.name = id.replace(":", "_")
+	b.setup(id, JsonUtil.as_int(state.extra_ball.get("wt", 1), 1), world)
+	var v := BallView.new()
+	var card: CardDef = engine.catalog.get_card(str(state.extra_ball.get("card", "")))
+	var color: String = card.color if card != null else ""
+	v.configure(Palette.hero(color), Palette.DEFAULT_ACCENT, Palette.team(state.team_of(h.owner)), null, null, color)
+	v.set_radius(b.radius())
+	b.add_child(v)
+	_balls.add_child(b)
+	b.place(under.global_position)
+	b.freeze = true
+	# It starts where the hero lies: the two never touch.
+	b.add_collision_exception_with(under)
+	b.moved.connect(func(d: Vector3) -> void: v.roll(d))
+	b.motion_started.connect(func(_ball: BallBody, thrown: bool) -> void:
+		if thrown:
+			Sound.play(get_tree(), "launch"))
+	b.bumped.connect(func(_ball: BallBody, wall: bool, strength: float) -> void:
+		Sound.play(get_tree(), "bump_wall" if wall else "bump_ball", strength))
+	b.went_out.connect(func(_ball: BallBody, _reason: String) -> void:
+		Sound.play(get_tree(), "ring_out"))
+	v.settle()
+	_extra = b
+	_extra_view = v
+	var top: float = under.radius() + b.radius() + 0.05
+	v.position.y = top
+	if not _quiet:
+		v.position.y = top + 3.0
+		var t: Tween = v.create_tween()
+		t.tween_property(v, "position:y", top, 0.35).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+
+
+## It rolls: down from the hero's ball onto the felt.
+func _lower_extra() -> void:
+	if _extra_view != null:
+		_extra_view.create_tween().tween_property(_extra_view, "position:y", 0.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
+## It has stopped, or went over the edge: it is gone from the game.
+func _drop_extra() -> void:
+	var b: BallBody = _extra
+	_extra = null
+	_extra_view = null
+	_net_to.erase(b.ball_id)
+	_runner.unwatch(b)
+	b.set_in_play(false)
+	b.puppet = true
+	if _quiet:
+		b.queue_free()
+		return
+	var t: Tween = b.create_tween()
+	t.tween_interval(0.25)
+	t.tween_property(b, "scale", Vector3.ONE * 0.01, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	t.tween_callback(b.queue_free)
+
+
+## Any ball of the table by its id: a hero's, a companion's or the extra one.
+func _any_ball(id: String) -> BallBody:
+	if _bodies.has(id):
+		return _bodies[id]
+	if _extra != null and _extra.ball_id == id:
+		return _extra
+	return _comp_bodies.get(id)
 
 
 func _make_companion(c: CompanionState) -> BallBody:
@@ -2239,6 +2344,13 @@ func _walk_choice() -> Dictionary:
 		if bots.has(slot) or not engine.must_aim(state, slot):
 			continue
 		var opts: Array[Vector2i] = engine.walk_options(state, slot)
+		# A card that leaps instead was picked: its hexes.
+		if hud.pick_leaps.has(slot):
+			opts.clear()
+			for o: Dictionary in engine.leap_options(state, slot):
+				if o["card"] == hud.pick_leaps[slot]:
+					for a: Variant in JsonUtil.as_array(o["hexes"]):
+						opts.append(JsonUtil.as_hex(a))
 		if opts.is_empty():
 			continue
 		if hud.pick_walks.has(slot) and not opts.has(hud.pick_walks[slot]):
@@ -2255,6 +2367,7 @@ func _draw_walk_pick() -> void:
 	var wk: Dictionary = _walk_choice()
 	if wk.is_empty():
 		hud.pick_walks.clear()
+		hud.pick_leaps.clear()
 		return
 	var slot: int = wk["slot"]
 	if not hud.pick_walks.has(slot):
@@ -2300,13 +2413,18 @@ func _find_walks() -> void:
 		var e: Dictionary = state.log[i]
 		if JsonUtil.as_int(e.get("turn", -1), -1) != state.turn:
 			break
-		if str(e.get("type", "")) != "walked":
+		var leapt: bool = str(e.get("type", "")) == "leapt"
+		if str(e.get("type", "")) != "walked" and not leapt:
 			continue
 		var key: String = "%d|%s|%d" % [state.turn, str(e.get("hero", "")), i]
 		if _walks_shown.has(key):
 			continue
 		_walks_shown[key] = true
 		if _quiet:
+			continue
+		if leapt:
+			_leap_due[str(e.get("hero", ""))] = [JsonUtil.as_hex(e.get("from", null)), JsonUtil.as_hex(e.get("to", null))]
+			_leap_hold = LEAP_TIME
 			continue
 		_walk_due[str(e.get("hero", ""))] = [JsonUtil.as_hex(e.get("from", null)), JsonUtil.as_hex(e.get("to", null))]
 
@@ -2369,9 +2487,103 @@ func _waddle(h: HeroState, from: Vector2i, to: Vector2i) -> void:
 	if v != null and hs != null and _shows_figure(hs) and not v.is_open():
 		v.open()
 	# The last walk done: the throws go (they waited, see _sync).
-	if _walking.is_empty() and state.awaiting_roll and _replay == null and net_role != "client" \
-			and not _runner.is_running() and not _launching:
+	_after_walks()
+
+
+## The last walk or leap is done: the throws go, or the balls it knocked away.
+func _after_walks() -> void:
+	if state == null or not _walking.is_empty() or _replay != null or net_role == "client" or _runner.is_running() or _launching:
+		return
+	if state.awaiting_roll:
 		_launch_roll()
+	elif not state.pending_knockbacks.is_empty():
+		_launch_knockbacks()
+
+
+## A leap in place of the throw: the ball crouches, shoots up out of sight over its shadow and slams down on its new
+## hex; the heroes beside it fly only then (_leap_hold).
+func _leap(h: HeroState, from: Vector2i) -> void:
+	var b: BallBody = _bodies[h.id]
+	var v: BallView = _views[h.id]
+	var id: String = h.id
+	_walking[id] = true
+	_sliding[id] = true
+	b.freeze = true
+	if v.is_open() or v.state == BallView.State.OPENING:
+		v.close(true)
+	var start: Vector3 = b.global_position
+	var goal: Vector3 = arena.hex_center(h.hex)
+	goal.y = start.y
+	var far: int = Hex.distance(from, h.hex)
+	var shade := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = b.radius()
+	disc.bottom_radius = b.radius()
+	disc.height = 0.01
+	shade.mesh = disc
+	var dark := StandardMaterial3D.new()
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dark.albedo_color = Color(0, 0, 0, 0.45)
+	shade.material_override = dark
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shade.position = Vector3(goal.x, 0.07, goal.z)
+	shade.scale = Vector3.ONE * 0.05
+	_walk_marks.add_child(shade)
+	var t: Tween = create_tween()
+	t.tween_property(v, "scale", Vector3(1.2, 0.72, 1.2), LEAP_TIME * 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(v, "scale", Vector3(0.88, 1.2, 0.88), LEAP_TIME * 0.06)
+	t.parallel().tween_property(shade, "scale", Vector3.ONE, LEAP_TIME * 0.76)
+	t.parallel().tween_method(func(k: float) -> void:
+		var p: Vector3 = start.lerp(goal, smoothstep(0.0, 1.0, k))
+		# Fast up, a breath at the top, faster down.
+		p.y = start.y + LEAP_HIGH * (1.0 - pow(absf(2.0 * k - 1.0), 2.4))
+		b.global_position = p, 0.0, 1.0, LEAP_TIME * 0.76)
+	await t.finished
+	if not is_instance_valid(b) or not is_instance_valid(v):
+		return
+	shade.queue_free()
+	v.scale = Vector3.ONE
+	b.place(arena.hex_center(h.hex))
+	v.struck_by(v)
+	v.settle()
+	cam.shake(0.3, 0.3)
+	_slam_ring(arena.hex_center(h.hex), b.radius())
+	_sliding.erase(id)
+	_walking.erase(id)
+	var tag: Node3D = JO1Looks.tag("LEAPT %d" % far, Palette.GOLD, Color.BLACK, 0.4)
+	tag.position = arena.hex_center(h.hex) + Vector3(0, 2.2, 0)
+	_walk_marks.add_child(tag)
+	var gone: Tween = tag.create_tween()
+	gone.tween_interval(1.8)
+	gone.tween_property(tag, "scale", Vector3.ONE * 0.01, 0.2)
+	gone.tween_callback(tag.queue_free)
+	if _shows_figure(h) and not v.is_open():
+		v.open()
+	_after_walks()
+
+
+## The ring a slam sends over the table.
+func _slam_ring(at: Vector3, r: float) -> void:
+	var ring := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = 0.86
+	tor.outer_radius = 1.0
+	ring.mesh = tor
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(1.0, 0.93, 0.78, 0.9)
+	ring.material_override = m
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position = at + Vector3(0, 0.1, 0)
+	ring.scale = Vector3(r, 0.3, r)
+	add_child(ring)
+	var wide: float = r + tuning.hex_size * 2.2
+	var t: Tween = ring.create_tween().set_parallel()
+	t.tween_property(ring, "scale", Vector3(wide, 0.3, wide), 0.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(m, "albedo_color:a", 0.0, 0.38)
+	t.chain().tween_callback(ring.queue_free)
 
 
 ## The hexes on the straight line from a to b, both ends included.
@@ -3915,6 +4127,8 @@ func _note_meals() -> void:
 		match str(e.get("type", "")):
 			"meal_placed":
 				_meal_new[core] = 0.0
+			"shot":
+				_rounds_fx.shoot_at(str(e.get("from", "")), str(e.get("hero", "")))
 			"meal_eaten":
 				if _meals_shown.has(core):
 					continue
@@ -4742,8 +4956,9 @@ func _launch_roll() -> void:
 	hud.refresh()
 	for slot: int in state.aims:
 		var h: HeroState = state.active_hero(slot)
-		if h != null and not JsonUtil.as_bool(state.aims[slot].get("skip", false)):
+		if h != null and state.extra_ball.is_empty() and not JsonUtil.as_bool(state.aims[slot].get("skip", false)):
 			_views[h.id].close(true)
+	_lower_extra()
 	get_tree().create_timer(BallView.CLOSE_TIME_FAST + 0.05).timeout.connect(_throw_all)
 
 
@@ -4765,7 +4980,7 @@ func _throw_all() -> void:
 			continue
 		var dir: Array = JsonUtil.as_array(aim.get("dir", []))
 		throws.append({
-			"ball": _bodies[h.id],
+			"ball": _extra if _extra != null else _bodies[h.id],
 			"dir": Vector3(JsonUtil.as_float(dir[0]), 0, JsonUtil.as_float(dir[1])),
 			"power": JsonUtil.as_float(aim.get("power", 1.0)),
 		})
@@ -4776,7 +4991,7 @@ func _throw_all() -> void:
 	_open_core_field()
 	# The heroes that stand on glass: the first ball into one goes straight back.
 	for id: String in engine.glass_heroes(state):
-		_bodies[id].glass = true
+		_bodies[id].glass = id != str(state.extra_ball.get("hero", ""))
 	if throws.is_empty() or not _runner.start_many(throws):
 		_on_roll_finished(RollOutcome.new())
 		return
@@ -5173,6 +5388,9 @@ func _send_balls() -> void:
 	for id: String in _comp_bodies:
 		var q: Vector3 = _comp_bodies[id].global_position
 		positions[id] = [snappedf(q.x, 0.01), snappedf(q.y, 0.01), snappedf(q.z, 0.01)]
+	if _extra != null:
+		var e: Vector3 = _extra.global_position
+		positions[_extra.ball_id] = [snappedf(e.x, 0.01), snappedf(e.y, 0.01), snappedf(e.z, 0.01)]
 	net_host.send_balls(positions)
 
 
@@ -5180,6 +5398,7 @@ func _process(delta: float) -> void:
 	_send_balls()
 	_fly_cores(delta)
 	_show_plates(delta)
+	_leap_hold = maxf(_leap_hold - delta, 0.0)
 	_run_shows()
 	_battle_music()
 	_watch_balls(delta)
@@ -5197,8 +5416,12 @@ func _process(delta: float) -> void:
 	if not _net_to.is_empty():
 		var k: float = 1.0 - exp(-delta * 18.0)
 		for id: String in _net_to:
-			if _comp_bodies.has(id):
-				_comp_bodies[id].global_position = _comp_bodies[id].global_position.lerp(_net_to[id], k)
+			if not _bodies.has(id) and _any_ball(id) != null:
+				var other: BallBody = _any_ball(id)
+				var by: Vector3 = other.global_position.lerp(_net_to[id], k) - other.global_position
+				if other == _extra:
+					_extra_view.roll(by)
+				other.global_position += by
 				continue
 			if not _bodies.has(id):
 				continue
@@ -5385,6 +5608,8 @@ func _show_at_once() -> void:
 	_rounds_undone.clear()
 	_ko_due.clear()
 	_walk_due.clear()
+	_leap_due.clear()
+	_leap_hold = 0.0
 	_walks_shown.clear()
 	_stage_moves_shown.clear()
 	_stage_move_due.clear()
@@ -5424,7 +5649,7 @@ func _play_roll(o: RollOutcome) -> void:
 	var step: float = float(tuning.path_sample_every) / float(Engine.physics_ticks_per_second)
 	var longest: int = 0
 	for r: RollResult in o.results:
-		if r.path.size() < 2 or not (_bodies.has(r.ball_id) or _comp_bodies.has(r.ball_id)):
+		if r.path.size() < 2 or _any_ball(r.ball_id) == null:
 			continue
 		balls[r.ball_id] = r
 		waits[r.ball_id] = r.start_at / step
@@ -5433,7 +5658,9 @@ func _play_roll(o: RollOutcome) -> void:
 			_bodies[r.ball_id].freeze = true
 			_views[r.ball_id].close(true)
 		else:
-			_comp_bodies[r.ball_id].freeze = true
+			_any_ball(r.ball_id).freeze = true
+			if _extra != null and r.ball_id == _extra.ball_id:
+				_lower_extra()
 	if not balls.is_empty():
 		await get_tree().create_timer(BallView.CLOSE_TIME_FAST + 0.05).timeout
 	var at: float = 0.0
@@ -5452,11 +5679,16 @@ func _play_roll(o: RollOutcome) -> void:
 			# Two points far apart are the two ends of a Zipper: the ball is there at once, it does not slide across.
 			if i + 1 < path.size() and not _is_jump(p, path[i + 1]):
 				p = p.lerp(path[i + 1], gone - float(i))
-			var b: BallBody = _bodies[id] if _bodies.has(id) else _comp_bodies[id]
+			var b: BallBody = _any_ball(id)
+			if b == null:
+				continue
 			if _views.has(id):
 				_views[id].roll(p - b.global_position)
+			elif b == _extra:
+				_extra_view.roll(p - b.global_position)
 			b.global_position = p
-			_touch_cores(id, p)
+			if b != _extra:
+				_touch_cores(id, p)
 			for x: Dictionary in o.glass_hits:
 				var on_it: BallBody = _bodies.get(str(x.get("hero", "")))
 				if str(x.get("ball", "")) == id and on_it != null \
@@ -6048,7 +6280,8 @@ func _try_aim(id: String) -> bool:
 		return false
 	if not engine.must_aim(state, h.owner):
 		return false
-	_sling.start(_bodies[id], _zipper_exit_of(_bodies[id]))
+	var thrown: BallBody = _extra if _extra != null else _bodies[id]
+	_sling.start(thrown, _zipper_exit_of(thrown))
 	_refresh_target_fx()
 	arena.set_grid_emphasis(true)
 	return true
@@ -6072,9 +6305,10 @@ func _release_aim() -> void:
 	if ball == null or not throw:
 		_refresh_target_fx()
 		return
-	var h: HeroState = state.hero(ball.ball_id)
+	var h: HeroState = state.hero(str(state.extra_ball.get("hero", "")) if ball == _extra else ball.ball_id)
 	# A throw instead of the walk picked (pick W1): the walk is gone.
 	hud.pick_walks.erase(h.owner)
+	hud.pick_leaps.erase(h.owner)
 	_draw_walk_pick()
 	_apply(Move.make(Move.AIM, h.owner, {"dir": [dir.x, dir.z], "power": power}))
 
@@ -6194,6 +6428,8 @@ func _hero_under_mouse() -> String:
 	if hit.is_empty():
 		return ""
 	var obj: Object = hit.get("collider")
+	if obj is BallBody and obj == _extra:
+		return str(state.extra_ball.get("hero", ""))
 	if obj is BallBody and not (obj as BallBody).ball_id.begins_with(CompanionState.id_for(0).get_slice(":", 0)):
 		return (obj as BallBody).ball_id
 	# The picture of a hero hidden in a companion stands for that hero (click: activate it, Marko 2026-11-21).
@@ -7784,6 +8020,7 @@ func _refresh_target_fx() -> void:
 	for hid: String in hud.choice_heroes + hud.damage_heroes:
 		if _bodies.has(hid):
 			_target_fx.add_child(_target_mark(_bodies[hid].global_position, hid == _hovered))
+	_draw_shot_lines()
 	# Bochet's hand: any ball it may move, then only the one picked.
 	if not hud.hand_aim.is_empty():
 		for hid: String in JsonUtil.as_dict(hud.hand_aim["options"]):
@@ -7829,6 +8066,35 @@ func _refresh_target_fx() -> void:
 				var pulse: Tween = mark.create_tween().set_loops()
 				pulse.tween_property(mark, "scale", Vector3(1.25, 1.0, 1.25), 0.45).set_trans(Tween.TRANS_SINE)
 				pulse.tween_property(mark, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_SINE)
+
+
+## A shot in a straight line (SHOT): from the hero that shoots a dashed line to every hero it may hit, whole and wider
+## to the one under the mouse.
+func _draw_shot_lines() -> void:
+	var d: Dictionary = _local_decision()
+	if hud.choice_heroes.is_empty() or str(d.get("kind", "")) != "hero" or not _bodies.has(str(d.get("from", ""))):
+		return
+	var im := ImmediateMesh.new()
+	var from: Vector3 = _bodies[str(d["from"])].global_position
+	from.y = 0.12
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _line_mat)
+	for hid: String in hud.choice_heroes:
+		if not _bodies.has(hid):
+			continue
+		var to: Vector3 = _bodies[hid].global_position
+		to.y = 0.12
+		var hot: bool = hid == _hovered
+		var way: Vector3 = (to - from).normalized()
+		var a: float = _bodies[str(d["from"])].radius() + 0.1
+		var end: float = from.distance_to(to) - _bodies[hid].radius() - 0.1
+		while a < end:
+			var b: float = end if hot else minf(a + 0.35, end)
+			MeshKit.ribbon(im, PackedVector3Array([from + way * a, from + way * b]), 0.2 if hot else 0.1, Palette.ACCENT if hot else Color(Palette.ACCENT, 0.8))
+			a = b + 0.22
+	im.surface_end()
+	var mi := MeshInstance3D.new()
+	mi.mesh = im
+	_target_fx.add_child(mi)
 
 
 ## Shows briefly on the hero a card just went on.
