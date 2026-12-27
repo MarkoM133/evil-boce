@@ -14,7 +14,7 @@ import { lockPath, lockState, newLock, pickLock, lockIdOf, isConflictCopy, isLiv
 import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
 import { createFramesView } from './editor-frames.js';
-import { PIC_AREA, PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isAssist, portraitState, withPortrait, withoutPortrait, movePortraits, frameOf } from './portraits.js';
+import { ASSIST_AREA, PORTRAITS_PATH, emptyPortraits, hasPortrait, mayFrame, isAssist, portraitState, withPortrait, withoutPortrait, movePortraits, frameOf } from './portraits.js';
 import { createPortraitsView, createFaceEdit, createAssistEdit, drawAssist, drawFrameOn, drawPanel, hookFrame, zoomInput, zoomValue } from './editor-portraits.js';
 import { toTokens, toWords, headAt, withHeadAt, stripTerrain, withTerrain, coreBonus, coreEffect, PHASES } from './card-text.js';
 import { deckPool, heroEvolutions, setTraits } from './deck.js';
@@ -1571,7 +1571,7 @@ export function createEditor(env) {
     return [
       h('div', { class: 'ce-zoom' }, h('span', {}, 'ZOOM'), f.zoom,
         h('button', { class: 'ghost', type: 'button', title: 'Leave it as it was (Esc)', onclick: endFace }, 'Cancel'),
-        isAssist(w) && ed.portraits?.cards?.[w.id] ? h('button', { class: 'ghost', type: 'button', disabled: !canWrite(), title: 'The game shows this Assist as it does without a frame',
+        isAssist(w) && ed.portraits?.cards?.[w.id] ? h('button', { class: 'ghost', type: 'button', disabled: !canWrite(), title: 'The game cuts the picture itself again',
           onclick: () => env.guard(async () => { await removePortrait(cardOf(w)); endFace(); }) }, 'Remove frame') : null,
         h('button', { class: 'primary', type: 'button', disabled: !canWrite(), onclick: () => env.guard(async () => { await savePortrait(cardOf(w), ed.face.edit); endFace(); }) }, isAssist(w) ? 'Save picture' : 'Save portrait')),
       h('p', { class: 'muted small ce-hint' }, f.edit.note, h('br'), `Drag the gold frame on the ${isAssist(w) ? 'art' : 'card'}, scroll to zoom.`, '  Esc cancels. Saved on its own, without Publish.'),
@@ -2030,8 +2030,8 @@ export function createEditor(env) {
       boxSays();
       if (!ed.canvas || w !== ed.work || !w.art) return;
       const saved = ed.portraits?.cards?.[w.id] ?? null;
-      if (saved?.pic && ed.art) drawAssist(boxPic, ed.art, saved.pic, PIC_AREA);
-      else drawAssist(boxPic, ed.canvas, saved);
+      if (saved && !saved.pic) drawAssist(boxPic, ed.canvas, saved, ASSIST_AREA);
+      else if (ed.art) drawAssist(boxPic, ed.art, saved?.pic);
     };
     const pickBtn = h('button', { type: 'button', class: 'ghost', disabled: !canWrite(),
       title: companion ? 'A .glb model: it stands on the disc, fitted to it; parts named Head... or Leg... pull in while a hero hides inside'

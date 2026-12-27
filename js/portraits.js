@@ -5,7 +5,7 @@
 // { x, y, h }); one without shows the common frame. Saved on its own, without Publish; the game reads it at its start.
 // cutOf is the same rule as game/ui/hero_slice.gd (portrait_region): change both. No I/O, the same for app and tests.
 // An Assist may have a frame too (Marko 2026-12-22): the part of its picture the Assists box shows in a match, one frame
-// and no places. Without one the game shows what it always did (ASSIST_BAND, stretched to the slot).
+// and no places. Without one the game cuts the art itself (startPic).
 // Since 2026-12-27 that frame is on the art itself, not on the card (whose rim it caught and whose crop it could not
 // leave): `pic`, { x, y, h } in 0..1 of the art. The entry's own x, y, h stay the same place on the card, as near as the
 // card has it, for a game that has no art file or is older.
@@ -20,13 +20,11 @@ export const MIN_H = 0.15;
 export const MAX_H = ART_AREA[3];
 export const START = { x: 0.23, y: 0.3, h: 0.4 };
 
-// The picture on an Assist card under its name, in 0..1 of the card; the band the game shows without a frame; the shape
-// of a picture in the Assists box (width / height).
+// The picture on an Assist card under its name, in 0..1 of the card; the shape of a picture in the Assists box
+// (width / height).
 export const ASSIST_AREA = [0.08, 0.092, 0.839, 0.434];
-export const ASSIST_BAND = [0.13, 0.125, 0.76, 0.36];
 export const ASSIST_ASPECT = 104 / 46;
 export const ASSIST_MIN_H = 0.06;
-export const ASSIST_START = { x: 0.5, y: 0.3, h: 0.18 };
 // The whole art, and the smallest part of it a frame may show.
 export const PIC_AREA = [0, 0, 1, 1];
 export const PIC_MIN_H = 0.1;
@@ -89,8 +87,12 @@ export function toCard(pic, [W, H], art, crop, box) {
   return tidyFrame({ x: (ax + ((x + w / 2) / art.width) * aw) / W, y: (ay + ((y + h / 2) / art.height) * ah) / H, h: ((h / art.height) * ah) / H }, ASSIST_AREA, ASSIST_MIN_H);
 }
 
-// What the Assists box shows of a W × H Assist card: its frame, or the band the game shows without one (stretched).
-export const assistCut = (W, H, frame) => (frame ? cutOf(W, H, ASSIST_ASPECT, frame, ASSIST_AREA) : [ASSIST_BAND[0] * W, ASSIST_BAND[1] * H, ASSIST_BAND[2] * W, ASSIST_BAND[3] * H]);
+// What the Assists box shows of an art nobody framed, and where a new frame starts: as wide as the art goes, near its top
+// where the faces are, never squeezed (Marko 2026-12-27). The same rule as CardDb.start_pic in the game: change both.
+export function startPic(W, H) {
+  const h = Math.min(1, W / ASSIST_ASPECT / H);
+  return { x: 0.5, y: (1 - h) * 0.15 + h / 2, h };
+}
 
 // A frame as it is kept: inside the picture, three decimals.
 export function tidyFrame(f, area = ART_AREA, minH = MIN_H) {

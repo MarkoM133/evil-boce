@@ -152,3 +152,8 @@ func test_an_assist_frame_on_the_art_itself() -> void:
 	assert_almost_eq(tex.get_image().get_pixel(5, 5).r, 1.0, 0.02, "the left of the art")
 	assert_null(db.assist_pic("OP1-041"), "no file: the card is cut")
 	assert_null(db.assist_pic("OP1-042"), "a frame on the card only")
+	db.portraits.erase("OP1-042")
+	db._assist_pics.clear()
+	assert_almost_eq(db.assist_pic("OP1-042").get_size().aspect(), CardDb.ASSIST_ASPECT, 0.02, "no frame at all: a cut of the art, not squeezed")
+	assert_almost_eq(CardDb.start_pic(Vector2(1920, 1080)), Vector3(0.5, 0.4252, 0.7863), Vector3.ONE * 0.0001)
+	assert_almost_eq(CardDb.start_pic(Vector2(1000, 400)), Vector3(0.5, 0.5, 1.0), Vector3.ONE * 0.0001)

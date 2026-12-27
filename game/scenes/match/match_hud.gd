@@ -9992,16 +9992,13 @@ func _assist_pic(cid: String) -> HeroSlice:
 		return t
 	t.art = db.thumb(cid) if db != null else null
 	t.art_region = Rect2(0.13, 0.125, 0.76, 0.36)
-	# With a frame from Card Studio (Portraits, Marko 2026-12-22) it shows that part, cut to its shape; without one
-	# the band above, as before.
+	# Of the card: the part framed in Card Studio (Portraits, Marko 2026-12-22), or a cut of the band above.
 	t.portrait_place = HeroSlice.ASSIST_PLACE
-	t.fit_art = HeroSlice.portrait_region(t.art, 1.0, HeroSlice.ASSIST_PLACE).has_area()
-	# A frame on the art itself (Marko 2026-12-27) goes before the one on the card.
+	# The art itself goes before the card (Marko 2026-12-27).
 	var on_art: Texture2D = db.assist_pic(cid) if db != null else null
 	if on_art != null:
 		t.art = on_art
 		t.art_region = Rect2(0, 0, 1, 1)
-		t.fit_art = true
 	var card: CardDef = engine.catalog.get_card(cid)
 	t.tooltip_text = _card_tip("%s\n%s" % [card.name, card.text]) if card != null else ""
 	zoomable(t, cid)

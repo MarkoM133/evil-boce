@@ -1,7 +1,7 @@
 // Card editor › Portraits (Marko 2026-12-22): every Hero and Evolution as the game shows it, those to check first; a
 // click opens one in place. The same drawing serves Edit portrait on a card (editor.js). Under them the Assists, as the
 // Assists box shows them: a frame there is a choice, not a must.
-import { cutOf, assistCut, tidyFrame, hasPortrait, mayFrame, portraitState, frameOf, maxHeight, PLACES, START, MIN_H, MAX_H, ART_AREA, ASSIST_AREA, ASSIST_ASPECT, PIC_AREA, PIC_MIN_H, toPic, toCard } from './portraits.js';
+import { cutOf, startPic, tidyFrame, hasPortrait, mayFrame, portraitState, frameOf, maxHeight, PLACES, START, MIN_H, MAX_H, ART_AREA, ASSIST_AREA, ASSIST_ASPECT, PIC_AREA, PIC_MIN_H, toPic, toCard } from './portraits.js';
 
 // The game's hero colours (game/ui/palette.gd).
 const COLOURS = { Red: '#e3120b', Cyan: '#22c7dd', Blue: '#2f6bff', Green: '#23b14d', Purple: '#c43bd6', Yellow: '#e8c21a' };
@@ -44,10 +44,10 @@ export function drawTile(c, pic, frame, line = '#000', lw = 2) {
   g.stroke();
 }
 
-// An Assist's picture in the Assists box of a match (game: _assist_pic), 104 × 46 with the game's lean. Without a
-// frame the band is stretched, as the game does it. `area`: PIC_AREA when `pic` is the art itself.
+// An Assist's picture in the Assists box of a match (game: _assist_pic), 104 × 46 with the game's lean. `pic` is the
+// art, or the card with `area` ASSIST_AREA (a frame from before 2026-12-27); an art without a frame: startPic.
 export const ASSIST_TILE = [104, 46];
-export function drawAssist(c, pic, frame, area = ASSIST_AREA, line = '#000', lw = 2) {
+export function drawAssist(c, pic, frame, area = PIC_AREA, line = '#000', lw = 2) {
   const g = c.getContext('2d');
   const [w, h] = [c.width / 2, c.height / 2];
   const lean = (16 / 46) * h;
@@ -58,7 +58,7 @@ export function drawAssist(c, pic, frame, area = ASSIST_AREA, line = '#000', lw 
   slant(g, 1, 1, w - 2, h - 2, lean);
   g.clip();
   g.imageSmoothingQuality = 'high';
-  g.drawImage(pic, ...(frame ? cutOf(pic.width, pic.height, ASSIST_ASPECT, frame, area) : assistCut(pic.width, pic.height, null)), 0, 0, w, h);
+  g.drawImage(pic, ...cutOf(pic.width, pic.height, ASSIST_ASPECT, frame ?? startPic(pic.width, pic.height), area), 0, 0, w, h);
   g.restore();
   g.beginPath();
   slant(g, 1, 1, w - 2, h - 2, lean);
@@ -191,8 +191,8 @@ export function createAssistEdit(h, card, saved, onChange) {
     set(f) { frame = f; onChange(); },
     draw(p) {
       pic = p;
-      // As wide as the picture goes, or where the frame on the card was.
-      frame ??= saved ? toPic(saved, on[0], pic, card.artCrop, on[1]) : { x: 0.5, y: 0.4, h: 1 };
+      // What the game shows without a frame, or where the frame on the card was.
+      frame ??= saved ? toPic(saved, on[0], pic, card.artCrop, on[1]) : startPic(pic.width, pic.height);
       frame = { ...frame, h: Math.min(frame.h, face.max()) };
       drawAssist(canvas, pic, frame, PIC_AREA);
     },
@@ -289,7 +289,7 @@ export function createPortraitsView(ctx) {
         h('div', { class: 'ce-face-actions' },
           h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => { if (!pic) throw new Error('The picture is not here yet.'); await ctx.save(card, v.face); close(); }) }, 'Save'),
           h('button', { class: 'ghost', type: 'button', onclick: close }, 'Cancel'),
-          assist && saved ? h('button', { class: 'link', type: 'button', disabled: !ctx.canWrite(), title: 'The game shows this Assist as it does without a frame', onclick: () => ctx.guard(async () => { await ctx.remove(card); close(); }) }, 'Remove frame') : null,
+          assist && saved ? h('button', { class: 'link', type: 'button', disabled: !ctx.canWrite(), title: 'The game cuts the picture itself again', onclick: () => ctx.guard(async () => { await ctx.remove(card); close(); }) }, 'Remove frame') : null,
           h('button', { class: 'link', type: 'button', onclick: () => { v.open = v.face = null; ctx.go(card.id); } }, 'Open card'))));
   }
 
@@ -308,7 +308,7 @@ export function createPortraitsView(ctx) {
     const state = portraitState(card, ctx.doc());
     const c = canvasOf(...ASSIST_TILE.map(x => x * 1.5));
     const saved = ctx.doc()?.cards?.[card.id] ?? null;
-    (saved?.pic ? ctx.artOf(card).then(a => a && drawAssist(c, a.art, saved.pic, PIC_AREA)) : ctx.pictureOf(card).then(p => drawAssist(c, p, saved))).catch(e => console.error(e));
+    (saved && !saved.pic ? ctx.pictureOf(card).then(p => drawAssist(c, p, saved, ASSIST_AREA)) : ctx.artOf(card).then(a => a && drawAssist(c, a.art, saved?.pic))).catch(e => console.error(e));
     return h('button', { class: 'ce-face-row', type: 'button', title: `${card.name}: choose what the Assists box shows`, onclick: () => { v.open = card.id; v.face = null; ctx.render(); } },
       c, h('span', { class: 'small' }, card.id, ' ',
         state === 'ok' ? h('span', { class: 'ce-face-ok' }, '✓') : state === 'old' ? h('b', { class: 'ce-face-check' }, 'CHECK: new art') : h('span', { class: 'muted' }, 'no frame')));
@@ -333,7 +333,7 @@ export function createPortraitsView(ctx) {
       h('p', { class: 'muted small' }, 'Every Hero and Evolution as the game shows it. Click one to move its picture. The game takes a saved portrait at its next start, without Publish.'),
       h('div', { class: 'ce-face-grid' }, list.map(row)),
       assists.length ? [h('h3', { class: 'ce-face-sub' }, 'Assists'),
-        h('p', { class: 'muted small' }, 'Every Assist as the Assists box shows it in a match. A frame is a choice: without one the game shows the picture as it always did.'),
+        h('p', { class: 'muted small' }, 'Every Assist as the Assists box shows it in a match. A frame is a choice: without one the game cuts the picture itself.'),
         h('div', { class: 'ce-face-grid' }, assists.map(assistRow))] : null);
   }
 

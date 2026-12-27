@@ -228,16 +228,18 @@ static func _face(f: Dictionary) -> Vector3:
 	return Vector3(JsonUtil.as_float(f.get("x", 0.0)), JsonUtil.as_float(f.get("y", 0.0)), JsonUtil.as_float(f.get("h", 0.0)))
 
 
-## What the Assists box shows of an Assist by its frame on the art, cut out small; null without such a frame or without
-## the art's file (then the box cuts the card). The art is read once, and only the cut is kept.
+## What the Assists box shows of an Assist, cut out of its art, small: by its frame there, or without one by start_pic.
+## Null without the art's file, or with only a frame on the card from before (then the box cuts the card). The art is read once, and only the cut is kept.
 func assist_pic(card_id: String) -> Texture2D:
 	if _assist_pics.has(card_id):
 		return _assist_pics[card_id]
 	var out: Texture2D = null
-	if art_frames.has(card_id) and art_paths.has(card_id) and FileAccess.file_exists(art_paths[card_id]):
+	if (art_frames.has(card_id) or not portraits.has(card_id)) and art_paths.has(card_id) and FileAccess.file_exists(art_paths[card_id]):
 		var img: Image = Image.load_from_file(art_paths[card_id])
 		if img != null and not img.is_empty():
-			var part: Rect2 = HeroSlice.cut_of(Vector2(img.get_size()), ASSIST_ASPECT, art_frames[card_id], Rect2(0, 0, 1, 1))
+			var px := Vector2(img.get_size())
+			var frame: Vector3 = art_frames[card_id] if art_frames.has(card_id) else start_pic(px)
+			var part: Rect2 = HeroSlice.cut_of(px, ASSIST_ASPECT, frame, Rect2(0, 0, 1, 1))
 			img = img.get_region(Rect2i(part))
 			if img.get_width() > ASSIST_PIC_PX.x:
 				img.resize(ASSIST_PIC_PX.x, ASSIST_PIC_PX.y, Image.INTERPOLATE_TRILINEAR)
@@ -245,6 +247,13 @@ func assist_pic(card_id: String) -> Texture2D:
 			out = ImageTexture.create_from_image(img)
 	_assist_pics[card_id] = out
 	return out
+
+
+## The part of an art nobody framed: as wide as it goes, near its top where the faces are, never squeezed (Marko
+## 2026-12-27). The same rule as startPic in js/portraits.js: change both.
+static func start_pic(px: Vector2) -> Vector3:
+	var h: float = minf(1.0, px.x / ASSIST_ASPECT / px.y)
+	return Vector3(0.5, (1.0 - h) * 0.15 + h * 0.5, h)
 
 
 ## The picture carries the frames of its hero's portrait (HeroSlice.portrait_region).

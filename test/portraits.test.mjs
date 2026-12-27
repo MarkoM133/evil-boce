@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { cutOf, assistCut, tidyFrame, portraitState, withPortrait, withoutPortrait, movePortraits, hasPortrait, mayFrame, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H,
-  ASSIST_AREA, ASSIST_ASPECT, ASSIST_BAND, ASSIST_MIN_H, PIC_AREA, toPic, toCard } from '../js/portraits.js';
+import { cutOf, startPic, tidyFrame, portraitState, withPortrait, withoutPortrait, movePortraits, hasPortrait, mayFrame, emptyPortraits, frameOf, maxHeight, PLACES, ART_AREA, MAX_H, MIN_H,
+  ASSIST_AREA, ASSIST_ASPECT, ASSIST_MIN_H, PIC_AREA, toPic, toCard } from '../js/portraits.js';
 
 const hero = { id: 'OP1-001', type: 'Hero', art: 'art/OP1-001.aa.png' };
 
@@ -81,8 +81,6 @@ test('an Assist\'s frame stays in its picture and has the box\'s shape; the same
   }
   const gd = fs.readFileSync(new URL('../game/ui/hero_slice.gd', import.meta.url), 'utf8');
   assert.ok(gd.includes(`const ASSIST_AREA := Rect2(${ASSIST_AREA.join(', ')})`), 'the picture on an Assist card is the same box in both');
-  const hud = fs.readFileSync(new URL('../game/scenes/match/match_hud.gd', import.meta.url), 'utf8');
-  assert.ok(hud.includes(`t.art_region = Rect2(${ASSIST_BAND.join(', ')})`), 'and so is the band the game shows without a frame');
 });
 
 test('an Assist\'s frame is on its art: the same numbers as the game, and any part of the art', () => {
@@ -110,7 +108,9 @@ test('an Assist may have a frame and needs none', () => {
   assert.equal(mayFrame({ ...assist, art: undefined }), false);
   assert.equal(mayFrame(hero), false);
   assert.equal(hasPortrait(assist), false, 'it is not asked for one');
-  assert.deepEqual(assistCut(750, 1050, null), [97.5, 131.25, 570, 378], 'without a frame: the band, stretched');
+  const near = (W, H) => Object.values(startPic(W, H)).map(v => Math.round(v * 1e4) / 1e4);
+  assert.deepEqual(near(1920, 1080), [0.5, 0.4252, 0.7863], 'without a frame: the width of the art near its top, as the game does');
+  assert.deepEqual(near(1000, 400), [0.5, 0.5, 1]);
   const doc = withPortrait(null, assist, { x: 0.5, y: 0.9, h: 0.9 }, { end: { x: 0.2, y: 0.5, h: 0.2 } });
   assert.deepEqual(doc.cards['OP1-040'], { x: 0.5, y: 0.526, h: 0.434, art: 'art/OP1-040.aa.png|0.5,0.5,1' }, 'kept inside its picture, and no places');
   assert.equal(portraitState(assist, doc), 'ok');
