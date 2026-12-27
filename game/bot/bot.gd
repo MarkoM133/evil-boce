@@ -23,6 +23,10 @@ const LEAP_ENERGY: float = 4.0
 const LEAP_HIT: float = 12.0
 const LEAP_OUT: float = 40.0
 const LEAP_DMG: float = 6.0
+## A core a hero carries, against an HP: worn it helps every turn; one that is spent does nothing while it is kept
+## and falls off with the hero, so it is worth little more than the wait for a better moment.
+const CORE_WORN: float = 4.0
+const CORE_SPENT: float = 1.0
 
 var level: Level = Level.EASY
 var rng := RandomNumberGenerator.new()
@@ -100,17 +104,21 @@ func evaluate(engine: RulesEngine, s: GameState, slot: int) -> float:
 			return 0.0
 		return 1000.0 if s.team_of(s.winner) == team else -1000.0
 	var score: float = 0.0
+	var core: float = CORE_SPENT if s.settings.spent_cores() else CORE_WORN
 	for h: HeroState in s.heroes:
 		var sign: float = 1.0 if s.team_of(h.owner) == team else -1.0
 		if h.is_ko():
 			score -= sign * 40.0
 			continue
-		score += sign * (h.hp + h.cores.size() * 4.0 + h.equipment.size() * 3.0 + (h.evolutions.size() + (0 if h.temp_evo.is_empty() else 1)) * 5.0)
+		score += sign * (h.hp + h.cores.size() * core + (h.evolutions.size() + (0 if h.temp_evo.is_empty() else 1)) * 5.0)
+		for cid: String in h.equipment:
+			score += sign * _worth(engine, cid)
 	for p: PlayerState in s.players:
 		var sign: float = 1.0 if p.team == team else -1.0
 		score += sign * (engine.claimed_count(s, p.slot) * 30.0 + mini(p.hand.size(), 8) * 0.5)
 		# An Assist in play keeps working (a discount, a battle bonus): worth about a piece of equipment (2026-11-22).
-		score += sign * p.assists.size() * 2.5
+		for cid: String in p.assists:
+			score += sign * (_worth(engine, cid) - 0.5)
 		if p.deck.is_empty():
 			score -= sign * 3.0
 		if s.settings.energy_claims():
@@ -140,6 +148,12 @@ func evaluate(engine: RulesEngine, s: GameState, slot: int) -> float:
 			elif mine < theirs:
 				score -= their_hit
 	return score
+
+
+## What a card that stays in play is worth: more for one that costs more (a sword for 6 is not a sword for 2).
+func _worth(engine: RulesEngine, cid: String) -> float:
+	var c: CardDef = engine.catalog.get_card(cid)
+	return 1.5 + 0.6 * clampi(c.cost if c != null else 2, 0, 8)
 
 
 ## Companions (GDD 10, 2026-11-21): a companion on the table is worth having (somewhere to hide); a hero hidden in
@@ -915,6 +929,7 @@ func _card_round(engine: RulesEngine, s: GameState, slot: int) -> Move:
 	if s.phase == GameState.PHASE_ROLL and not s.rolled:
 		return null
 	var options: Array[Move] = []
+	var cheaper: Dictionary[Move, float] = {}
 	var seen := {}
 	for cid: String in s.player(slot).playable_cards():
 		if seen.has(cid):
@@ -922,11 +937,16 @@ func _card_round(engine: RulesEngine, s: GameState, slot: int) -> Move:
 		seen[cid] = true
 		options.append_array(_play_moves(engine, s, slot, cid))
 	for a: Dictionary in engine.fx.usable_abilities(s, slot):
-		options.append(Move.make(Move.USE_ABILITY, slot, {"hero": a["hero"], "card": a["card"], "index": a["index"]}))
+		var use: Move = Move.make(Move.USE_ABILITY, slot, {"hero": a["hero"], "card": a["card"], "index": a["index"]})
+		options.append(use)
+		var ability: FxEffect = a["effect"]
+		if engine.fx.only_a_discount(ability):
+			cheaper[use] = _cheaper_play(engine, s, slot, use)
 	for o: Dictionary in engine.table_combo_options(s, slot):
 		options.append(Move.make(Move.TABLE_COMBO, slot, {"combo": o["combo"], "hero": o["hero"]}))
 	var extra: Dictionary[Move, float] = _core_moves(engine, s, slot)
 	options.append_array(extra.keys())
+	extra.merge(cheaper)
 	var now: float = evaluate(engine, s, slot)
 	if hard():
 		var best: Move = null
@@ -946,6 +966,31 @@ func _card_round(engine: RulesEngine, s: GameState, slot: int) -> Move:
 		if after != null and not _reckless(engine, s, after, slot) and evaluate(engine, after, slot) + extra.get(m, 0.0) > now:
 			return m
 	return Move.make(Move.PASS, slot)
+
+
+## An ability that makes the next card cheaper is worth what the best card played after it adds.
+func _cheaper_play(engine: RulesEngine, s: GameState, slot: int, use: Move) -> float:
+	var after: GameState = _try_through(engine, s, use, slot)
+	if after == null:
+		return 0.0
+	# A core that came off waits to be put back on the table: wherever that is, the card is as cheap.
+	after.pending = after.pending.filter(func(d: Dictionary) -> bool: return str(d.get("type", "")) != RulesEngine.DECISION_RETURN_CORE)
+	if not after.pending.is_empty():
+		return 0.0
+	after.to_act = slot
+	after.round_over = false
+	var now: float = evaluate(engine, after, slot)
+	var best: float = 0.0
+	var seen := {}
+	for cid: String in after.player(slot).playable_cards():
+		if seen.has(cid):
+			continue
+		seen[cid] = true
+		for m: Move in _play_moves(engine, after, slot, cid):
+			var then: GameState = _try_through(engine, after, m, slot)
+			if then != null and not _reckless(engine, after, then, slot):
+				best = maxf(best, evaluate(engine, then, slot) - now)
+	return best
 
 
 ## The cores it may spend now (GDD 10a), each with what spending it is worth beyond what evaluate sees: a wave or a

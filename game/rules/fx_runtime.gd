@@ -277,7 +277,7 @@ func _comes_to_nothing(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 	var upto: bool = str(a["verb"]) == "DEACTIVATE_CORE" and args.has("UPTO")
 	if upto and (me == null or me.cores.is_empty()):
 		return true
-	if _only_a_discount(e) and not _saves_on_hand(s, ctx, e):
+	if only_a_discount(e) and not _saves_on_hand(s, ctx, e):
 		return true
 	# "Deactivate up to n. If 1, … If 2, …": each step counts for what its hero has the cores for.
 	var most: int = mini(maxi(args[0].to_int(), _core_limit(s, ctx, me)), me.cores.size()) if upto else 0
@@ -314,7 +314,7 @@ func _comes_to_nothing(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 
 
 ## An effect that pays and then only makes its player's next card this turn cheaper.
-func _only_a_discount(e: FxEffect) -> bool:
+func only_a_discount(e: FxEffect) -> bool:
 	var any: bool = false
 	for a: Dictionary in e.actions:
 		var args: PackedStringArray = a["args"]
@@ -325,7 +325,8 @@ func _only_a_discount(e: FxEffect) -> bool:
 	return any
 
 
-## Is there a card in the hand that discount fits and that costs more than 1 as it is?
+## Is there a card in the hand that discount fits, that one of the heroes acting now may be given and that costs more
+## than 1 as it is? (A sword of another hero alone is no reason to spend a core.)
 func _saves_on_hand(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 	var p: PlayerState = s.player(JsonUtil.as_int(ctx.get("player", -1)))
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
@@ -335,7 +336,8 @@ func _saves_on_hand(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 		var args: PackedStringArray = a["args"]
 		for cid: String in p.hand:
 			var c: CardDef = engine.catalog.get_card(cid)
-			if c != null and _cost_fits(s, p.slot, args, c, me, null) and engine.card_cost(s, p, c) > maxi(1, min_cost(c)):
+			if c != null and _cost_fits(s, p.slot, args, c, me, null) and not engine.playable_heroes(s, p.slot, c).is_empty() \
+					and engine.card_cost(s, p, c) > maxi(1, min_cost(c)):
 				return true
 	return false
 

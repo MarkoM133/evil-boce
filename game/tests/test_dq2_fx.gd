@@ -85,6 +85,7 @@ const CARDS: Array = [
 	{"id": "TQ-074", "name": "Swordsman", "type": "Hero", "color": "Red", "wt": 2, "stats": HERO, "traits": ["Sword"],
 		"fx": "POSTROLL ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; COST ME -3 {Sword} TURN NEXT"},
 	{"id": "TQ-075", "name": "Costly Sword", "type": "Equipment", "color": "Red", "cost": 8, "traits": ["Sword"]},
+	{"id": "TQ-077", "name": "Her Sword", "type": "Equipment", "color": "Red", "cost": 5, "traits": ["Echo", "Sword"]},
 	{"id": "TQ-076", "name": "Swordmaker", "type": "Assist", "color": "Red", "cost": 8, "traits": ["General", "Sword"], "fx": "PASSIVE: BUFF ALL_FRIENDLY PWR 1000"},
 	{"id": "TQ-033", "name": "Judge", "type": "Hero", "color": "Red", "wt": 2, "stats": HERO,
 		"fx": "BATTLE ONCE OPTIONAL: DISCARD_FOR_LAST; NEGATE_LAST"},
@@ -1234,8 +1235,15 @@ func test_a_core_makes_the_next_card_with_the_tag_cheaper_whatever_its_type() ->
 		assert_eq(JsonUtil.as_int(price.call(cid)), 8)
 		p.hand = PackedStringArray(["TA-049"])
 		assert_eq(engine.fx.usable_abilities(s, 0).size(), 0, "no card with the tag to save on")
+		p.hand = PackedStringArray(["TQ-077"])
+		assert_eq(engine.fx.usable_abilities(s, 0).size(), 0, "another hero's sword is no reason")
 		p.hand = PackedStringArray([cid])
 		assert_eq(engine.fx.usable_abilities(s, 0).size(), 1)
+		if cid == "TQ-075":
+			p.energy = 5
+			var m: Move = Bot.new(1, Bot.Level.HARD)._card_round(engine, GameState.from_dict(s.to_dict()), 0)
+			assert_eq(m.type, Move.USE_ABILITY, "the bot sees the card it could then pay for")
+			p.energy = 10
 		assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": lead.id, "card": "TQ-074", "index": 0})), "")
 		if not s.pending.is_empty() and str(_ask(s).get("kind", "")) == "core":
 			assert_eq(_choose(s, 0, c.id), "")

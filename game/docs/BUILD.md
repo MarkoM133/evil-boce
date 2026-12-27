@@ -55,6 +55,8 @@ godot_console --headless --path game -s res://tools/check_scripts.gd
   plays the old Stay claims); it also counts the energy put into stages, heroes knocked off a stage and what that cost, and
   contested stages. The same seed gives the same maps and decks under any rules:
   `godot_console --headless --path game -s res://tools/bot_games.gd -- --games=20 --seed=1 [--level=easy] [--claim=stay|ring] [--goal=10]`
+  `--against=res://.shots/bot_old.gd` plays the project's bot against another version of it (a copy of an older `bot.gd`
+  without its `class_name`), every match twice with the seats changed. Cores are hardly touched there (no balls roll).
 - **Soak** (headless; Hard bots play both sides of the real match scene in every mode and
   it prints results, errors and stalls; exit code 1 on any problem):
   `godot_console --headless --fixed-fps 60 --path game -s res://tools/soak.gd -- --games=3`

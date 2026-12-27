@@ -3,7 +3,7 @@ extends SceneTree
 ## and the analytic roll of tests/test_bot.gd), counting how a rule change shifts the game.
 ## godot_console --headless --path game -s res://tools/bot_games.gd -- [--games=20] [--seed=1]
 ##     [--level=hard] [--max-turns=60] [--fixtures] [--claim=stay|energy|ring] [--goal=14] [--report=<file.json>] [--force=<card id>]
-##     [--drafts[=<id prefix>]]
+##     [--drafts[=<id prefix>]] [--against=<path of another bot.gd>]
 ## Random decks from the shared folder's cards (`--fixtures`: the test fixtures). Reports, over
 ## all games: hero damage taken and from what (battle, wall, trap, card), cards discarded for
 ## battle hits, KOs, how the matches ended, turns, cards played and the energy they took; with
@@ -11,6 +11,8 @@ extends SceneTree
 ## heroes knocked off a stage and the energy that cost, contested stages. The same seed gives the
 ## same maps and decks whatever the rules, so runs compare game by game. Nothing is saved, except with
 ## --report: per hero, card and stage how often it was in a deck, won, and (cards) was played, as JSON.
+## --against=<path>: the bot of the project against another version of it (a copy of an older bot.gd without its
+## class_name): every match twice, seats changed, and the last line says how many each won.
 ## --force=<card id>: three copies of that card go into every deck, and it is played (and its optional abilities
 ## used) whenever the rules allow, before the bot is asked: a card the bots see no gain in still gets its rules run
 ## through whole matches (companions, 2026-11-21).
@@ -20,6 +22,8 @@ const MAX_STEPS: int = 6000
 var _rng := RandomNumberGenerator.new()
 var _tuning: PhysicsTuning
 var _force: String = ""
+var _against: GDScript = null
+var _new_seat: int = -1
 ## Forced plays and ability uses that went in, and what the companions did (from the log).
 var _forced: Dictionary[String, int] = {}
 
@@ -88,6 +92,11 @@ func _run() -> void:
 		print("drafts in play: %d" % added)
 	var level: Bot.Level = Bot.level_from(opts["level"])
 	_force = str(opts.get("force", ""))
+	var new_won: int = 0
+	var old_won: int = 0
+	if opts.has("against"):
+		_against = load(opts["against"])
+	var state_then: int = 0
 	var games: int = int(opts["games"])
 	var claim: String = opts["claim"]
 	var goal: int = int(opts["goal"])
@@ -105,7 +114,18 @@ func _run() -> void:
 	var by_card: Dictionary = {}
 	var by_stage: Dictionary = {}
 	for g: int in games:
+		if _against != null:
+			_new_seat = g % 2
+			if _new_seat == 0:
+				state_then = _rng.state
+			else:
+				_rng.state = state_then
 		var r: Dictionary = _game(catalog, level, int(opts["max-turns"]), claim, goal)
+		if _against != null and JsonUtil.as_int(r["winner"]) >= 0 and not str(r["result"]).is_empty():
+			if JsonUtil.as_int(r["winner"]) == _new_seat:
+				new_won += 1
+			else:
+				old_won += 1
 		_tally(r, by_hero, by_card, by_stage)
 		for k: String in ["hero_dmg", "battle_hero_dmg", "wall_dmg", "trap_dmg", "card_dmg", "hand_cards", "deck_cards", "hits", "hits_with_cards", "all_on_hero", "kos", "ring_outs", "turns",
 			"cards_played", "energy_cards", "energy_banked", "energy_wasted", "knocked_off", "knocked_off_lost", "progress_lost",
@@ -137,6 +157,8 @@ func _run() -> void:
 	print("%d games, %s vs %s, seed %s, %s cards, stage claims: %s" % [games, Bot.level_name(level), Bot.level_name(level), opts["seed"],
 		"fixture" if opts["fixtures"] == "1" else "shared-folder", ("%s, goal %d" % [claim, goal]) if claim != MatchSettings.CLAIM_STAY else claim])
 	_print_balance(catalog, by_hero, by_card)
+	if _against != null:
+		print("AGAINST: this bot won %d, the other %d" % [new_won, old_won])
 	if opts.has("report"):
 		var f := FileAccess.open(opts["report"], FileAccess.WRITE)
 		if f != null:
@@ -222,7 +244,9 @@ func _game(catalog: CardCatalog, level: Bot.Level, max_turns: int, claim: String
 	var s: GameState = engine.start_match(settings, decks, seed_)
 	var first: int = s.initiative
 	var played: Array[Dictionary] = [{}, {}]
-	var bots: Array[Bot] = [Bot.new(seed_, level), Bot.new(seed_ + 1, level)]
+	var bots: Array = [Bot.new(seed_, level), Bot.new(seed_ + 1, level)]
+	if _against != null:
+		bots[1 - _new_seat] = _against.new(seed_ + 1 - _new_seat, level)
 	var steps: int = 0
 	var cards_played: int = 0
 	var energy_cards: int = 0
@@ -238,7 +262,8 @@ func _game(catalog: CardCatalog, level: Bot.Level, max_turns: int, claim: String
 			continue
 		var moved: bool = false
 		for slot: int in 2:
-			var m: Move = bots[slot].next_move(engine, s, slot, _positions(s), _tuning)
+			var who: RefCounted = bots[slot]
+			var m: Move = who.call("next_move", engine, s, slot, _positions(s), _tuning)
 			if m == null:
 				continue
 			var before: int = s.player(m.player).energy

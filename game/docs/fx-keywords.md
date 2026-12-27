@@ -420,7 +420,7 @@ and the card that got it uses it up: `PASSIVE ONCE: COST ME -1 FOR {Name} IN BAT
 `BATTLE_PRIZE`): a card that already costs 1, or that the other discounts took to 1, does not use it up. With
 several of them on one card, only as many as it takes are used; the one that lasts longest is kept. An ability that
 only gives such a discount (`DEACTIVATE_CORE SELF 1; COST ME -3 {Tag} TURN NEXT`) is not offered while its player holds
-no card it would save on.
+no card it would save on that a hero acting now may be given.
 
 **Words that changed:** `MOVE SELF <n> PER <counter> … MAY` (so many spaces for each counted thing; `MAY`: the
 hero may stay, its own hex is an answer, and with nowhere to go nothing is asked). `TERRAIN <name> ENEMY [<turns>]`
