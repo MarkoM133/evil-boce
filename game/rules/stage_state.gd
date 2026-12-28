@@ -13,10 +13,6 @@ var claimed_by: int = -1
 ## The heroes of the claiming side that stood on it when it was claimed (their logos fly on its flag);
 ## empty when none did (a claim held back and made later).
 var claimed_heroes: PackedStringArray = PackedStringArray()
-## The activated hero that chose Stay on this stage last turn, and that turn: a second Stay in
-## a row by the same hero claims it (GDD 6).
-var stay_hero: String = ""
-var stay_turn: int = -1
 ## After a claim the terrain lingers through this turn, then goes.
 var terrain_until_turn: int = -1
 ## Wind stages: the direction drawn when the stage was revealed (a Hex.DIRECTIONS index), -1 before.
@@ -31,7 +27,7 @@ var locked_until: int = -1
 ## The team whose card cursed the stage for the rest of the match (no Battle Phase cards for the other teams'
 ## heroes standing on it); -1 when none.
 var cursed_by: int = -1
-## The energy claim variant (MatchSettings.CLAIM_ENERGY): slot -> energy that player has put in.
+## The stage's ring: slot -> the places that player holds (the energy it has put in).
 var progress: Dictionary[int, int] = {}
 ## A Mirror stage is a sheet of glass (GDD 6, Marko 2026-12-26). The hero that stands on it: the first to stop there;
 ## "" while nobody has.
@@ -57,7 +53,7 @@ func is_claimed() -> bool:
 	return claimed_by >= 0
 
 
-## Energy `slot` has put into this stage (the energy claim variant).
+## Energy `slot` has put into this stage.
 func progress_of(slot: int) -> int:
 	return progress.get(slot, 0)
 
@@ -77,8 +73,6 @@ func to_dict() -> Dictionary:
 		"revealed": revealed,
 		"claimed_by": claimed_by,
 		"claimed_heroes": Array(claimed_heroes),
-		"stay_hero": stay_hero,
-		"stay_turn": stay_turn,
 		"terrain_until_turn": terrain_until_turn,
 		"wind_dir": wind_dir,
 		"terrain_override": terrain_override,
@@ -114,8 +108,6 @@ static func from_dict(d: Dictionary) -> StageState:
 	s.cursed_by = JsonUtil.as_int(d.get("cursed_by", -1), -1)
 	s.claimed_by = JsonUtil.as_int(d.get("claimed_by", -1), -1)
 	s.claimed_heroes = JsonUtil.as_strings(d.get("claimed_heroes", []))
-	s.stay_hero = str(d.get("stay_hero", ""))
-	s.stay_turn = JsonUtil.as_int(d.get("stay_turn", -1), -1)
 	s.terrain_until_turn = JsonUtil.as_int(d.get("terrain_until_turn", -1), -1)
 	var pr: Dictionary = JsonUtil.as_dict(d.get("progress", {}))
 	for k: Variant in pr:

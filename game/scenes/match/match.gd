@@ -127,9 +127,6 @@ const GAUGE_SPEED: float = 11.0
 const GAUGE_TRACK_W: float = 0.5
 const GAUGE_FILL_W: float = 0.36
 const GAUGE_GROW: float = 1.14
-## Stages someone is trying to claim (Stay): their outline pulses (_process).
-var _claim_marks := ImmediateMesh.new()
-var _claim_mat: StandardMaterial3D
 var _pulse_t: float = 0.0
 var _line_mat: StandardMaterial3D
 var _bodies: Dictionary[String, BallBody] = {}
@@ -564,12 +561,6 @@ func _ready() -> void:
 	ghost_mi.mesh = _energy_ghosts
 	ghost_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ghost_mi)
-	_claim_mat = MeshKit.unshaded(Color.WHITE)
-	var claim_mi := MeshInstance3D.new()
-	claim_mi.mesh = _claim_marks
-	claim_mi.material_override = _claim_mat
-	claim_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(claim_mi)
 	_sling = Slingshot.new(tuning)
 	add_child(_sling.make_instance())
 
@@ -824,6 +815,9 @@ func _build_hud() -> void:
 		_replay_bar.play_toggled.connect(_toggle_play)
 		_replay_bar.speed_changed.connect(_set_replay_speed)
 		_replay_bar.continue_pressed.connect(func() -> void:
+			if not _replay.play_on_error().is_empty():
+				hud.toast(_replay.play_on_error(), Palette.FG)
+				return
 			if _streaming():
 				# Watched together: the people at the table play on from here (NetHost.continue_from).
 				var why: String = net_host.continue_from(_replay, _frame)
@@ -3680,9 +3674,8 @@ func _ring_places(st: StageState, n: int) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var h: HeroState = state.hero(st.glass_hero)
 	var team: int = clampi(state.team_of(h.owner), 0, 1) if h != null else 0
-	var ring: bool = state.settings.shared_ring()
-	var path: PackedVector2Array = _stage_ring(st, team == 1 and not ring)
-	var edges: int = path.size() / 2 if ring else path.size() / 4
+	var path: PackedVector2Array = _stage_ring(st, false)
+	var edges: int = path.size() / 2
 	var goal: float = float(maxi(state.settings.stage_goal, 1))
 	var have: int = 0
 	for slot: int in st.progress:
@@ -3690,7 +3683,7 @@ func _ring_places(st: StageState, n: int) -> PackedVector2Array:
 			have += st.progress[slot]
 	for i: int in n:
 		var part: float = clampf((maxi(have - n, 0) + i + 0.5) / goal, 0.0, 0.999)
-		if ring and team == 1:
+		if team == 1:
 			part = 0.999 - part
 		var at: float = part * edges
 		out.append(path[int(at) * 2].lerp(path[int(at) * 2 + 1], fposmod(at, 1.0)))
@@ -4545,9 +4538,9 @@ func _draw_marks() -> void:
 		var col: Color = Color(Palette.GOLD, 0.35)
 		if st.revealed:
 			col = Color(Palette.GOLD, 0.85)
-		# The energy claim variant: the edge takes the colour of the side with energy in it
-		# (the most, when both have some), and goes grey while heroes of both sides stand on it.
-		if st.revealed and not st.is_claimed() and state.settings.energy_claims():
+		# The edge takes the colour of the side with energy in the stage (the most, when both have some), and goes
+		# grey while heroes of both sides stand on it.
+		if st.revealed and not st.is_claimed():
 			var best: int = -1
 			for sl: int in st.progress:
 				if st.progress[sl] > 0 and (best < 0 or st.progress[sl] > st.progress[best]):
@@ -4587,7 +4580,6 @@ func _draw_marks() -> void:
 		_marks.surface_add_vertex(Vector3.ZERO)
 		_marks.surface_add_vertex(Vector3.ZERO)
 	_marks.surface_end()
-	_draw_claim_marks()
 
 
 ## Seeing the aim (GDD 10, JO1), Marko's pick C (only the way): while a local player sees the other side's aims
@@ -5254,7 +5246,7 @@ func _update_energy_ghost() -> void:
 	var pv: Dictionary = hud.energy_preview() if state != null and _current_battle().is_empty() else {}
 	var key: String = ""
 	if not pv.is_empty():
-		key = "%s|%s|%s" % [str(pv["who"]), str(pv["split"]), state.settings.stage_claim]
+		key = "%s|%s" % [str(pv["who"]), str(pv["split"])]
 		for id: String in JsonUtil.as_strings(pv["stages"]):
 			var ks: StageState = state.stage(id)
 			if ks != null:
@@ -5285,18 +5277,12 @@ func _update_energy_ghost() -> void:
 				mine += float(st.progress[slot])
 		var from: float = mine
 		var to: float = mine + gain
-		var path: PackedVector2Array
-		var edges: int
-		if state.settings.shared_ring():
-			# One ring: blue from its start, red from its end.
-			path = _stage_ring(st, false)
-			edges = path.size() / 2
-			if team == 1:
-				from = goal - mine - gain
-				to = goal - mine
-		else:
-			path = _stage_ring(st, team == 1)
-			edges = path.size() / 4
+		# One ring: blue from its start, red from its end.
+		var path: PackedVector2Array = _stage_ring(st, false)
+		var edges: int = path.size() / 2
+		if team == 1:
+			from = goal - mine - gain
+			to = goal - mine
 		var a: float = from / goal * edges
 		var b: float = to / goal * edges
 		for k: int in edges:
@@ -5326,17 +5312,16 @@ func _gauge_rib(a: Vector2, b: Vector2, y: float, width: float, color: Color) ->
 ## The energy in every open, face-up stage as its edge filling in the teams' colours (Marko
 ## 2026-11-10, mockups T3 and K2): it shows on the table what the tile under the heroes says, and
 ## stays readable with heroes standing all over the stage.
-## Energy claims: each team has half the edge, blue from the top down the left, red down the right;
-## a full half is the goal. The shared ring: one ring both fill from the top, blue to the left and
-## red to the right; the whole ring is the goal, and the two never overlap.
+## One ring both sides fill from the top, blue to the left and red to the right; the whole ring is the goal, and
+## the two never overlap.
 ## The edge moves to a new amount instead of jumping (in, taken or knocked off). Not drawn while a
 ## battle is fought: red there means the battle.
 func _update_gauges(delta: float) -> void:
 	if state == null:
 		return
-	var on: bool = state.settings.energy_claims() and _current_battle().is_empty()
+	var on: bool = _current_battle().is_empty()
 	var goal: float = float(maxi(state.settings.stage_goal, 1))
-	var key: String = "%s|%s|%d" % [str(on), state.settings.stage_claim, int(goal)]
+	var key: String = "%s|%d" % [str(on), int(goal)]
 	var moving: bool = false
 	var open: Array[StageState] = []
 	for st: StageState in state.stages:
@@ -5378,37 +5363,23 @@ func _update_gauges(delta: float) -> void:
 	if open.is_empty():
 		return
 	var track := Color(0.05, 0.05, 0.05, 0.9)
-	var ring: bool = state.settings.shared_ring()
 	_gauges.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _line_mat)
 	for st: StageState in open:
 		var shown: PackedFloat32Array = _gauge_shown[st.id]
-		if ring:
-			var path: PackedVector2Array = _stage_ring(st, false)
-			var n: int = path.size() / 2
-			var lit_b: float = shown[0] / goal * n
-			var lit_r: float = shown[1] / goal * n
-			for k: int in n:
-				var p0: Vector2 = path[k * 2]
-				var p1: Vector2 = path[k * 2 + 1]
-				_gauge_rib(p0, p1, 0.05, GAUGE_TRACK_W, track)
-				var blue_end: float = clampf(lit_b - k, 0.0, 1.0)
-				var red_start: float = maxf(1.0 - clampf(lit_r - (n - 1 - k), 0.0, 1.0), blue_end)
-				if blue_end > 0.0:
-					_gauge_rib(p0, p0.lerp(p1, blue_end), 0.07, GAUGE_FILL_W, Palette.team(0).lightened(0.15))
-				if red_start < 1.0:
-					_gauge_rib(p0.lerp(p1, red_start), p1, 0.07, GAUGE_FILL_W, Palette.team(1).lightened(0.15))
-		else:
-			for t: int in 2:
-				var path: PackedVector2Array = _stage_ring(st, t == 1)
-				var n: int = path.size() / 4
-				var lit: float = shown[t] / goal * n
-				for k: int in n:
-					var p0: Vector2 = path[k * 2]
-					var p1: Vector2 = path[k * 2 + 1]
-					_gauge_rib(p0, p1, 0.05, GAUGE_TRACK_W, track)
-					var part: float = clampf(lit - k, 0.0, 1.0)
-					if part > 0.0:
-						_gauge_rib(p0, p0.lerp(p1, part), 0.07, GAUGE_FILL_W, Palette.team(t).lightened(0.15))
+		var path: PackedVector2Array = _stage_ring(st, false)
+		var n: int = path.size() / 2
+		var lit_b: float = shown[0] / goal * n
+		var lit_r: float = shown[1] / goal * n
+		for k: int in n:
+			var p0: Vector2 = path[k * 2]
+			var p1: Vector2 = path[k * 2 + 1]
+			_gauge_rib(p0, p1, 0.05, GAUGE_TRACK_W, track)
+			var blue_end: float = clampf(lit_b - k, 0.0, 1.0)
+			var red_start: float = maxf(1.0 - clampf(lit_r - (n - 1 - k), 0.0, 1.0), blue_end)
+			if blue_end > 0.0:
+				_gauge_rib(p0, p0.lerp(p1, blue_end), 0.07, GAUGE_FILL_W, Palette.team(0).lightened(0.15))
+			if red_start < 1.0:
+				_gauge_rib(p0.lerp(p1, red_start), p1, 0.07, GAUGE_FILL_W, Palette.team(1).lightened(0.15))
 	_gauges.surface_end()
 
 
@@ -5487,8 +5458,6 @@ func _process(delta: float) -> void:
 	_refresh_range()
 	_watch_battle_marks()
 	_pulse_t += delta
-	if _claim_mat != null:
-		_claim_mat.albedo_color = Color(1, 1, 1, 0.35 + 0.65 * (0.5 + 0.5 * sin(_pulse_t * 5.0)))
 	if _bochet != null:
 		_bochet.set_cover(hud.hand_cover())
 		_bochet.tick(delta, state, _bodies, _views, _local_clock_left())
@@ -6541,13 +6510,6 @@ func demo_autoplay() -> void:
 		if not bots.has(p.slot):
 			bots[p.slot] = Bot.new(p.slot + 7, Bot.Level.HARD)
 	hud.local_slots = PackedInt32Array()
-
-
-## The bots play both sides under the energy claim variant (a smoke run of the whole scene).
-func demo_autoplay_energy() -> void:
-	state.settings.stage_claim = MatchSettings.CLAIM_ENERGY
-	state.settings.stage_goal = 14
-	demo_autoplay()
 
 
 ## Presses CONFIRM in the energy split box (after demo_energy): the move goes through the engine.
@@ -7615,187 +7577,10 @@ func demo_companion_eat_side() -> void:
 	_companion_off(c.id)
 
 
-## Screenshot helper: the shared ring (the default claim, 2026-11-10): stages with both sides' energy in one
-## ring of 14, as demo_boards shows them under separate rings.
-func demo_ring() -> void:
-	demo_boards()
-	state.settings.stage_claim = MatchSettings.CLAIM_RING
-	_sync()
-	hud.refresh()
-
-
-## Screenshot helper (after demo_battle): a card asks player 1 to choose one of two things.
-func demo_choose_option() -> void:
-	var mine: Array[HeroState] = state.heroes_of(0)
-	var theirs: Array[HeroState] = state.heroes_of(1)
-	state.pending = [{"type": FxRuntime.DECISION_CHOOSE, "player": 0, "kind": "option", "prompt": "Choose one",
-		"options": ["Your opponent gains 2 Energy. You lose 2 Energy", "Their Hero heals 3 HP. Your Hero in Range takes 3 DMG"],
-		"effects": [{"rows": [{"player": 0, "what": "ENERGY", "from": 5, "to": 3}, {"player": 1, "what": "ENERGY", "from": 3, "to": 5}]},
-			{"rows": [{"hero": mine[0].id, "what": "HP", "from": 8, "to": 5}, {"hero": theirs[0].id, "what": "HP", "from": 5, "to": 8}]}],
-		"resume": {"ctx": {"card": "OP1-028"}}}]
-	hud.local_slots = PackedInt32Array([0])
-	hud.refresh()
-
-
-## Screenshot helper (after demo_battle): a won battle, asked before the hit whether equipped cards go for more DMG.
-func demo_choose_melt() -> void:
-	var worn: PackedStringArray = []
-	for c: CardDef in engine.catalog.of_type("Equipment"):
-		if c.has_trait("Weapon") and worn.size() < 3:
-			worn.append(c.id)
-	var me: HeroState = state.heroes_of(0)[0]
-	me.equipment = worn
-	var e: FxEffect = FxEffect.parse_line("BATTLE: MELT {Weapon} {Orichalcum}; BUFF SELF DMG 2 PER COUNT")
-	state.pending.clear()
-	engine.fx.run(state, {"player": 0, "hero": me.id, "card": "DQ2-057", "stage": "", "first": true}, e)
-	hud.local_slots = PackedInt32Array([0])
-	hud.refresh()
-
-
-## Screenshot helpers (after demo_battle): the combo window; then COMBO is pressed, as the engine
-## tells it (`demo_combo_other`: seen by the player who did not choose it).
-func demo_combo_offer() -> void:
-	var combo: CardDef = engine.catalog.of_type("Combo")[0]
-	state.pending = [{"type": RulesEngine.DECISION_COMBO, "player": 0, "card": combo.ingredients[1], "hero": "", "cost": 2,
-		"combos": [{"id": combo.id, "extra": combo.extra_cost, "with": combo.ingredients[0]}]}]
-	hud.local_slots = PackedInt32Array([0])
-	hud.refresh()
-
-
-## The same window for a solo combo of three cards: a real combo with one more Action beside it.
-func demo_combo_three() -> void:
-	var combo: CardDef = engine.catalog.of_type("Combo")[0]
-	var cards: Array = Array(combo.ingredients)
-	for c: CardDef in engine.catalog.of_type("Action"):
-		if cards.size() < 3 and not cards.has(c.id):
-			cards.append(c.id)
-	state.pending = [{"type": RulesEngine.DECISION_COMBO, "player": 0, "card": cards[2], "hero": "", "cost": 0,
-		"combos": [{"id": combo.id, "extra": 0, "with": cards[0], "cards": cards}]}]
-	hud.local_slots = PackedInt32Array([0])
-	hud.refresh()
-
-
-func demo_combo_three_played() -> void:
-	hud.combo_take_off()
-	var d: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(state.pending[0].get("combos", []))[0])
-	state.pending.clear()
-	state.event("combo", {"combo": d["id"], "cards": d["cards"], "heroes": ["", "", ""], "player": 0, "extra": 0})
-	hud.refresh()
-
-
-func demo_combo_played() -> void:
-	hud.combo_take_off()
-	demo_combo_other()
-
-
-func demo_combo_other() -> void:
-	var combo: CardDef = engine.catalog.of_type("Combo")[0]
-	state.pending.clear()
-	state.event("combo", {"combo": combo.id, "cards": Array(combo.ingredients), "heroes": ["", ""], "player": 0, "extra": combo.extra_cost})
-	hud.refresh()
-
-
-## tools/try_kaido.gd: Kaido on the map about to be thrown by hand, a core four hexes up the table and a
-## wall right behind it; every other hero back in its start zone.
-func demo_try_kaido() -> void:
-	if _runner.is_running() or _launching:
-		return
-	_demo = true
-	var kaido: HeroState = null
-	for h: HeroState in state.heroes:
-		h.zone = HeroState.ZONE_STRIP
-		h.cores = PackedStringArray()
-		if h.card_id == "OP1-005" and h.owner == 0:
-			kaido = h
-	kaido.zone = HeroState.ZONE_MAP
-	kaido.hex = Hex.offset_to_axial(11, 15)
-	for c: CoreState in state.cores:
-		c.place = CoreState.UNPLACED
-	var core: CoreState = state.cores[0]
-	core.place = CoreState.ON_FIELD
-	core.hex = Hex.offset_to_axial(11, 11)
-	var wall := WallState.new()
-	wall.id = "try"
-	wall.hexes = [Hex.offset_to_axial(10, 9), Hex.offset_to_axial(11, 9), Hex.offset_to_axial(12, 9)]
-	state.walls = [wall]
-	state.pending.clear()
-	state.pending_knockbacks.clear()
-	state.battles.clear()
-	state.turn = maxi(state.turn, 3)
-	state.phase = GameState.PHASE_ROLL
-	state.active = {0: kaido.id}
-	state.choices = {0: true}
-	state.aims = {}
-	state.awaiting_roll = false
-	state.rolled = false
-	state.pending_rolls = PackedStringArray()
-	state.to_act = 0
-	_picked.clear()
-	_pick_order.clear()
-	hud.local_slots = PackedInt32Array([0])
-	_sync()
-	hud.refresh()
-
-
-## tools/try_kaido.gd --check: throws him straight up the table.
-func demo_try_kaido_throw(power: float) -> void:
-	_apply(Move.make(Move.AIM, 0, {"dir": [0.0, -1.0], "power": power}))
-
-
-## Screenshot helper: the ring-out's cost (1 DMG, or a card from the hand) asked of player 1.
-func demo_ring_out_damage() -> void:
-	_demo = true
-	var h: HeroState = state.heroes_of(0)[0]
-	state.pending = [{"type": RulesEngine.DECISION_DAMAGE, "player": 0, "winner": "", "by": "ring_out",
-		"amount": RulesEngine.RING_OUT_DAMAGE, "targets": [h.id], "min_hero": 0, "ring_out": true}]
-	var p: PlayerState = state.player(0)
-	if p.hand.is_empty():
-		p.hand = p.deck.slice(0, 5)
-	state.turn = maxi(state.turn, 1)
-	state.phase = GameState.PHASE_ROLL
-	hud.local_slots = PackedInt32Array([0])
-	hud.refresh()
-
-
-## Screenshot helper: `many` heroes of `slot` ringed out at once, `hps` their HP; `cards` in that player's hand.
-func demo_rings(slot: int, many: int, hps: Array, cards: int) -> void:
-	_demo = true
-	bots.clear()
-	hud.local_slots = PackedInt32Array([0])
-	state.phase = GameState.PHASE_ROLL
-	state.rolled = true
-	state.turn = 4
-	state.pending.clear()
-	var p: PlayerState = state.player(slot)
-	p.hand.append_array(p.deck.slice(0, 5))
-	p.hand = p.hand.slice(0, cards)
-	for i: int in many:
-		var h: HeroState = state.heroes_of(slot)[i]
-		h.zone = HeroState.ZONE_MAP
-		h.hex = arena.hex_at(Vector3.ZERO) + Vector2i(i, i)
-		h.hp = JsonUtil.as_int(hps[i])
-	_sync()
-	for i: int in many:
-		engine.ring_out(state, state.heroes_of(slot)[i], "edge")
-	_sync()
-
-
-## Screenshot helper: `many` heroes of player 2 fall at once, two cores on each.
-func demo_ko_cores(many: int) -> void:
-	demo_fight(1, many, 0, false, 2)
-
-
-func demo_ko_cores_go(many: int) -> void:
-	for i: int in many:
-		engine.hero_damage(state, state.heroes_of(1)[i], 99, true)
-	_sync()
-
-
-## Screenshot helper: the energy claim variant: player 1's heroes on two open stages with energy
-## in them, a third stage contested, and the End phase box splitting 6 energy.
+## Screenshot helper: player 1's heroes on two open stages with energy in them, a third stage contested, and the
+## End phase box splitting 6 energy.
 func demo_energy() -> void:
 	_demo = true
-	state.settings.stage_claim = MatchSettings.CLAIM_ENERGY
 	state.settings.stage_goal = 14
 	var mine: Array[StageState] = []
 	for st: StageState in state.stages:
@@ -7829,7 +7614,6 @@ func demo_energy() -> void:
 ## assist box on each side (two on the left).
 func demo_boards() -> void:
 	_demo = true
-	state.settings.stage_claim = MatchSettings.CLAIM_ENERGY
 	state.settings.stage_goal = 14
 	# Apart as the setup asks (no stage on another: Marko 2026-12-22, they overlapped in every picture).
 	var spots: Array[Vector2i] = [Vector2i(6, 13), Vector2i(16, 13), Vector2i(11, 8), Vector2i(6, 9), Vector2i(16, 9), Vector2i(11, 13)]
@@ -8851,50 +8635,6 @@ func _fill(cells: Array[Vector2i], color: Color) -> void:
 			_marks.surface_add_vertex(Vector3(p1.x, 0.03, p1.y))
 
 
-## A stage the activated hero chose Stay on (GDD 6: a second Stay in a row claims it) gets a
-## thick outline in that player's colour that pulses, so standing there and trying to claim
-## read differently.
-func _draw_claim_marks() -> void:
-	_claim_marks.clear_surfaces()
-	_claim_marks.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	var any: bool = false
-	for st: StageState in state.stages:
-		if not st.placed or st.is_claimed() or st.stay_hero.is_empty() or _flying_stages.has(st.id):
-			continue
-		var h: HeroState = state.hero(st.stay_hero)
-		if h == null or h.is_ko() or not h.is_on_map() or not st.covers(h.hex):
-			continue
-		any = _outline(st.footprint(), Palette.team(state.team_of(h.owner)), false, _claim_marks, 0.2) or any
-	if not any:
-		_claim_marks.surface_add_vertex(Vector3.ZERO)
-		_claim_marks.surface_add_vertex(Vector3.ZERO)
-		_claim_marks.surface_add_vertex(Vector3.ZERO)
-	_claim_marks.surface_end()
-
-
-## Screenshot helper: one stage claimed by player 1 (filled, with a banner) and one that player
-## 1's hero is trying to claim (pulsing outline).
-func demo_claims() -> void:
-	_demo = true
-	var mine: Array[StageState] = []
-	for st: StageState in state.stages:
-		if st.owner == 0:
-			mine.append(st)
-	mine[0].placed = true
-	mine[0].revealed = true
-	mine[0].center = Hex.offset_to_axial(8, 11)
-	mine[0].claimed_by = 0
-	mine[1].placed = true
-	mine[1].revealed = true
-	mine[1].center = Hex.offset_to_axial(14, 11)
-	var h: HeroState = state.heroes_of(0)[0]
-	h.zone = HeroState.ZONE_MAP
-	h.hex = mine[1].center
-	mine[1].stay_hero = h.id
-	mine[1].stay_turn = state.turn
-	_sync()
-
-
 ## Screenshot helper (2026-11-30): what the Team Bucciarati mechanics put on the table: a Mirror stage under
 ## its glass, a Ladybug Core and an Arrow Core, a Virus Cloud, a pair of Zippers and a soft wall.
 func demo_jo1_table() -> void:
@@ -9021,22 +8761,6 @@ func demo_equip() -> void:
 			h.equipment.append(c.id)
 	hud.hover_hero = h.id
 	_sync()
-
-
-## Screenshot helper: Stay claims, player 1's first hero stayed on its stage last turn.
-func demo_stay_pending() -> void:
-	demo_energy()
-	state.settings.stage_claim = MatchSettings.CLAIM_STAY
-	state.pending = []
-	for st: StageState in state.stages:
-		st.progress = {}
-	var h: HeroState = state.heroes_of(0)[0]
-	var st0: StageState = state.stage_at(h.hex)
-	st0.stay_hero = h.id
-	st0.stay_turn = state.turn - 1
-	state.phase = GameState.PHASE_START
-	_sync()
-	hud.refresh()
 
 
 ## Screenshot helper: as demo_equip with three equipment cards on two heroes, no panel open.

@@ -1,7 +1,7 @@
 {
   "name": "Shared ring: a hero knocked off its stage still costs its player half the energy in it, and those places are empty again; the other side keeps its own",
   "steps": [
-    {"setup": {"seed": 1, "settings": {"stage_claim": "ring", "stage_goal": 14}, "decks": [
+    {"setup": {"seed": 1, "settings": {"stage_goal": 14}, "decks": [
       {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40},
        "stages": ["TS-001"], "cores": []},
       {"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40},

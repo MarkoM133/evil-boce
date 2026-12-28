@@ -5,7 +5,6 @@
       "setup": {
         "seed": 1,
         "settings": {
-          "stage_claim": "ring",
           "stage_goal": 14
         },
         "decks": [

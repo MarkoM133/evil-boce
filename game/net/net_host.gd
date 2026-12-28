@@ -207,6 +207,8 @@ func all_connected() -> bool:
 func resume_match(record: MatchRecord) -> String:
 	if record == null or record.frame_count() == 0 or record.finished:
 		return "no match to continue"
+	if not record.play_on_error().is_empty():
+		return record.play_on_error()
 	var cards: String = cards_mismatch(record)
 	if not cards.is_empty():
 		return cards
@@ -245,6 +247,8 @@ func continue_from(record: MatchRecord, frame: int) -> String:
 		return "no such moment in the replay"
 	if record.state_at(frame).is_over():
 		return "the match is over there; step back a little"
+	if not record.play_on_error().is_empty():
+		return record.play_on_error()
 	var cards: String = cards_mismatch(record)
 	if not cards.is_empty():
 		return cards

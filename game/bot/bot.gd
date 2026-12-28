@@ -10,7 +10,7 @@ extends RefCounted
 enum Level { EASY, HARD }
 
 const RING_OUT: float = -100.0
-## The energy claim variant: energy already in a stage, and energy about to go in, against a
+## Energy already in a stage, and energy about to go in, against a
 ## claimed stage (it can still be lost half by half, or never reach the goal).
 const HELD: float = 0.75
 const BANKED: float = 0.6
@@ -129,8 +129,7 @@ func evaluate(engine: RulesEngine, s: GameState, slot: int) -> float:
 		# Points: a stage is worth 30 above, so a point is worth a third of it (a stage is 3 of them).
 		if s.settings.points():
 			score += sign * (s.points_of(p.team) - engine.claimed_count(s, p.slot) * MatchSettings.POINTS_STAGE) * POINT_WORTH
-		if s.settings.energy_claims():
-			score += sign * _energy_value(engine, s, p)
+		score += sign * _energy_value(engine, s, p)
 	score += _shelter_value(engine, s, team)
 	# The battle being fought now: the Power gap decides it.
 	if s.phase == GameState.PHASE_BATTLE and s.battle_index >= 0 and s.battle_index < s.battles.size():
@@ -190,7 +189,7 @@ func _enemy_near(engine: RulesEngine, s: GameState, at: Vector2i, owner: int) ->
 	return false
 
 
-## The energy claim variant: what a player's energy in the stages is worth (a claimed stage is
+## What a player's energy in the stages is worth (a claimed stage is
 ## 30; energy in a stage still has to be held there, so a little less), plus the energy it has
 ## now when one of its heroes stands on an open stage, which goes in at the End phase unless a
 ## card spends it. That makes a card worth playing only when it does more than the energy would.
@@ -209,16 +208,15 @@ func _energy_value(engine: RulesEngine, s: GameState, p: PlayerState) -> float:
 				open.append(st)
 	if not open.is_empty():
 		v += p.energy / goal * 30.0 * BANKED
-		if s.settings.shared_ring():
-			# The shared ring: what of that energy would take the other side's places is worth those too.
-			var most: int = 0
-			for st: StageState in open:
-				var theirs: int = 0
-				for slot: int in st.progress:
-					if s.team_of(slot) != p.team:
-						theirs += st.progress[slot]
-				most = maxi(most, clampi(p.energy - engine.ring_free(s, st), 0, theirs))
-			v += most / goal * 30.0 * HELD
+		# The shared ring: what of that energy would take the other side's places is worth those too.
+		var most: int = 0
+		for st: StageState in open:
+			var theirs: int = 0
+			for slot: int in st.progress:
+				if s.team_of(slot) != p.team:
+					theirs += st.progress[slot]
+			most = maxi(most, clampi(p.energy - engine.ring_free(s, st), 0, theirs))
+		v += most / goal * 30.0 * HELD
 	return v
 
 
@@ -546,7 +544,7 @@ func _damage_split(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) 
 	return Move.make(Move.DAMAGE_TO, slot, {"target": target, "cards": picked})
 
 
-## The energy claim variant's End phase split (both levels): a stage the energy finishes first
+## The End phase split of the energy left (both levels): a stage the energy finishes first
 ## (the one that needs the least), then everything into one stage rather than a little into each:
 ## the one with the most already in it, the safer one on a tie (fewer enemies close enough to
 ## hit the hero off it next turn).
@@ -734,9 +732,8 @@ func _select(engine: RulesEngine, s: GameState, slot: int) -> Move:
 		else:
 			var st: StageState = s.stage_at(h.hex)
 			if st != null and not st.is_claimed() and _enemies_on(s, st, h).is_empty():
-				# Stay claims want the hero picked (and staying); with energy claims it puts its
-				# energy in anyway, so another hero gets the move.
-				v += -15.0 if s.settings.energy_claims() else 25.0
+				# It puts its energy into the stage whether it is picked or not, so another hero gets the move.
+				v -= 15.0
 			var e: HeroState = _nearest_enemy(s, h)
 			if e != null:
 				var gap: int = Hex.distance(h.hex, e.hex)
@@ -962,25 +959,23 @@ func _score_path(engine: RulesEngine, s: GameState, h: HeroState, path: PackedVe
 	var st: StageState = s.stage_at(end)
 	if st != null and not st.is_claimed():
 		v += 25.0 if not st.revealed else 20.0
-		if s.settings.energy_claims():
-			var goal: float = maxf(float(s.settings.stage_goal), 1.0)
-			v += (st.progress_of(h.owner) + st.glass_energy_of(h.owner)) / goal * 15.0
-			for o: HeroState in s.heroes_on_stage(st):
-				if o == h:
-					continue
-				if s.same_team(o, h):
-					# Two heroes on one stage put in no more energy than one.
-					v -= 10.0
-				else:
-					# Standing on it stops the other side's energy going in.
-					v += st.progress_of(o.owner) / goal * 15.0
-			if s.settings.shared_ring():
-				# The shared ring: the other side's places there can be taken.
-				var theirs: int = 0
-				for slot: int in st.progress:
-					if s.team_of(slot) != s.team_of(h.owner):
-						theirs += st.progress[slot]
-				v += theirs / goal * 10.0
+		var goal: float = maxf(float(s.settings.stage_goal), 1.0)
+		v += (st.progress_of(h.owner) + st.glass_energy_of(h.owner)) / goal * 15.0
+		for o: HeroState in s.heroes_on_stage(st):
+			if o == h:
+				continue
+			if s.same_team(o, h):
+				# Two heroes on one stage put in no more energy than one.
+				v -= 10.0
+			else:
+				# Standing on it stops the other side's energy going in.
+				v += st.progress_of(o.owner) / goal * 15.0
+		# The shared ring: the other side's places there can be taken.
+		var theirs: int = 0
+		for slot: int in st.progress:
+			if s.team_of(slot) != s.team_of(h.owner):
+				theirs += st.progress[slot]
+		v += theirs / goal * 10.0
 	var my_rng: int = engine.stat(s, h, "rng")
 	var my_pwr: int = engine.stat(s, h, "pwr")
 	var near: int = 999

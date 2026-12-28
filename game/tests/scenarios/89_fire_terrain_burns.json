@@ -1,7 +1,7 @@
 {
   "name": "Fire terrain (Marko 2026-11-22): a card turns the stage under its hero to Fire, and as the End phase starts each hero standing on it takes 1 DMG; a hero off the stage takes none",
   "steps": [
-    {"setup": {"seed": 1, "settings": {"stage_claim": "stay"}, "decks": [
+    {"setup": {"seed": 1, "decks": [
       {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": ["TS-003"], "cores": []},
       {"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40}, "stages": ["TS-006"], "cores": []}
     ]}},

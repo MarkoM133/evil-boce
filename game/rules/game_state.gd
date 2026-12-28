@@ -119,7 +119,7 @@ var counters: Dictionary = {}
 ## Things that outlive the turn (DQ2): {"kind": "cost", "player", "amount" or "set", "args", "turn": the only turn it
 ## counts in (-1: until used)} and {"kind": "battle_prize", "amount", "args"} (the winner of the next battle).
 var lasting: Array[Dictionary] = []
-## The energy claim variant: this turn's End phase already put the energy into the stages.
+## This turn's End phase already put the energy into the stages.
 var energy_banked: bool = false
 ## Slot placing the next stage or core during setup.
 var setup_turn: int = 0

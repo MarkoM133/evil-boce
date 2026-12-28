@@ -51,10 +51,10 @@ godot_console --headless --path game -s res://tools/check_scripts.gd
 - **Bot games** (headless, engine only: grid knockback and the analytic roll of `test_bot.gd`; random
   decks from the shared folder, `--fixtures` for the test cards). Counts hero damage by source, hand
   cards discarded for hits, KOs, how the matches ended, turns, cards played per turn and the energy
-  they took, for weighing a rule change. The shared ring is the default (`--goal=14`; `--claim=energy` each side its own; `--claim=stay`
-  plays the old Stay claims); it also counts the energy put into stages, heroes knocked off a stage and what that cost, and
+  they took, for weighing a rule change. A match is played for points (`--win=classic` for the win before 2026-12-28) and a stage's ring has 14 places
+  (`--goal`); it also counts the energy put into stages, heroes knocked off a stage and what that cost, and
   contested stages. The same seed gives the same maps and decks under any rules:
-  `godot_console --headless --path game -s res://tools/bot_games.gd -- --games=20 --seed=1 [--level=easy] [--claim=stay|ring] [--goal=10]`
+  `godot_console --headless --path game -s res://tools/bot_games.gd -- --games=20 --seed=1 [--level=easy] [--win=classic] [--goal=10]`
   `--against=res://.shots/bot_old.gd` plays the project's bot against another version of it (a copy of an older `bot.gd`
   without its `class_name`), every match twice with the seats changed. Cores are hardly touched there (no balls roll).
 - **Soak** (headless; Hard bots play both sides of the real match scene in every mode and

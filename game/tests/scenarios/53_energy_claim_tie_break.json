@@ -5,7 +5,6 @@
       "setup": {
         "seed": 1,
         "settings": {
-          "stage_claim": "energy",
           "stage_goal": 5,
           "stages_to_win": 1
         },

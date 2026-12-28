@@ -33,9 +33,7 @@ const TILE_W: float = 470.0
 const LINE_PAD: int = 20
 const LINE_VALUE_W: float = 180.0
 ## A shorter line for the hovered rule where the full one is too long for the foot.
-const SHORT_WHAT: Dictionary[String, String] = {
-	"stage_claim": "How a stage is claimed. Shared ring: one ring of places for both sides; your energy fills it, then takes the other side's. Separate: each side fills its own. Stay: the first rule (two Stays in a row, two heroes, or the battle there).",
-}
+const SHORT_WHAT: Dictionary[String, String] = {}
 ## The panel: columns of [section, rows]; a row is [setting, name, what it does, the values offered].
 const COLUMNS: Array = [
 	[
@@ -63,12 +61,11 @@ const COLUMNS: Array = [
 		["STAGES & CORES", [
 			["manual_setup", "Placement", "Who puts the stages and cores on the map before the first turn.", [true, false]],
 			["stages_to_win", "Stages to win", "Classic: stages a player must hold at once to win.", [2, 3, 4]],
-			["stage_claim", "Stage claims", "Shared ring: each stage has one ring of places for both sides. The energy left at the end of the turn goes into the stage under your hero: it fills the empty places, then takes the other side's, and the whole ring claims the stage. Separate (the rule before 2026-11-10): each side fills its own and the first to the goal claims it. In both, the other side knocking your last hero off the stage costs you half your energy there. Stay (the first rule): two turns in a row on a stage, two heroes on it, or the battle there won.", [MatchSettings.CLAIM_RING, MatchSettings.CLAIM_ENERGY, MatchSettings.CLAIM_STAY]],
 			["core_rules", "Cores", "Spent: eight open cores lie on the table for everyone, +3000 Power, +3 DMG, +3 KB or +2 energy; a hero carries two and spends one when it needs it. From the decks (the rule before 2026-12-27): every player brings cores and a hero wears them.", [MatchSettings.CORES_SPENT, MatchSettings.CORES_WORN]],
 			["core_carry", "Cores carried", "Spent cores: how many one hero can carry; 0 plays without cores.", [0, 1, 2, 3]],
 			["core_bochet", "Bochet's cores", "Spent cores: every third turn Evil Bochet throws one stronger core on the table. It opens a turn later and is used once.", [true, false]],
 			["core_mines", "Mines", "Spent cores: before the first turn every player secretly plants two mines under cores, and fills them up every third turn.", [true, false]],
-			["stage_goal", "Energy to claim", "The energy one stage needs: the places in its ring, or with Separate what each side must put in.", [8, 10, 12, 14, 16, 18, 20]],
+			["stage_goal", "Energy to claim", "The places in a stage's ring. The energy left at the end of the turn goes into the stage under your hero: it fills the empty places, then takes the other side's, and the whole ring claims the stage.", [8, 10, 12, 14, 16, 18, 20]],
 		]],
 		["CARDS & ENERGY", [
 			["deck_size", "Deck", "Cards played from each deck: a smaller deck is drawn at random from the full one. 50 and 60 are for random and drafted decks; a saved deck plays its 40.", [20, 30, 40, 50, 60]],
@@ -166,8 +163,6 @@ static func value_text(key: String, v: Variant) -> String:
 			return "POINTS" if str(v) == MatchSettings.WIN_POINTS else "CLASSIC"
 		"ring_out_cards":
 			return "NEVER" if JsonUtil.as_int(v) <= 0 else str(JsonUtil.as_int(v))
-		"stage_claim":
-			return "SEPARATE" if str(v) == MatchSettings.CLAIM_ENERGY else ("SHARED RING" if str(v) == MatchSettings.CLAIM_RING else "STAY")
 	return str(v)
 
 

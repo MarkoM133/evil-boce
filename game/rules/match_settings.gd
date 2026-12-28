@@ -48,13 +48,12 @@ var series_wins: int = 1
 var first_initiative: int = -1
 ## The game mode these settings came from ("standard", "fast", "chaos") or "custom".
 var mode: String = "standard"
-## How a stage is claimed. CLAIM_STAY (GDD 6): Stay on it twice in a row, two heroes on it
-## without a battle, or win the battle fought on it. CLAIM_ENERGY (Marko 2026-11-02): in the
-## End phase the energy left goes into the stage under your hero; `stage_goal` energy in one
-## stage claims it. See docs/rules.md. `new()` keeps Stay (the scenario tests); Standard and
-## every mode play Energy (Marko 2026-11-02: the default).
-var stage_claim: String = CLAIM_STAY
-## Energy that claims a stage with CLAIM_ENERGY.
+## How a stage is claimed: the shared ring (CLAIM_RING), the only rule in the game since 2026-12-28. The two rules
+## before it, "stay" (Stay on a stage twice in a row) and "energy" (each side fills its own `stage_goal`), are out
+## of the game. A record of a match played with one of them still carries its word here: it can be watched, since
+## the recorded states have the last word, and not played on (`old_claims`).
+var stage_claim: String = CLAIM_RING
+## The places in a stage's ring: the energy that claims it.
 var stage_goal: int = 14
 ## How the match is won. WIN_CLASSIC (GDD 10, the game until 2026-12-28): `stages_to_win` stages, or every hero of
 ## the other side knocked out. WIN_POINTS (Marko 2026-12-28): the first side to `points_to_win`; a stage is worth
@@ -110,11 +109,8 @@ const POINTS_STAGE: int = 3
 const POINTS_KO: int = 2
 const POINTS_RING_OUT: int = 1
 
-const CLAIM_STAY: String = "stay"
-const CLAIM_ENERGY: String = "energy"
-## The shared ring (Marko 2026-11-10; Standard's rule since that day, until they have
-## played it and say otherwise): energy claims with one ring of `stage_goal` places per stage for
-## both sides. Energy fills the empty places first; once none is left, each
+## The shared ring (Marko 2026-11-10): one ring of `stage_goal` places per stage for both sides. In the End phase
+## the energy left goes into the stage under your hero: it fills the empty places first; once none is left, each
 ## energy turns one of the other side's places into yours. The whole ring claims the stage.
 const CLAIM_RING: String = "ring"
 
@@ -139,14 +135,9 @@ func points() -> bool:
 	return win_rule == WIN_POINTS
 
 
-## True with the energy variant of stage claims.
-func energy_claims() -> bool:
-	return stage_claim == CLAIM_ENERGY or stage_claim == CLAIM_RING
-
-
-## True with the shared ring (CLAIM_RING), a kind of energy claim.
-func shared_ring() -> bool:
-	return stage_claim == CLAIM_RING
+## True for the settings of a match played with a stage claim rule that is out of the game (see `stage_claim`).
+func old_claims() -> bool:
+	return stage_claim != CLAIM_RING
 
 
 ## The Standard mode (GDD 13). `new()` keeps the cards as printed, which the scenario tests use.
@@ -156,8 +147,6 @@ static func standard() -> MatchSettings:
 	var s := MatchSettings.new()
 	s.map_size = 23
 	s.knockback = "physics"
-	# The shared ring is the rule since 2026-11-10 (Marko); separate energy and Stay are options.
-	s.stage_claim = CLAIM_RING
 	# Spent cores are the rule since 2026-12-27 (Marko); the worn ones of the decks are an option.
 	s.core_rules = CORES_SPENT
 	# Points are the rule since 2026-12-28 (Marko); the classic win is an option.

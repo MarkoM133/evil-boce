@@ -286,3 +286,22 @@ func test_a_replays_header_is_read_once_and_again_when_the_file_changes() -> voi
 	assert_true(ReplayStore.delete(path))
 	ReplayStore.list_replays()
 	assert_false(ReplayStore._headers.has(path.get_file()))
+
+
+func test_a_match_played_with_an_old_stage_rule_is_watched_not_played_on() -> void:
+	var rec: MatchRecorder = _start()
+	assert_eq(rec.record.play_on_error(), "", "a match of today plays on")
+	# Whatever remembered rules say, a match that starts is played with the shared ring.
+	var settings := MatchSettings.new()
+	settings.manual_setup = false
+	settings.stage_claim = "energy"
+	var fresh: MatchRecorder = MatchRecorder.start(engine, settings, _decks(), 7, [{"name": "Marko"}, {"name": "Bot", "bot": true}], "0.1.0")
+	assert_eq(fresh.state.settings.stage_claim, MatchSettings.CLAIM_RING)
+	assert_eq(fresh.record.play_on_error(), "")
+	# Records from before: each side its own energy, Stay, and the ones from before the rule had a name.
+	for old: String in ["energy", "stay"]:
+		rec.record.settings["stage_claim"] = old
+		assert_ne(rec.record.play_on_error(), "", old)
+		assert_not_null(rec.record.state_at(0), "it is still read")
+	rec.record.settings.erase("stage_claim")
+	assert_ne(rec.record.play_on_error(), "", "no rule named: Stay")

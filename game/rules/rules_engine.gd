@@ -15,7 +15,7 @@ const MIN_HIT: int = 1
 const DECISION_RETURN_CORE: String = "return_core"
 ## After the roll: a player with a "Roll Phase:" card or ability may use one (or pass).
 const DECISION_ROLL_OFFER: String = "roll_offer"
-## End phase, energy claim variant: the player splits the energy left between the stages its
+## End phase: the player splits the energy left between the stages its
 ## heroes stand on: {"energy": n, "stages": [ids], "goal": n}.
 const DECISION_STAGE_ENERGY: String = "stage_energy"
 ## Combo (2026-11-07; on top of the two cards since 2026-11-21): the second card of a pair was played in a battle; its
@@ -74,6 +74,8 @@ func _init(catalog_: CardCatalog) -> void:
 ## "stages": [3 ids], "cores": [6 ids]}. Hero ids follow docs/ids.md.
 func start_match(settings: MatchSettings, decks: Array, seed: int) -> GameState:
 	var s := GameState.new()
+	# A match that starts now is played with the shared ring, whatever remembered rules say (MatchSettings.stage_claim).
+	settings.stage_claim = MatchSettings.CLAIM_RING
 	s.settings = settings
 	s.rng_seed = seed
 	s.rng_state = seed
@@ -2550,7 +2552,7 @@ func _continue(s: GameState) -> void:
 						return
 				_finish_battle(s, s.battle_index)
 			GameState.PHASE_END:
-				if s.settings.energy_claims() and not s.energy_banked:
+				if not s.energy_banked:
 					_bank_energy(s)
 					if not s.pending.is_empty():
 						return
@@ -4417,7 +4419,7 @@ func pass_only(s: GameState, slot: int) -> bool:
 ## knockback waits in `pending_knockbacks` for the sim (apply_knockback). On the grid it goes
 ## hex by hex, stopped by walls and heroes.
 ## `by_team`: the team whose doing it is (a battle's winners, an effect's player), for the
-## energy claim variant (end_move).
+## energy a hero knocked off a stage loses (end_move).
 func knockback(s: GameState, h: HeroState, dir: int, steps: int, by_team: int = -1) -> void:
 	if steps <= 0 or not h.is_on_map() or has_status(s, h, "immune_kb"):
 		return
@@ -4516,9 +4518,6 @@ func _push_through(s: GameState, h: HeroState, out: Vector2i, dir: int, by_team:
 # =====================================================================================
 
 func _end_phase(s: GameState) -> void:
-	if not s.settings.energy_claims():
-		_glass_gives_way(s)
-		_check_claims(s)
 	for h: HeroState in s.heroes:
 		var gone: PackedStringArray = PackedStringArray()
 		for name: String in h.statuses:
@@ -4575,66 +4574,6 @@ func _drop_temp_evolution(s: GameState, h: HeroState, why: String) -> void:
 		fall(s, h, "")
 
 
-## Claims (GDD 6): activated hero stayed on the stage; two heroes on it without a battle;
-## or the winner of the battle fought on it.
-func _check_claims(s: GameState) -> void:
-	for st: StageState in s.stages:
-		# Nobody claims a stage while the glass on it is whole.
-		if not st.placed or st.is_claimed() or glass_holder(s, st) != null:
-			continue
-		var on: Array[HeroState] = s.heroes_on_stage(st)
-		if on.is_empty():
-			continue
-		var claimer: int = -1
-		var teams: Dictionary[int, int] = {}
-		for h: HeroState in on:
-			var t: int = s.team_of(h.owner)
-			teams[t] = teams.get(t, 0) + 1
-		if teams.size() >= 2:
-			for b: Dictionary in s.battles:
-				var ids: PackedStringArray = JsonUtil.as_strings(b.get("heroes", []))
-				var wt: int = JsonUtil.as_int(b.get("winner_team", -1), -1)
-				if wt < 0:
-					continue
-				for h: HeroState in on:
-					if ids.has(h.id) and s.team_of(h.owner) == wt:
-						claimer = h.owner
-						break
-				if claimer >= 0:
-					break
-		else:
-			# Stay: the same activated hero must stay on the stage two turns in a row.
-			var stayer: HeroState = null
-			for slot: int in s.active:
-				var a: HeroState = s.active_hero(slot)
-				if a != null and on.has(a) and s.choices.has(slot) and not s.choices[slot]:
-					stayer = a
-			if stayer != null:
-				if st.stay_hero == stayer.id and st.stay_turn == s.turn - 1:
-					claimer = stayer.owner
-				else:
-					st.stay_hero = stayer.id
-					st.stay_turn = s.turn
-					s.event("stage_stay", {"stage": st.id, "hero": stayer.id})
-			if claimer < 0:
-				var by_owner: Dictionary[int, int] = {}
-				for h: HeroState in on:
-					by_owner[h.owner] = by_owner.get(h.owner, 0) + 1
-				for slot: int in by_owner:
-					if by_owner[slot] >= 2 and not _battled_on(s, on):
-						claimer = slot
-		if claimer >= 0 and _claim_blocked(s, claimer, st):
-			s.event("claim_blocked", {"stage": st.id, "player": claimer})
-			claimer = -1
-		if claimer >= 0:
-			st.claimed_by = claimer
-			st.claimed_heroes = _claimers_on(s, st, claimer)
-			st.terrain_until_turn = s.turn + 1
-			s.event("stage_claimed", {"stage": st.id, "player": claimer, "heroes": Array(st.claimed_heroes)})
-			if s.settings.points():
-				_score(s, s.team_of(claimer), MatchSettings.POINTS_STAGE, "stage", {"stage": st.id})
-
-
 ## The heroes of the side of `slot` that stand on a stage: who took it, for its flag.
 func _claimers_on(s: GameState, st: StageState, slot: int) -> PackedStringArray:
 	var out := PackedStringArray()
@@ -4645,7 +4584,7 @@ func _claimers_on(s: GameState, st: StageState, slot: int) -> PackedStringArray:
 
 
 # =====================================================================================
-# Energy claim variant (Marko 2026-11-02, MatchSettings.CLAIM_ENERGY, under test)
+# Stage claims: the energy left goes into the stages (Marko 2026-11-02), into a ring both sides share (2026-11-10)
 # =====================================================================================
 
 ## End phase: each player's energy left goes into the unclaimed stages its own heroes stand on.
@@ -4763,7 +4702,7 @@ func _put_energy_ring(s: GameState, slot: int, st: StageState, n: int) -> void:
 		fx.on_energy_put(s, slot, st)
 
 
-## `n` energy of `slot` into `st`, up to the goal (more is lost).
+## `n` energy of `slot` into `st`: into its ring, or into the glass while that is whole.
 func _put_energy(s: GameState, slot: int, st: StageState, n: int) -> void:
 	if st == null or n <= 0:
 		return
@@ -4775,22 +4714,7 @@ func _put_energy(s: GameState, slot: int, st: StageState, n: int) -> void:
 			"goal": s.settings.stage_goal})
 		st.glass_energy[slot] = waits
 		return
-	if s.settings.shared_ring():
-		_put_energy_ring(s, slot, st, n)
-		return
-	var goal: int = s.settings.stage_goal
-	var have: int = st.progress_of(slot)
-	var added: int = mini(n, maxi(goal - have, 0))
-	st.progress[slot] = have + added
-	var p: PlayerState = s.player(slot)
-	if p != null:
-		p.energy_invested += n
-	var info: Dictionary = {"player": slot, "stage": st.id, "amount": added, "progress": have + added, "goal": goal}
-	if n > added:
-		info["wasted"] = n - added
-	s.event("stage_energy", info)
-	if added > 0:
-		fx.on_energy_put(s, slot, st)
+	_put_energy_ring(s, slot, st, n)
 
 
 ## A stage is claimed by the first player whose energy in it reached the goal (a "cannot claim"
@@ -4804,7 +4728,7 @@ func _claim_by_energy(s: GameState) -> void:
 		slots.sort()
 		for slot: int in slots:
 			# The shared ring is claimed by a team holding all of it.
-			var have: int = stage_energy_of_team(s, st, s.team_of(slot)) if s.settings.shared_ring() else st.progress[slot]
+			var have: int = stage_energy_of_team(s, st, s.team_of(slot))
 			if have < s.settings.stage_goal or st.progress[slot] <= 0:
 				continue
 			if _claim_blocked(s, slot, st):
@@ -4922,7 +4846,7 @@ func begin_move(s: GameState, h: HeroState) -> StageState:
 	return s.stage_at(h.hex) if h.is_on_map() else null
 
 
-## A move of `h` that began on stage `was` is over. With the energy claim variant, a hero that
+## A move of `h` that began on stage `was` is over. A hero that
 ## left an unclaimed stage through team `by_team`'s doing (another team: a hit, a knockback, a
 ## ring-out, a KO, an effect) costs its player half the energy in that stage, rounded down;
 ## leaving by its own roll (or its own side's doing) costs nothing, and so does it while another
@@ -4936,7 +4860,7 @@ func end_move(s: GameState, h: HeroState, was: StageState, by_team: int) -> void
 		return
 	_moving.erase(h.id)
 	_leave_glass(s, h, by_team)
-	if was == null or not s.settings.energy_claims() or was.is_claimed():
+	if was == null or was.is_claimed():
 		return
 	if h.is_on_map() and was.covers(h.hex):
 		return
@@ -4967,15 +4891,6 @@ func _claim_blocked(s: GameState, slot: int, st: StageState) -> bool:
 			if h.has_status("no_claim"):
 				blocked += 1
 	return mine > 0 and blocked == mine
-
-
-func _battled_on(s: GameState, on: Array[HeroState]) -> bool:
-	for b: Dictionary in s.battles:
-		var ids: PackedStringArray = JsonUtil.as_strings(b.get("heroes", []))
-		for h: HeroState in on:
-			if ids.has(h.id):
-				return true
-	return false
 
 
 func claimed_count(s: GameState, slot: int) -> int:
@@ -5071,7 +4986,7 @@ func _check_win(s: GameState) -> void:
 		# Energy claims (Marko 2026-11-04): when every side reaches its stages in the same End phase, the side
 		# that put more energy into stages over the whole match (over the goal and later lost included) wins;
 		# equal is a draw.
-		var by_stages: bool = s.settings.energy_claims()
+		var by_stages: bool = true
 		for p: PlayerState in s.players:
 			if winners.has(p.team) and claimed_count(s, p.slot) < s.settings.stages_to_win:
 				by_stages = false

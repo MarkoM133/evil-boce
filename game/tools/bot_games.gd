@@ -2,12 +2,12 @@ extends SceneTree
 ## Bot-against-bot matches through the rules engine alone (no scene, no physics: grid knockback
 ## and the analytic roll of tests/test_bot.gd), counting how a rule change shifts the game.
 ## godot_console --headless --path game -s res://tools/bot_games.gd -- [--games=20] [--seed=1]
-##     [--level=hard] [--max-turns=60] [--fixtures] [--claim=stay|energy|ring] [--goal=14] [--win=points|classic] [--report=<file.json>] [--force=<card id>]
+##     [--level=hard] [--max-turns=60] [--fixtures] [--goal=14] [--win=points|classic] [--report=<file.json>] [--force=<card id>]
 ##     [--drafts[=<id prefix>]] [--against=<path of another bot.gd>]
 ## Random decks from the shared folder's cards (`--fixtures`: the test fixtures). Reports, over
 ## all games: hero damage taken and from what (battle, wall, trap, card), cards discarded for
 ## battle hits, KOs, how the matches ended, turns, cards played and the energy they took; with
-## who started the match against who won it; with energy claims (the shared ring is the default, goal `--goal`; `--claim=energy` each side its own, `--claim=stay` the first rule) also the energy put into stages,
+## who started the match against who won it; the energy put into stages (a ring of `--goal` places),
 ## heroes knocked off a stage and the energy that cost, contested stages. The same seed gives the
 ## same maps and decks whatever the rules, so runs compare game by game. Nothing is saved, except with
 ## --report: per hero, card and stage how often it was in a deck, won, and (cards) was played, as JSON.
@@ -34,7 +34,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var opts: Dictionary[String, String] = {"games": "20", "seed": "1", "level": "hard", "max-turns": "60", "fixtures": "0",
-		"claim": MatchSettings.CLAIM_RING, "goal": "14", "win": MatchSettings.WIN_POINTS}
+		"goal": "14", "win": MatchSettings.WIN_POINTS}
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
 			opts[arg.substr(2, arg.find("=") - 2)] = arg.substr(arg.find("=") + 1)
@@ -98,7 +98,6 @@ func _run() -> void:
 		_against = load(opts["against"])
 	var state_then: int = 0
 	var games: int = int(opts["games"])
-	var claim: String = opts["claim"]
 	var goal: int = int(opts["goal"])
 	var totals: Dictionary = {
 		"hero_dmg": 0, "battle_hero_dmg": 0, "wall_dmg": 0, "trap_dmg": 0, "card_dmg": 0,
@@ -120,7 +119,7 @@ func _run() -> void:
 				state_then = _rng.state
 			else:
 				_rng.state = state_then
-		var r: Dictionary = _game(catalog, level, int(opts["max-turns"]), claim, goal, opts["win"])
+		var r: Dictionary = _game(catalog, level, int(opts["max-turns"]), goal, opts["win"])
 		if _against != null and JsonUtil.as_int(r["winner"]) >= 0 and not str(r["result"]).is_empty():
 			if JsonUtil.as_int(r["winner"]) == _new_seat:
 				new_won += 1
@@ -154,15 +153,15 @@ func _run() -> void:
 		print(l)
 	var n: int = maxi(games, 1)
 	print("")
-	print("%d games, %s vs %s, seed %s, %s cards, stage claims: %s" % [games, Bot.level_name(level), Bot.level_name(level), opts["seed"],
-		"fixture" if opts["fixtures"] == "1" else "shared-folder", ("%s, goal %d" % [claim, goal]) if claim != MatchSettings.CLAIM_STAY else claim])
+	print("%d games, %s vs %s, seed %s, %s cards, win: %s, stage goal %d" % [games, Bot.level_name(level), Bot.level_name(level), opts["seed"],
+		"fixture" if opts["fixtures"] == "1" else "shared-folder", opts["win"], goal])
 	_print_balance(catalog, by_hero, by_card)
 	if _against != null:
 		print("AGAINST: this bot won %d, the other %d" % [new_won, old_won])
 	if opts.has("report"):
 		var f := FileAccess.open(opts["report"], FileAccess.WRITE)
 		if f != null:
-			f.store_string(JSON.stringify({"games": games, "level": Bot.level_name(level), "seed": opts["seed"], "claim": claim,
+			f.store_string(JSON.stringify({"games": games, "level": Bot.level_name(level), "seed": opts["seed"], "win": opts["win"],
 				"heroes": by_hero, "cards": by_card, "stages": by_stage}, "  "))
 			f.close()
 			print("report: " + opts["report"])
@@ -198,14 +197,12 @@ func _run() -> void:
 	print("cards played: %d (%.2f per turn, both players); energy spent on cards and abilities: %d (%.2f per turn)" % [
 		totals["cards_played"], JsonUtil.as_int(totals["cards_played"]) / turns_all, totals["energy_cards"], JsonUtil.as_int(totals["energy_cards"]) / turns_all])
 	print("stages claimed: %d (%.1f per game)" % [totals["claims"], float(JsonUtil.as_int(totals["claims"])) / n])
-	if claim != MatchSettings.CLAIM_STAY:
-		if claim == MatchSettings.CLAIM_RING:
-			print("places taken from the other side: %d (%.1f per game)" % [totals["energy_taken"], float(JsonUtil.as_int(totals["energy_taken"])) / n])
-		print("energy into stages: %d (%.1f per game, %.2f per turn); over the goal and lost: %d" % [totals["energy_banked"],
-			float(JsonUtil.as_int(totals["energy_banked"])) / n, JsonUtil.as_int(totals["energy_banked"]) / turns_all, totals["energy_wasted"]])
-		print("knocked off a stage by the other side: %d (%d of them with energy in it), energy lost: %d" % [totals["knocked_off"],
-			totals["knocked_off_lost"], totals["progress_lost"]])
-		print("contested stages at End phases: %d (%.1f per game)" % [totals["contested"], float(JsonUtil.as_int(totals["contested"])) / n])
+	print("places taken from the other side: %d (%.1f per game)" % [totals["energy_taken"], float(JsonUtil.as_int(totals["energy_taken"])) / n])
+	print("energy into stages: %d (%.1f per game, %.2f per turn); over the goal and lost: %d" % [totals["energy_banked"],
+		float(JsonUtil.as_int(totals["energy_banked"])) / n, JsonUtil.as_int(totals["energy_banked"]) / turns_all, totals["energy_wasted"]])
+	print("knocked off a stage by the other side: %d (%d of them with energy in it), energy lost: %d" % [totals["knocked_off"],
+		totals["knocked_off_lost"], totals["progress_lost"]])
+	print("contested stages at End phases: %d (%.1f per game)" % [totals["contested"], float(JsonUtil.as_int(totals["contested"])) / n])
 	quit(0)
 
 
@@ -231,11 +228,10 @@ func _decks(catalog: CardCatalog) -> Array:
 
 
 ## One match; counts from its log.
-func _game(catalog: CardCatalog, level: Bot.Level, max_turns: int, claim: String, goal: int, win: String = MatchSettings.WIN_POINTS) -> Dictionary:
+func _game(catalog: CardCatalog, level: Bot.Level, max_turns: int, goal: int, win: String = MatchSettings.WIN_POINTS) -> Dictionary:
 	var engine := RulesEngine.new(catalog)
 	var settings: MatchSettings = MatchSettings.standard()
 	settings.knockback = "grid"
-	settings.stage_claim = claim
 	settings.stage_goal = goal
 	settings.win_rule = win
 	settings.manual_setup = true

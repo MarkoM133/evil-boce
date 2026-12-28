@@ -1,6 +1,6 @@
 extends GutTest
-## How the bots split the End phase energy between two open stages (energy claim variant,
-## Marko 2026-11-02): finish a stage when the energy reaches, else all into one.
+## How the bots split the End phase energy between two open stages (Marko
+## 2026-11-02): finish a stage when the energy reaches, else all into one.
 
 var catalog: CardCatalog
 var engine: RulesEngine
@@ -15,7 +15,6 @@ func before_all() -> void:
 func _state(a: int, b: int, energy: int) -> GameState:
 	var settings: MatchSettings = MatchSettings.new()
 	settings.manual_setup = false
-	settings.stage_claim = MatchSettings.CLAIM_ENERGY
 	settings.stage_goal = 14
 	var s: GameState = engine.start_match(settings, [
 		{"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40}, "stages": ["TS-001", "TS-002"], "cores": []},

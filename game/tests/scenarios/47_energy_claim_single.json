@@ -1,7 +1,7 @@
 {
-  "name": "Energy claims: the energy left goes into the stage under your hero; Stay twice claims nothing; the goal caps it",
+  "name": "The energy left goes into the stage under your hero; a hero that only stays there fills it turn by turn; the goal caps it",
   "steps": [
-    {"setup": {"seed": 1, "settings": {"stage_claim": "energy", "stage_goal": 5}, "decks": [
+    {"setup": {"seed": 1, "settings": {"stage_goal": 5}, "decks": [
       {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40},
        "stages": ["TS-001"], "cores": []},
       {"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40},
@@ -23,7 +23,6 @@
       "turn": 2, "phase": "start",
       "stages.stage:p0:1.progress.0": 1,
       "stages.stage:p0:1.progress.1": null,
-      "stages.stage:p0:1.stay_hero": "",
       "stages.stage:p0:1.claimed_by": -1
     }},
     {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},

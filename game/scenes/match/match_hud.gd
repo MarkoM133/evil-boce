@@ -31,7 +31,7 @@ signal battle_cam_pressed
 signal battle_resolved(index: int, winner_team: int)
 ## A lost battle's hit confirmed: the hero that takes it and the hand cards (ids) that take 1 DMG each.
 signal damage_pressed(slot: int, target: String, cards: Array)
-## The energy claim variant's End phase split: {stage id: energy}.
+## The End phase split of the energy left: {stage id: energy}.
 signal energy_pressed(slot: int, split: Dictionary)
 ## Answer to a "choose" decision (hero, core, card id or branch index; hexes go by click).
 signal choose_pressed(slot: int, value: Variant)
@@ -502,7 +502,7 @@ var _damage_key: String = ""
 ## Points: the hand cards (by position) picked to stop a ring-out's point, and the ring-out they were picked for.
 var _ring_pick: PackedInt32Array = PackedInt32Array()
 var _ring_pick_key: String = ""
-## The energy claim variant: the split being set in the End phase box (stage id -> energy), and
+## The split being set in the End phase box (stage id -> energy), and
 ## the decision it belongs to.
 var energy_split: Dictionary = {}
 ## The energy window was closed by a click outside it: the split is made on the table (_energy_table).
@@ -4636,8 +4636,7 @@ func glass_tip(st: StageState) -> String:
 	for p: PlayerState in state.players:
 		if st.glass_energy_of(p.slot) > 0:
 			out += "\n%s: %d energy waits in the glass" % [player_name(p.slot), st.glass_energy_of(p.slot)]
-	if state.settings.energy_claims():
-		out += "\nEnergy waits in the glass. If an opponent breaks it, it is lost"
+	out += "\nEnergy waits in the glass. If an opponent breaks it, it is lost"
 	out += "\nThe glass goes by itself at the end of %s" % ("this turn" if state.turn >= st.glass_until else "the next turn")
 	return out
 
@@ -4676,18 +4675,16 @@ func _describe_glass(e: Dictionary) -> String:
 	return "The glass of %s breaks%s%s" % [name, " (%s)" % why if not why.is_empty() else "", ": %s" % ", ".join(parts) if not parts.is_empty() else ""]
 
 
-## What `n` energy of `who` would do in a stage: {have, theirs, fill, take, after, over, other}. The shared
-## ring fills the empty places, then takes the other side's, and what is left over is lost; with a ring
-## of one's own it fills up to the goal.
+## What `n` energy of `who` would do in a stage: {have, theirs, fill, take, after, over, other}. It fills the
+## ring's empty places, then takes the other side's, and what is left over is lost.
 func energy_effect(st: StageState, who: int, n: int, goal: int) -> Dictionary:
 	var have: int = st.progress_of(who) + st.glass_energy_of(who)
 	var theirs: int = 0
 	var other: String = ""
-	if state.settings.shared_ring():
-		for p: PlayerState in state.players:
-			if state.team_of(p.slot) != state.team_of(who):
-				theirs += st.progress_of(p.slot)
-				other = player_name(p.slot)
+	for p: PlayerState in state.players:
+		if state.team_of(p.slot) != state.team_of(who):
+			theirs += st.progress_of(p.slot)
+			other = player_name(p.slot)
 	var out: Dictionary = split_effect(have, theirs, n, goal)
 	out["other"] = other
 	return out
@@ -4739,18 +4736,7 @@ func _energy_row(st: StageState, who: int, goal: int, energy: int, left: int, id
 	mid.alignment = BoxContainer.ALIGNMENT_CENTER
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(mid)
-	if state.settings.shared_ring():
-		mid.add_child(_ring_bar(have, theirs, JsonUtil.as_int(fx["fill"]), take, goal, state.team_of(who)))
-	else:
-		var bar := UiSegments.new()
-		bar.max_value = goal
-		bar.value = after
-		bar.ghost = after - have
-		bar.color = Palette.team(state.team_of(who))
-		bar.lean = 1.5
-		bar.custom_minimum_size = Vector2(0, 22)
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mid.add_child(bar)
+	mid.add_child(_ring_bar(have, theirs, JsonUtil.as_int(fx["fill"]), take, goal, state.team_of(who)))
 	var words := HBoxContainer.new()
 	words.add_theme_constant_override("separation", 10)
 	mid.add_child(words)
@@ -6363,7 +6349,7 @@ func _banner_for(e: Dictionary) -> void:
 			banner("STAGE CLAIMED", Palette.GOLD, player_name(JsonUtil.as_int(e.get("player", 0))).to_upper(),
 				_card_name(st.card_id if st != null else "").to_upper())
 		"stage_knocked_off":
-			# The energy claim variant: knocked off by the other side, half the energy in it goes.
+			# Knocked off by the other side, half the energy in it goes.
 			var lost: int = JsonUtil.as_int(e.get("lost", 0))
 			if lost > 0:
 				var sk: StageState = state.stage(str(e.get("stage", "")))
@@ -9820,7 +9806,7 @@ func _side_board(slot: int, right: bool) -> Control:
 		for q: PlayerState in state.players:
 			if q.slot != slot and GameSettings.stage_strip(local_slots.has(q.slot)):
 				other_open = true
-		if state.settings.energy_claims() and (not right or not other_open):
+		if not right or not other_open:
 			var goal_l: Label = UiTheme.label(("%d ENERGY CLAIMS A STAGE  ·" if right else "·  %d ENERGY CLAIMS A STAGE") % state.settings.stage_goal, 12, Palette.MUTED)
 			goal_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			head.add_child(goal_l)
@@ -9933,7 +9919,7 @@ func _stage_mini(st: StageState) -> Control:
 		var star: UiShape = UiShape.make(UiShape.Kind.STAR, Palette.team(state.team_of(st.claimed_by)).lightened(0.2), Vector2(16, 16))
 		star.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(star)
-	elif state.settings.energy_claims() and st.placed and card != null:
+	elif st.placed and card != null:
 		var sides: Array[int] = [-1, -1]
 		for q: PlayerState in state.players:
 			sides[clampi(state.team_of(q.slot), 0, 1)] = q.slot
@@ -10344,7 +10330,7 @@ func _energy_note(events: Array[Dictionary]) -> void:
 func _board_stage(st: StageState, slot: int) -> Control:
 	var known: bool = st.revealed or local_slots.has(st.owner)
 	var card: CardDef = engine.catalog.get_card(st.card_id) if known and not st.card_id.is_empty() else null
-	var contested: bool = state.settings.energy_claims() and engine.contested(state, st)
+	var contested: bool = engine.contested(state, st)
 	var tile := PanelContainer.new()
 	tile.custom_minimum_size = Vector2(96, 91)
 	tile.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -10410,7 +10396,7 @@ func _board_stage(st: StageState, slot: int) -> Control:
 		pic.add_child(q)
 	# The band along the bottom: the name, and the progress.
 	var word: String = "HIDDEN" if not st.revealed and card != null else (card.name.to_upper() if card != null else "")
-	var energy: bool = state.settings.energy_claims() and st.placed and not st.is_claimed() and card != null
+	var energy: bool = st.placed and not st.is_claimed() and card != null
 	var other: int = -1
 	for q: PlayerState in state.players:
 		if q.slot != slot and st.progress_of(q.slot) > 0:
@@ -10440,12 +10426,6 @@ func _board_stage(st: StageState, slot: int) -> Control:
 		name_l.clip_text = true
 		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		line.add_child(name_l)
-		# Stay claims: a hero that stayed here last turn claims it with one more Stay (Marko
-		# 2026-11-02: ten stays and no claim, but never two in a row with the same hero).
-		if not energy and st.placed and not st.is_claimed() and not st.stay_hero.is_empty() 				and st.stay_turn == state.turn - 1:
-			var stayer: HeroState = state.hero(st.stay_hero)
-			if stayer != null and state.heroes_on_stage(st).has(stayer):
-				line.add_child(UiTheme.label("STAY 1/2", 12, Palette.team(state.team_of(stayer.owner)).lightened(0.45)))
 		if energy:
 			# Pips (Marko 2026-11-07, mockup 3): the blue team's energy fills from the left with its
 			# number at that end, the red team's from the right with its number there; the goal is
@@ -10526,15 +10506,13 @@ func _board_stage(st: StageState, slot: int) -> Control:
 		tile.tooltip_text = "%s's stage, face down until a hero stops on it" % whose
 	if st.is_claimed():
 		tile.tooltip_text += "\nClaimed by %s" % player_name(st.claimed_by)
-	elif state.settings.energy_claims():
+	else:
 		if contested:
 			tile.tooltip_text += "\nContested: heroes of both sides stand on it, no energy goes in"
 		tile.tooltip_text += glass_tip(st)
 		for p: PlayerState in state.players:
 			if st.progress_of(p.slot) > 0:
 				tile.tooltip_text += "\n%s: %d of %d energy" % [player_name(p.slot), st.progress_of(p.slot), state.settings.stage_goal]
-	elif st.placed and not st.stay_hero.is_empty() and st.stay_turn == state.turn - 1:
-		tile.tooltip_text += "\n%s stayed here last turn: one more Stay claims it" % _hero_label(st.stay_hero)
 	# Not a ternary: its value is an untyped Array, which the typed parameter refuses.
 	var hexes: Array[Vector2i] = []
 	if st.placed:

@@ -85,9 +85,8 @@ func test_hard_pays_when_the_combo_is_worth_more() -> void:
 
 func test_hard_keeps_the_cards_when_the_combo_costs_more_than_it_gives() -> void:
 	var s: GameState = _offer_state()
-	# Energy claims with a hero on an open stage: the extra energy would have gone into that stage, and the
-	# battle is already won without the combo's bonus (the opponent's hero is off the map).
-	s.settings.stage_claim = MatchSettings.CLAIM_RING
+	# A hero on an open stage: the extra energy would have gone into that stage, and the battle is already won
+	# without the combo's bonus (the opponent's hero is off the map).
 	var st: StageState = s.stage("stage:p0:1")
 	st.placed = true
 	st.revealed = true

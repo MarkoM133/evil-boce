@@ -1,7 +1,7 @@
 {
   "name": "Energy claims: a hero knocked off its stage after a lost battle costs half the energy in it, rounded down",
   "steps": [
-    {"setup": {"seed": 1, "settings": {"stage_claim": "energy", "stage_goal": 14}, "decks": [
+    {"setup": {"seed": 1, "settings": {"stage_goal": 14}, "decks": [
       {"name": "A", "heroes": ["TA-001", "TA-002", "TA-003"], "cards": {"TX-010": 40},
        "stages": ["TS-001"], "cores": []},
       {"name": "B", "heroes": ["TB-001", "TB-002", "TB-003"], "cards": {"TX-010": 40},

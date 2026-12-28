@@ -33,21 +33,25 @@ engine is shaped and which gaps it had to fill on its own (see **Assumptions**).
 | `roll` | `aim {dir, power}` (or `aim {skip: true}`: a missed roll, the hero stays put; or `aim {walk: [q, r]}`: a walk in place of the throw, for a hero a card lets walk), then the sim's `apply_roll`; then a `roll_offer` decision per player with a "Roll Phase:" option (`use_ability`, `play_card` or `pass`) | aims in, balls stopped, offers answered |
 | `postroll` | `pass`, (`play_card`) | round passed |
 | `battle` | per battle: `pass` round, then `damage_to` decisions | last battle done |
-| `end` | — (automatic); with energy claims a `stage_energy {split}` decision when a player's heroes stand on more than one open stage | claims (or energy into stages), status timers, win check, next turn |
+| `end` | — (automatic); a `stage_energy {split}` decision when a player's heroes stand on more than one open stage | claims (or energy into stages), status timers, win check, next turn |
 | `over` | nothing | — |
 
 `surrender` is accepted at any time. Card rounds alternate from the initiative player and end
 when every player has passed in a row; playing a card hands the turn to the next player and
 resets the passes.
 
-## Energy claims (`MatchSettings.stage_claim = "energy"`; the default until 2026-11-10, now an option)
+## Stage claims: energy into the stage's ring
 
-From Marko (2026-11-02); the default of Standard and every mode from 2026-11-02 until the shared ring
-took over on 2026-11-10 (below). It stays an option (Separate in the rules panel), as do the Stay
-claims. `MatchSettings.new()` keeps Stay, which the scenario tests use. `stage_goal` (default 14) is
-the energy a stage needs.
+A stage is claimed with the energy left at the end of the turn (Marko 2026-11-02), put into one ring of
+`stage_goal` (default 14) places that both sides share (2026-11-10, "The shared ring" below). It is the only rule
+since 2026-12-28: the two before it are out of the game, Stay (`stage_claim = "stay"`: Stay on a stage twice in a
+row, two heroes on it, or the battle fought there) and each side its own energy (`"energy"`). `MatchSettings`
+still reads `stage_claim` from a record: one played with an old rule says so (`old_claims()`), can be watched (the
+recorded states have the last word, docs/replay.md) and cannot be played on (`MatchRecord.play_on_error`: Continue
+from here, the menu's Continue and the host's resume refuse or only watch). A match that starts is always the ring
+(`start_match`).
 
-- No Stay claim and no battle claim. Energy is as always: +1 a turn up to `max_energy`, and
+- Energy is as always: +1 a turn up to `max_energy`, and
   what is left at the end of the turn does not carry over.
 - End phase (`_bank_energy`, once a turn, `GameState.energy_banked`): each player's energy left
   goes into the unclaimed stage(s) one of its own heroes stands on (`energy_stages`). One stage
@@ -55,8 +59,8 @@ the energy a stage needs.
   answered by `stage_energy {"split": {stage id: n}}` adding up to all of it.
 - Contested (`contested`): heroes of two teams on a stage, so nobody's energy goes in
   (event `stage_contested`).
-- Progress is per player and per stage (`StageState.progress`, slot -> energy). Reaching the
-  goal claims the stage at once (event `stage_claimed` with `energy`); energy over the goal is
+- Progress is per player and per stage (`StageState.progress`, slot -> the places it holds). A side holding
+  the whole ring claims the stage at once (event `stage_claimed` with `energy`); energy over the goal is
   lost (`stage_energy.wasted`).
 - A claimed stage remembers who took it: `StageState.claimed_heroes`, the heroes of the claiming
   side standing on it at the claim (also `heroes` in the `stage_claimed` event; empty when none
@@ -79,13 +83,9 @@ the energy a stage needs.
 - 2v2 is left for later (`pitanja.md`). For now only the player's own heroes count, and a
   teammate's hero does not contest.
 
-### The shared ring (`stage_claim = "ring"`, Standard's rule since 2026-11-10)
+### The shared ring (`stage_claim = "ring"`, the rule since 2026-11-10)
 
-The default of Standard and every mode since 2026-11-10 (Marko), with separate energy and Stay
-still offered in the rules panel; in the GDD as the rule, marked as still to be played by hand.
-Rules saved before that day follow, since only what differs from Standard is stored. Everything
-above holds (`energy_claims()` is true for it too) except how energy goes in
-(`_put_energy_ring`):
+How energy goes into a stage (`_put_energy_ring`):
 
 - A stage has one ring of `stage_goal` places for both sides; `ring_free` is what is empty.
 - Energy fills the empty places first. With none left, each energy turns one place of another team
@@ -103,9 +103,9 @@ above holds (`energy_claims()` is true for it too) except how energy goes in
   - a card that sends an enemy off its stage (`KNOCKBACK` away or towards) or knocks it out there costs that player
     half, as a battle's knockback does; a move or swap by its own side (`MOVE`, `SWAP`) costs nothing.
   - energy a card gives or takes before the End phase (`CHARGE`, `DISCHARGE`, up to `max_energy`) is what goes in.
-- Scenarios 67 and 68. Compare with `tools/bot_games.gd --claim=ring`.
+- Scenarios 67 and 68.
 - The move timer's safe move puts it all into the stage with the most energy already in it.
-- **Tie-break** (Marko 2026-11-04): when every winning side reaches its stages in the same End phase, the side that put more energy into stages over the whole match wins (`PlayerState.energy_invested`: everything banked into stages, over the goal and later lost included; result `stages_energy`, event `tie_broken {by, totals, winner_team}`); equal totals, or a win by KO at the same time, stay a draw. With Stay claims a simultaneous win stays a draw.
+- **Tie-break** (Marko 2026-11-04): when every winning side reaches its stages in the same End phase, the side that put more energy into stages over the whole match wins (`PlayerState.energy_invested`: everything banked into stages, over the goal and later lost included; result `stages_energy`, event `tie_broken {by, totals, winner_team}`); equal totals, or a win by KO at the same time, stay a draw.
 
 ## Playing cards (`play_card {"card", "hero"?, "replace"?, "wearer"?, "trade"?}`)
 
@@ -924,9 +924,6 @@ g. (2026-10-26) A grid knockback stopped by a wall or a hero just stops (no dama
   (`range_delta` 0; it was -1 until the cards carried the lower ranges, 2026-10-26).
   `MatchSettings.new()` keeps the cards as printed (map 17) for the scenario tests. Throw distances at full power are
   22 / 18 / 15 / 11 hexes for WT 1–4.
-- Claim by Stay needs two Stays in a row: the same activated hero stays on the same stage at
-  the end of two consecutive turns (`StageState.stay_hero / stay_turn`, event `stage_stay`).
-  The other two claims (two heroes, battle winner) are unchanged.
 
 ## Decks the game builds itself
 

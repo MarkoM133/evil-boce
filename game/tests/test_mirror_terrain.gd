@@ -29,15 +29,10 @@ func before_all() -> void:
 
 
 func before_each() -> void:
-	_start("energy")
-
-
-func _start(claims: String) -> void:
 	engine = RulesEngine.new(CardCatalog.from_json_text(FileAccess.get_file_as_string(FIXTURE)))
 	var settings := MatchSettings.new()
 	settings.manual_setup = false
 	settings.knockback = "physics"
-	settings.stage_claim = MatchSettings.CLAIM_RING if claims == "energy" else MatchSettings.CLAIM_STAY
 	settings.stage_goal = 14
 	var cards: Dictionary = {"TX-010": 40}
 	state = engine.start_match(settings, [
@@ -199,17 +194,6 @@ func test_an_opponent_beside_it_keeps_new_energy_out_but_not_what_waited() -> vo
 	_stop(B, stage.center + Hex.DIRECTIONS[0])
 	_bank(4, 4)
 	assert_eq(stage.progress_of(0), 5)
-
-
-func test_with_stay_claims_nobody_claims_while_the_glass_is_whole() -> void:
-	_start("stay")
-	_stop(A, stage.center)
-	_stop(A2, stage.center + Hex.DIRECTIONS[0])
-	engine._end_phase(state)
-	assert_false(stage.is_claimed())
-	engine._end_phase(state)
-	assert_true(stage.glass_broken)
-	assert_true(stage.is_claimed(), "two heroes on it")
 
 
 func test_the_glass_survives_a_save() -> void:

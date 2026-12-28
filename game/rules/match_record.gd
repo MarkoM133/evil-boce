@@ -86,6 +86,16 @@ func player_name(slot: int) -> String:
 	return "Player %d" % (slot + 1)
 
 
+## Why this match cannot be played on from any of its moments ("" when it can): it was played with a stage claim rule
+## that is out of the game (MatchSettings.old_claims; a record from before 2026-11-02 names no rule, and was played
+## with Stay). It can be watched as ever: the recorded states have the last word.
+func play_on_error() -> String:
+	return OLD_RULES if not settings.has("stage_claim") or MatchSettings.from_dict(settings).old_claims() else ""
+
+
+const OLD_RULES: String = "Played with a stage rule that is no longer in the game: it can be watched, not played on"
+
+
 ## A copy up to and including frame `i`, unfinished, for "continue from here".
 func branch_at(i: int) -> MatchRecord:
 	var r: MatchRecord = MatchRecord.from_dict(to_dict())

@@ -526,7 +526,9 @@ func _on_pressed(action: String) -> void:
 				ReplayStore.clear_current()
 				get_tree().reload_current_scene()
 				return
-			MatchLaunch.config = MatchLaunch.from_record(record)
+			# A match left unfinished under a rule that is out of the game can only be watched, from where it stopped.
+			var old: bool = not record.play_on_error().is_empty()
+			MatchLaunch.config = MatchLaunch.from_record(record, record.frame_count() - 1 if old else -1, old)
 			get_tree().change_scene_to_file(MATCH_SCENE)
 		"play":
 			get_tree().change_scene_to_file(PLAY_SCENE)

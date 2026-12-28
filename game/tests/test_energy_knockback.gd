@@ -15,7 +15,6 @@ func before_each() -> void:
 	var settings := MatchSettings.new()
 	settings.manual_setup = false
 	settings.knockback = "physics"
-	settings.stage_claim = MatchSettings.CLAIM_ENERGY
 	settings.stage_goal = 14
 	var cards: Dictionary = {"TX-010": 40}
 	state = engine.start_match(settings, [
