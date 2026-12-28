@@ -149,7 +149,7 @@ func _build_game(col: VBoxContainer) -> void:
 	row = _row(col, "Name online")
 	var name_edit := LineEdit.new()
 	name_edit.text = GameSettings.player_name()
-	name_edit.max_length = 24
+	name_edit.max_length = GameSettings.NAME_MAX
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_edit.text_changed.connect(func(t: String) -> void: GameSettings.set_player_name(t))
 	row.add_child(name_edit)

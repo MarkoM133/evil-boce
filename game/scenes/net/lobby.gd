@@ -93,7 +93,7 @@ func _build() -> void:
 	name_row.add_child(UiTheme.label("PLAYING AS", 18, Palette.GOLD))
 	_name = LineEdit.new()
 	_name.text = GameSettings.player_name()
-	_name.max_length = 24
+	_name.max_length = GameSettings.NAME_MAX
 	_name.custom_minimum_size = Vector2(300, 0)
 	_name.add_theme_font_size_override("font_size", 22)
 	name_row.add_child(_name)

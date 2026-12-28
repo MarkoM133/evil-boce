@@ -107,14 +107,18 @@ static func _config() -> ConfigFile:
 	return _cfg
 
 
+## The longest name that fits by the hero column in a match. A longer one saved before the limit is cut.
+const NAME_MAX: int = 16
+
+
 ## Online: the player's nickname and the last host address, kept between sessions.
 static func player_name() -> String:
 	var n: String = str(_config().get_value("online", "name", ""))
-	return n if not n.is_empty() else OS.get_environment("USERNAME")
+	return (n if not n.is_empty() else OS.get_environment("USERNAME")).left(NAME_MAX).strip_edges()
 
 
 static func set_player_name(n: String) -> void:
-	_config().set_value("online", "name", n.strip_edges())
+	_config().set_value("online", "name", n.strip_edges().left(NAME_MAX).strip_edges())
 	save()
 
 

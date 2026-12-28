@@ -27,6 +27,13 @@ func test_recent_hosts_newest_first_one_per_address() -> void:
 	assert_eq(GameSettings.recent_hosts().size(), GameSettings.RECENT_HOSTS)
 
 
+func test_the_name_fits_the_match_column() -> void:
+	GameSettings.set_player_name("  Sixteen letters and more ")
+	assert_eq(GameSettings.player_name(), "Sixteen letters")
+	GameSettings._config().set_value("online", "name", "Saved before the limit was")
+	assert_eq(GameSettings.player_name(), "Saved before the", "an older, longer name is cut")
+
+
 func test_ago_text() -> void:
 	assert_eq(GameSettings.ago_text(5), "just now")
 	assert_eq(GameSettings.ago_text(600), "10 min ago")
