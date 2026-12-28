@@ -580,10 +580,9 @@ back, the last starts again each turn):
 | `SET_COST ME <n> COMBO PART {Tag}` | under `PASSIVE`: "Your combos with an {Tag} card cost n Energy.": combos with such a card among the ones they are made of; never dearer than printed |
 
 **Undoing a card:** `NEGATE_LAST` takes more words. `COSTS_UPTO <n>`: only when the last card's printed cost is n or less.
-`{Tag} NEWEST`: "the last {Tag} card your Opponent played": the newest one in this battle that has the tag and still
-counts, whatever was played after it (without `NEWEST` only the very last card is looked at). `TAKE`: "Your Hero gets its
-Power bonus.": the Power of the undone card's stat box goes to SELF until the end of the phase, not what the card's text
-gave (event `power_taken`). `BATTLE: NEGATE_LAST {Haki} NEWEST TAKE`
+`TAKE`: "Your Hero gets its Power bonus.": the Power of the undone card's stat box goes to SELF until the end of the phase,
+not what the card's text gave (event `power_taken`). `BATTLE: NEGATE_LAST {Haki} TAKE`. Only the very last card of the
+opponent is ever looked at: one without the tag played after it covers it.
 
 **Three WHENs that answer something that happened** (a card in play; `GameState.triggers`, `FxRuntime.fire_triggers`):
 
@@ -605,7 +604,7 @@ last stand under way), the hero's own Equipment, an Assist, then a `WOULD_KO` ca
 | verb | effect |
 |---|---|
 | `SAVE_KO EQUIPPED` | on an Equipment: the hero stays at 1 HP, the Equipment goes to the graveyard |
-| `LAST_STAND <reach> <n>` | on an Equipment, `PASSIVE`: the hero stays at 0 HP and plays on; DMG does nothing to it (healed above 0 it can be hit down to 0 again). In the End phase, before Energy goes into the stages, every other hero up to `reach` hexes away takes n DMG, friendly or not, as its doing, then it is KO'd (event `last_stand_blast`). It is armed for good: healing, losing the Equipment or a ring-out does not stop it; from its start zone it reaches nobody. Several go off one by one, the player with the initiative first |
+| `LAST_STAND <reach> <n>` | on an Equipment, `PASSIVE`: the hero stays at 0 HP and plays on; DMG does nothing to it (healed above 0 it can be hit down to 0 again). In the End phase, before Energy goes into the stages, every other hero up to `reach` hexes away takes n DMG, friendly or not, as its doing, then it is KO'd (event `last_stand_blast`). It is armed for good: healing or losing the Equipment does not stop it. A hero that leaves the map before that is KO'd at once and nothing goes off. Several go off one by one, the player with the initiative first |
 | `REBIRTH SELF` | `BATTLE`: while its side lost this battle the hero stays at 1 HP instead of being KO'd (its hits and its knockback) and is healed to full as the End phase starts |
 | `HIT_BACK <n>` | `BATTLE`: an opponent's hero that deals SELF DMG in this battle takes n times as much, once the losers have flown. The whole hit that landed on the hero counts (not what was paid with cards), also what `NO_KO` kept from it. DMG given back is not given back again |
 

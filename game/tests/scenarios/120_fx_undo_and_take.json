@@ -1,5 +1,5 @@
 {
-  "name": "fx NEGATE_LAST {Tag} NEWEST TAKE (2026-12-28): the newest card with the tag is undone under a later one without it, and the hero gets the Power of its box",
+  "name": "fx NEGATE_LAST {Tag} TAKE (2026-12-29): a card with the tag is undone only as the very last one, and the hero gets the Power of its box",
   "steps": [
     {"setup":{"seed":1}},
     {"move":{"type":"mulligan","player":0,"keep":true}},
@@ -11,9 +11,9 @@
     {"pass_round":true},
     {"expect":{"phase":"battle"}},
     {"set":{"to_act":1}},
-    {"move":{"type":"play_card","player":1,"card":"TA-049","hero":"p1:TB-001"}},
-    {"set":{"to_act":1}},
     {"move":{"type":"play_card","player":1,"card":"TA-040","hero":"p1:TB-001"}},
+    {"set":{"to_act":1}},
+    {"move":{"type":"play_card","player":1,"card":"TA-049","hero":"p1:TB-001"}},
     {"expect":{"heroes.p1:TB-001.phase_bonus.pwr":2000}},
     {"set":{"to_act":0}},
     {"move":{"type":"play_card","player":0,"card":"TG-010","hero":"p0:TA-001"}},

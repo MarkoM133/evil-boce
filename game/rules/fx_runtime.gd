@@ -637,8 +637,7 @@ func _hidden_stages(s: GameState, me: HeroState, player: int) -> Array:
 
 ## The last Battle Phase card an opponent played in the battle being fought, as the battle keeps it; {} when there
 ## is none, it was undone already, or it is not the kind the action asks for ({Tag}: a card with that tag;
-## RANGE n: played for a hero with n Range or more; COSTS_UPTO n: printed cost). NEWEST: the last one that is of
-## that kind and still counts ("the last {X} card your Opponent played"), whatever was played after it.
+## RANGE n: played for a hero with n Range or more; COSTS_UPTO n: printed cost). A card played after it covers it.
 func _last_opp_card(s: GameState, ctx: Dictionary, args: PackedStringArray) -> Dictionary:
 	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
 		return {}
@@ -649,10 +648,7 @@ func _last_opp_card(s: GameState, ctx: Dictionary, args: PackedStringArray) -> D
 		var c: CardDef = engine.catalog.get_card(str(x.get("card", "")))
 		if s.team_of(JsonUtil.as_int(x.get("player", 0))) == team or c == null or c.type != "Action":
 			continue
-		if _undoable(s, x, c, args):
-			return x
-		if not args.has("NEWEST"):
-			return {}
+		return x if _undoable(s, x, c, args) else {}
 	return {}
 
 

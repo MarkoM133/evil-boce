@@ -3424,7 +3424,7 @@ func last_stand(s: GameState, h: HeroState) -> Dictionary:
 
 ## The End phase: the next hero on its last stand goes off, the player with the initiative first. Every other hero up to
 ## that many hexes away takes the DMG, friendly or not, as its doing; then it is KO'd (one that can't be KO'd this turn
-## stays at 1 HP). In its start zone it reaches nobody. False when none is left.
+## stays at 1 HP). False when none is left.
 func _next_blast(s: GameState) -> bool:
 	var at: int = -1
 	for i: int in s.turn_mods.size():
@@ -3720,6 +3720,20 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 		s.kos.append({"turn": s.turn, "hero": h.id, "tags": tags, "team": by_team})
 		_check_win(s)
 		return
+	# On its last stand (LAST_STAND) it is KO'd as it leaves the map, and nothing goes off (Marko 2026-12-29). One that
+	# can't be KO'd this turn is a hero like any other again, at 1 HP.
+	var stand: Dictionary = last_stand(s, h)
+	if not stand.is_empty():
+		s.turn_mods.erase(stand)
+		if not h.has_status("no_ko"):
+			s.event("ring_out", {"hero": h.id, "reason": reason})
+			h.hp = 0
+			var worn: Array = Array(tags_now(s, h))
+			knock_out(s, h)
+			s.kos.append({"turn": s.turn, "hero": h.id, "tags": worn, "team": by_team})
+			_check_win(s)
+			return
+		h.hp = maxi(h.hp, 1)
 	h.zone = HeroState.ZONE_STRIP
 	h.statuses.erase(GIANT)
 	var p: PlayerState = s.player(h.owner)

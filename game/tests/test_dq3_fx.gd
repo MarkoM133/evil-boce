@@ -61,9 +61,9 @@ const CARDS: Array = [
 	{"id": "TR-034", "name": "Mimicry", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: COPY_LAST"},
 	# Undoing a card.
 	{"id": "TR-040", "name": "Swallow", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEGATE_LAST COSTS_UPTO 3 TAKE"},
-	{"id": "TR-041", "name": "Send It Back", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEGATE_LAST {Haki} NEWEST TAKE"},
+	{"id": "TR-041", "name": "Send It Back", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEGATE_LAST {Haki} TAKE"},
 	{"id": "TR-042", "name": "Hand Mirror", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
-		"fx": "BATTLE OPTIONAL: NEGATE_LAST {Haki} NEWEST TAKE; SACRIFICE"},
+		"fx": "BATTLE OPTIONAL: NEGATE_LAST {Haki} TAKE; SACRIFICE"},
 	{"id": "TR-046", "name": "Close The Door", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEGATE_LAST RANGE 4"},
 	{"id": "TR-043", "name": "Haki Bolt", "type": "Action", "color": "Red", "cost": 2, "traits": ["General", "Haki"], "bonus": {"pwr": 4000}, "fx": "BATTLE: BUFF SELF PWR 3000"},
 	{"id": "TR-044", "name": "Dear Bolt", "type": "Action", "color": "Red", "cost": 4, "traits": ["General", "Haki"], "bonus": {"pwr": 5000}},
@@ -733,20 +733,16 @@ func test_a_card_for_a_hero_with_too_little_range_is_not_undone() -> void:
 	assert_eq(_events(s, "power_taken").size(), 0)
 
 
-func test_newest_finds_the_last_card_with_the_tag_under_others() -> void:
+func test_a_card_without_the_tag_covers_the_one_before_it() -> void:
 	var s: GameState = _state()
 	_battle(s)
-	assert_eq(_play(s, 1, "TR-043", ECHO), "")
 	assert_eq(_play(s, 1, "TR-044", ECHO), "")
 	assert_eq(_play(s, 1, "TA-040", ECHO), "")
-	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 15000)
-	assert_eq(_play(s, 0, "TR-041", ALPHA), "")
-	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 10000, "the newer of the two")
-	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 7000)
-	assert_eq(_play(s, 0, "TR-041", ALPHA), "", "then the one before it")
-	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 3000)
-	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 11000)
 	assert_eq(_play(s, 0, "TR-041", ALPHA), "no card of the opponent to undo")
+	assert_eq(_play(s, 1, "TR-043", ECHO), "")
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 6000, "the box of the last one")
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "no card of the opponent to undo", "undone, it still covers what is under it")
 
 
 func test_what_a_card_in_play_added_is_not_the_cards_own_power() -> void:
@@ -1017,23 +1013,43 @@ func test_a_hero_put_on_its_last_stand_by_a_blast_goes_off_too() -> void:
 	assert_eq(s.hero(BRAVO).hp, engine.max_hp(s, s.hero(BRAVO)) - 5, "out of the first one's reach, in the second's")
 
 
-func test_a_last_stand_goes_off_as_the_turn_ends_and_after_a_ring_out_reaches_nobody() -> void:
-	for out: bool in [false, true]:
+func test_a_last_stand_goes_off_as_the_turn_ends() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment.append("TR-061")
+	_battle(s)
+	engine.hero_damage(s, s.hero(ALPHA), 50, false, FOXTROT)
+	var turn: int = s.turn
+	_stronger(s, ALPHA)
+	_fight(s)
+	assert_eq(s.turn, turn + 1)
+	assert_eq(_events(s, "last_stand_blast").size(), 1)
+	assert_false(JsonUtil.as_array(_events(s, "last_stand_blast")[0]["hit"]).is_empty())
+	assert_true(_events(s, "ko").any(func(e: Dictionary) -> bool: return str(e.get("hero", "")) == ALPHA))
+
+
+func test_a_last_stand_that_leaves_the_map_is_a_ko_without_a_blast() -> void:
+	for kept: bool in [false, true]:
 		var s: GameState = _state()
-		s.hero(ALPHA).equipment.append("TR-061")
+		var a: HeroState = s.hero(ALPHA)
+		a.equipment.append("TR-061")
 		_battle(s)
-		engine.hero_damage(s, s.hero(ALPHA), 50, false, FOXTROT)
-		if out:
-			engine.ring_out(s, s.hero(ALPHA), "test")
-			s.pending.clear()
-			assert_false(s.hero(ALPHA).is_ko())
-		var turn: int = s.turn
-		_stronger(s, ALPHA)
-		_fight(s)
-		assert_eq(s.turn, turn + 1)
-		assert_eq(_events(s, "last_stand_blast").size(), 1)
-		assert_eq(JsonUtil.as_array(_events(s, "last_stand_blast")[0]["hit"]).is_empty(), out)
-		assert_true(_events(s, "ko").any(func(e: Dictionary) -> bool: return str(e.get("hero", "")) == ALPHA))
+		var hp: int = s.hero(ECHO).hp
+		engine.hero_damage(s, a, 50, false, FOXTROT)
+		if kept:
+			a.statuses["no_ko"] = 1
+		engine.ring_out(s, a, "test", 1)
+		assert_eq(a.is_ko(), not kept, "one that can't be KO'd is only ringed out")
+		assert_true(engine.last_stand(s, a).is_empty())
+		assert_false(engine._next_blast(s))
+		assert_eq(s.hero(ECHO).hp, hp)
+		assert_eq(_events(s, "ring_out").size(), 1)
+		if kept:
+			assert_eq([a.hp, a.zone], [1, HeroState.ZONE_STRIP])
+		else:
+			assert_eq(JsonUtil.as_int(s.kos[0]["team"]), 1)
+			assert_true(s.pending.is_empty(), "no DMG and no ring-out question on top")
+			if s.settings.points():
+				assert_eq(s.points_of(1), MatchSettings.POINTS_KO, "the KO alone")
 
 
 func test_rebirth_holds_only_in_the_battle_it_was_played_in_and_only_when_lost() -> void:
