@@ -1621,7 +1621,7 @@ func soften_wall(s: GameState, a: Vector2i) -> String:
 		if not s.map().contains(a) or s.stage_at(a) != null or not s.is_free(a, false) or s.core_at(a) != null:
 			return "no wall there and no room for one"
 		var w := WallState.new()
-		w.id = "wall:%d" % (s.walls.size() + 1)
+		w.id = free_wall_id(s)
 		w.hexes.append(a)
 		w.until_turn = s.turn
 		s.walls.append(w)
@@ -1629,6 +1629,15 @@ func soften_wall(s: GameState, a: Vector2i) -> String:
 	s.turn_mods.append({"kind": "soft_wall", "hex": Hex.to_json(a)})
 	s.event("wall_soft", {"hex": Hex.to_json(a)})
 	return ""
+
+
+## The id for a wall that is put down: one no wall on the map has. (The count of walls gave the same id twice once an
+## earlier wall had gone, and a ball that hit both took them for one wall: one hit instead of two.)
+func free_wall_id(s: GameState) -> String:
+	var last: int = 0
+	for w: WallState in s.walls:
+		last = maxi(last, w.id.get_slice(":", 1).to_int())
+	return "wall:%d" % (last + 1)
 
 
 ## The wall hexes that are soft this turn.

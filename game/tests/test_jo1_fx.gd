@@ -1111,3 +1111,20 @@ func test_the_card_that_answers_a_ko_answers_the_ring_out_damage_too() -> void:
 	assert_eq(a.hp, 0)
 	assert_eq(a.zone, HeroState.ZONE_STRIP, "it stays in its start zone, as after any ring-out")
 	assert_true(s.pending.is_empty())
+
+
+## A ball counts one hit per wall by the wall's id: a wall put down after an earlier one has gone needs an id of its own.
+func test_every_wall_on_the_map_has_its_own_id() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var spots: Array[Vector2i] = []
+	for a: Vector2i in s.map().cells():
+		if spots.size() < 4 and s.is_free(a, false) and s.stage_at(a) == null and s.core_at(a) == null:
+			spots.append(a)
+	for i: int in 3:
+		assert_eq(engine.soften_wall(s, spots[i]), "")
+	s.walls.remove_at(0)
+	assert_eq(engine.soften_wall(s, spots[3]), "")
+	var ids: Dictionary[String, bool] = {}
+	for w: WallState in s.walls:
+		ids[w.id] = true
+	assert_eq(ids.size(), 3, "three walls, three ids: %s" % [ids.keys()])

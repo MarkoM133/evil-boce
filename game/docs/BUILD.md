@@ -62,6 +62,8 @@ godot_console --headless --path game -s res://tools/check_scripts.gd
   `godot_console --headless --fixed-fps 60 --path game -s res://tools/soak.gd -- --games=3`
   Options: `--modes=standard,fast,chaos,bo3,draft,grid`, `--seed=1`, `--max-minutes=40`,
   `--stall-minutes=3` (game time). A Standard game takes about 15 s.
+  `--solid=1` puts walls down every turn that go again and looks for anything a ball can hit that is not there or not
+  drawn (`tools/solid_audit.gd`): walls, balls, companions, glass, terrain. A game takes about a minute with it.
 
 - **Throw ranges** (headless, prints a table):
   `godot_console --headless --path game --fixed-fps 120 -s res://tools/measure_throws.gd`

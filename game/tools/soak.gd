@@ -3,13 +3,16 @@ extends SceneTree
 ## timers, effects) in every game mode and the tool reports errors, stalls and results.
 ## godot_console --headless --fixed-fps 60 --path game -s res://tools/soak.gd --
 ##     [--modes=standard,fast,chaos,bo3,draft,grid] [--games=2] [--seed=1]
-##     [--max-minutes=40] [--stall-minutes=3] [--cores=worn] [--saved=<name prefix>]
+##     [--max-minutes=40] [--stall-minutes=3] [--cores=worn] [--saved=<name prefix>] [--solid=1]
 ## --saved plays two different decks of the data folder whose names begin so, instead of random ones.
+## --solid=1 puts walls down every turn that go again and looks for anything solid that should not be there
+## (solid_audit.gd).
 ## "grid" is Standard with the engine's own hex-by-hex knockback (no sim). A Best of 3 counts as one game. Minutes
 ## are game time (60 frames a second); with --fixed-fps the tool runs faster than that.
 ## Nothing is saved (dev matches). Exit code 1 when anything went wrong.
 
 const MATCH_SCENE: String = "res://scenes/match/match.tscn"
+const SolidAudit = preload("res://tools/solid_audit.gd")
 
 
 class Catcher extends Logger:
@@ -41,6 +44,7 @@ var _rng := RandomNumberGenerator.new()
 var _problems: int = 0
 var _cores: String = ""
 var _saved: String = ""
+var _solid: bool = false
 
 
 func _initialize() -> void:
@@ -56,6 +60,7 @@ func _run() -> void:
 		"stall-minutes": "3",
 		"cores": "",
 		"saved": "",
+		"solid": "",
 	}
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
@@ -72,6 +77,7 @@ func _run() -> void:
 	var catalog: CardCatalog = db.catalog
 	_cores = opts["cores"]
 	_saved = opts["saved"]
+	_solid = opts["solid"] == "1"
 	var limits := Vector2i(int(opts["max-minutes"]) * 3600, int(opts["stall-minutes"]) * 3600)
 	var started: int = Time.get_ticks_msec()
 	for mode: String in opts["modes"].split(",", false):
@@ -152,6 +158,8 @@ func _game(catalog: CardCatalog, mode: String, limits: Vector2i, label: String, 
 	var still: int = 0
 	var last: String = ""
 	var outcome: String = "timeout"
+	var audit := SolidAudit.new()
+	var walled: int = 0
 	while frames < limits.x:
 		await process_frame
 		frames += 1
@@ -161,6 +169,11 @@ func _game(catalog: CardCatalog, mode: String, limits: Vector2i, label: String, 
 		if state.is_over():
 			outcome = "over"
 			break
+		if _solid:
+			if state.turn > walled and state.phase == GameState.PHASE_PREROLL and state.pending.is_empty():
+				walled = state.turn
+				_put_walls(node, state)
+			audit.look(node, state)
 		var rec: MatchRecorder = node.get("recorder")
 		var key: String = "%d|%s|%d|%d" % [state.turn, state.phase, state.pending.size(),
 			rec.record.frame_count() if rec != null else 0]
@@ -187,12 +200,38 @@ func _game(catalog: CardCatalog, mode: String, limits: Vector2i, label: String, 
 		if state != null:
 			line += "\n   waits for: %s\n   last: %s" % [JSON.stringify(state.pending).left(600), JSON.stringify(state.log.slice(-4)).left(700)]
 	print(line)
+	if _solid:
+		print("  solid: %d looks, %d wall hexes put down, %d gone, glass %d times, %d problem(s)" % [audit.checks, audit.walls_seen, audit.walls_gone, audit.glass_seen, audit.problems.size()])
+		_report(label, audit.problems)
 	_report(label, _catcher.take())
 	node.queue_free()
 	current_scene = null
 	await process_frame
 	await process_frame
 	return winner
+
+
+## Walls of every kind for the audit: until the end of the turn, soft, and one that stays; the one that stayed from the
+## turn before is broken, as a stage landing on it would.
+func _put_walls(node: Node, state: GameState) -> void:
+	var engine: RulesEngine = node.get("engine")
+	for i: int in range(state.walls.size() - 1, -1, -1):
+		if state.walls[i].until_turn < 0:
+			state.walls.remove_at(i)
+	var cells: Array[Vector2i] = state.map().cells()
+	var put: int = 0
+	for _try: int in 60:
+		if put == 6:
+			break
+		var a: Vector2i = cells[_rng.randi_range(0, cells.size() - 1)]
+		if state.wall_at(a) or not engine.soften_wall(state, a).is_empty():
+			continue
+		if put % 3 > 0:
+			state.turn_mods.pop_back()
+		if put % 3 == 2:
+			state.walls[-1].until_turn = -1
+		put += 1
+	node.call("_sync")
 
 
 func _series(catalog: CardCatalog, limits: Vector2i, g: int) -> void:

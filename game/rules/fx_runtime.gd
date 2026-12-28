@@ -3355,7 +3355,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				engine._step_on_glass(s, h)
 		"WALL":
 			var w := WallState.new()
-			w.id = "wall:%d" % (s.walls.size() + 1)
+			w.id = engine.free_wall_id(s)
 			w.hexes.append(JsonUtil.as_hex(answer))
 			s.walls.append(w)
 			s.event("wall", {"id": w.id, "hex": Hex.to_json(w.hexes[0])})
