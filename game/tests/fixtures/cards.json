@@ -1403,6 +1403,30 @@
       "comboKind": "table",
       "text": "Helper One goes to your graveyard. Each Opponent\u0027s Hero in your Hero\u0027s Range takes 2 DMG.",
       "fx": "PLAY RANGE: DISCARD_PART {Helper One}; DAMAGE ALL_ENEMY_IN_RANGE 2"
+    },
+    {
+      "id": "TG-007",
+      "name": "High Spirits",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: REQUIRE WON_LAST_TURN {Haki}; HEAL SELF 2"
+    },
+    {
+      "id": "TG-008",
+      "name": "Old Grudges",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "BATTLE: BUFF SELF PWR 1000 PER LOST 2"
     }
   ]
 }

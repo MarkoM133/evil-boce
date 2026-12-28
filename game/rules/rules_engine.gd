@@ -2748,7 +2748,9 @@ func _start_card_round(s: GameState) -> void:
 func _draw_phase(s: GameState) -> void:
 	s.reset_turn_data()
 	_start_lasting(s)
+	s.wins = s.wins.filter(func(w: Dictionary) -> bool: return JsonUtil.as_int(w.get("turn", 0)) >= s.turn - 1)
 	for h: HeroState in s.heroes:
+		h.taken_turn = 0
 		if not h.turn_bonus.is_empty():
 			h.turn_bonus.clear()
 			clamp_hp(s, h)
@@ -3077,6 +3079,8 @@ func _resolve_battle(s: GameState, index: int) -> void:
 			winners.append(h)
 		else:
 			losers.append(h)
+	for w: HeroState in winners:
+		s.wins.append({"turn": s.turn, "hero": w.id})
 	# Spent cores: a win that reaches someone knocks one core off the losing side, before the hits.
 	if s.settings.spent_cores():
 		_offer_core_drop(s, index, winners, losers, told)
@@ -3328,22 +3332,39 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if amount <= 0:
 		s.event("damage", info)
 		return
+	var had: int = maxi(h.hp, 0)
 	h.hp -= amount
 	info["hp"] = h.hp
 	s.event("damage", info)
 	if h.hp <= 0 and h.has_status("no_ko"):
 		# "Your Heroes in this Battle can't be KO'd this turn; they stay at 1 HP instead."
 		h.hp = 1
+		_count_damage(s, h, had - h.hp, by)
 		s.event("saved", {"hero": h.id, "by": "no_ko"})
 		return
 	if h.hp <= 0 and fx.save_from_ko(s, h):
 		# "The first time one of your Heroes would be KO'd, they stay at 1 HP instead."
 		h.hp = 1
+		_count_damage(s, h, had - h.hp, by)
 		s.event("saved", {"hero": h.id})
 		return
+	h.hp = maxi(h.hp, 0)
+	_count_damage(s, h, had - h.hp, by)
 	if h.hp <= 0:
-		h.hp = 0
 		settle_fall(s, h, by)
+
+
+## The match counts of a hit (2026-12-28): only the HP it really took off, so a hit for 5 on a hero with 2 HP is 2.
+## The hero that dealt it is credited, its own side's heroes included; what a hero does to itself is a price, not DMG
+## it dealt.
+func _count_damage(s: GameState, h: HeroState, took: int, by: String) -> void:
+	if took <= 0:
+		return
+	h.lost += took
+	h.taken_turn += took
+	var source: HeroState = s.hero(by)
+	if source != null and source != h:
+		source.dealt += took
 
 
 ## The team a hit on `h` comes from, -1 when nobody's: the team of the hero that dealt it, of the card without a
@@ -3423,12 +3444,14 @@ func fall(s: GameState, h: HeroState, by: String) -> void:
 		return
 	h.statuses.erase("dying")
 	var was: StageState = begin_move(s, h)
+	var tags: Array = Array(tags_now(s, h))
 	knock_out(s, h)
 	var source: HeroState = s.hero(by)
 	# Whose doing it was ("if you KO'd an Opponent's Hero last turn", DQ2): the team of the hero that dealt it, or
 	# of the ball that rang the hero out when the ring-out's DMG took it (Marko 2026-12-09). A trap's, a status's
 	# or the turn's end is nobody's.
-	s.kos.append({"turn": s.turn, "hero": h.id, "team": _team_behind(s, h, by) if source != null or by == "ring_out" else -1})
+	s.kos.append({"turn": s.turn, "hero": h.id, "tags": tags,
+		"team": _team_behind(s, h, by) if source != null or by == "ring_out" else -1})
 	end_move(s, h, was, s.team_of(source.owner) if source != null else -1)
 	_drop_dead_targets(s)
 	_check_win(s)
@@ -3527,8 +3550,9 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 		s.event("ring_out", {"hero": h.id, "reason": reason})
 		h.hp = 0
 		h.statuses.erase("dying")
+		var tags: Array = Array(tags_now(s, h))
 		knock_out(s, h)
-		s.kos.append({"turn": s.turn, "hero": h.id, "team": by_team})
+		s.kos.append({"turn": s.turn, "hero": h.id, "tags": tags, "team": by_team})
 		_check_win(s)
 		return
 	h.zone = HeroState.ZONE_STRIP
@@ -5335,6 +5359,24 @@ func ko_count(s: GameState, slot: int, turn: int) -> int:
 	return n
 
 
+## How many times heroes of `slot` called that or carrying the tag as they fell were KO'd in this match; the same
+## hero counts every time.
+func fallen_count(s: GameState, slot: int, tag: String) -> int:
+	var want: String = FirstTag.norm(tag.trim_prefix("{").trim_suffix("}"))
+	var n: int = 0
+	for k: Dictionary in s.kos:
+		var gone: HeroState = s.hero(str(k.get("hero", "")))
+		if gone == null or gone.owner != slot:
+			continue
+		var base: CardDef = catalog.get_card(gone.card_id)
+		var fits: bool = base != null and FirstTag.aliases_of(base).has(want)
+		for t: String in JsonUtil.as_strings(k.get("tags", [])):
+			fits = fits or FirstTag.norm(t) == want
+		if fits:
+			n += 1
+	return n
+
+
 ## A KO'd hero comes back (REVIVE): in its start zone, as the base hero (the KO took its cards and cores), with
 ## `hp` HP.
 func revive(s: GameState, h: HeroState, hp: int) -> void:
@@ -5509,6 +5551,7 @@ func _end_hp(s: GameState) -> void:
 			continue
 		var to: int = mini(JsonUtil.as_int(m.get("hp", 1)), max_hp(s, h))
 		if h.hp != to:
+			h.lost += maxi(h.hp - to, 0)
 			h.hp = to
 			s.event("hp_set", {"hero": h.id, "hp": to})
 
@@ -7221,6 +7264,14 @@ func hero_has_tag(s: GameState, h: HeroState, tag: String) -> bool:
 		if FirstTag.norm(g) == want:
 			return true
 	return false
+
+
+## Every tag the hero carries now, as its cards spell them.
+func tags_now(s: GameState, h: HeroState) -> PackedStringArray:
+	var card: CardDef = stat_card(h)
+	var out: PackedStringArray = PackedStringArray(card.traits) if card != null else PackedStringArray()
+	out.append_array(gained_tags(s, h))
+	return out
 
 
 ## Is this the hero a name or tag speaks of: it is called that, or it has the tag?

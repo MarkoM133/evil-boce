@@ -298,6 +298,14 @@ Paths use the JSON form of the state: `players.p0.hand`, `heroes.<id>.hp`, `core
   `min_hero` 0) and may discard one card instead; with none it lands at once. The hit's
   `damage` / `hand_damage` events carry `by: "ring_out"`.
 
+## Counts of the match (2026-12-28)
+
+`RulesEngine._count_damage` is the one place a hit is counted: `HeroState.dealt` of the hero that dealt it, `lost` and
+`taken_turn` of the one it landed on, only the HP that came off. HP paid (`PAY_HP`) and HP set lower at the end of a turn
+(`SET_HP_LATER`) add to `lost` alone. `GameState.kos` keeps the tags a hero carried as it fell (`fallen_count`), and
+`GameState.wins` the winners of this turn's and last turn's battles. A save without them reads as zero. Scenario 118,
+`test_dq3_fx.gd`.
+
 ## Weight of an evolved hero (2026-11-29)
 
 An Evolution card may name a weight (`wt` in cards.json; `CardDef.wt_set` says whether it does; a hero always

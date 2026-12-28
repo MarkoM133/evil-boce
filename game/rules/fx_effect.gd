@@ -36,7 +36,9 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ2 (2026-12-09), see docs/fx-keywords.md, "Words that came with DQ2".
 	"HAS_EVO", "OPP_TAG", "TWO_ON_ONE", "NO_BATTLE", "PUT_ENERGY", "KO_LAST_TURN", "IN_PLAY", "ALLIES", "GRAVE_CARD", "WIN_HALF",
 	# 2026-12-27: won, and its hits are not dealt yet (FxRuntime.run_won_first).
-	"WIN_FIRST"]
+	"WIN_FIRST",
+	# DQ3 (2026-12-28), see docs/fx-keywords.md, "Words that came with DQ3".
+	"SAME_STAGE", "FEWER_STAGES", "QUIET_TURN", "WEARS", "FULL_HP", "IN_START", "WON_LAST_TURN", "FALLEN"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
@@ -61,7 +63,7 @@ const VERBS: Dictionary[String, Array] = {
 	"DEACTIVATE_CORE": [true, 0], # DEACTIVATE_CORE <target> [n]
 	"CHARGE": [true, 1],        # CHARGE <ME|OPP> <n>
 	"DISCHARGE": [true, 1],     # DISCHARGE <ME|OPP> <n>
-	"DRAW": [true, 1],          # DRAW <ME|OPP> <n>
+	"DRAW": [true, 1],          # DRAW <ME|OPP> <n> [PER <COUNTER> [arg]]
 	"DISCARD": [true, 1],       # DISCARD <ME|OPP> <n>  (that player picks)
 	"COST": [true, 1],          # COST <ME|OPP> <n> [{Trait}|PHASE]  (passive cost change)
 	"NO_CLAIM": [true, 0],      # NO_CLAIM <ME|OPP|hero group>  (no stage claim this turn: the player, or those heroes)
@@ -201,7 +203,9 @@ const PLAYER_TARGETS: Array[String] = ["ME", "OPP"]
 ## WGT (DQ2): the hero's weight, under PASSIVE only ("The equipped Hero gets +1 Weight").
 const STATS: Array[String] = ["PWR", "DMG", "KB", "RNG", "HP", "WGT"]
 const COUNTERS: Array[String] = ["TRAIT_EQUIPPED", "CORES", "MISSING_HP", "ENERGY", "LOW_HP_FRIENDLY", "LOW_HP_OTHER_FRIENDLY", "COUNT",
-	"OPP_IN_BATTLE", "HP", "GRAVE", "OPP_HP"]
+	"OPP_IN_BATTLE", "HP", "GRAVE", "OPP_HP",
+	# DQ3 (2026-12-28).
+	"DEALT", "LOST", "TAKEN_TURN", "ALLY_IN_BATTLE"]
 
 var when: String = "PLAY"
 var once: bool = false

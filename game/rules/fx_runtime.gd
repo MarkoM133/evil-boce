@@ -672,7 +672,7 @@ func _shown_result(s: GameState, ctx: Dictionary) -> Dictionary:
 ## The words of an action that narrow its heroes: WITH {Tag} (a hero called that or carrying the tag) and HP <n>
 ## (a hero with n HP or less). Kept in the context while the action is worked out.
 ## DQ2 (2026-12-09): WEARS {Tag} (a hero with an Equipment that has the tag), HURT (a hero that took DMG in the
-## battle being fought). `verb`: a BUFF's first two words are its stat and amount, and a number after PER HP is
+## battle being fought). DQ3 (2026-12-28): ALONE (the only hero of its side in that battle). `verb`: a BUFF's first two words are its stat and amount, and a number after PER HP is
 ## the counter's, so neither is an "HP <n>" limit.
 static func _narrow(ctx: Dictionary, args: PackedStringArray, verb: String = "") -> void:
 	var w: int = args.find("WITH")
@@ -684,6 +684,7 @@ static func _narrow(ctx: Dictionary, args: PackedStringArray, verb: String = "")
 	var wears: int = args.find("WEARS")
 	ctx["wears"] = args[wears + 1] if wears >= 0 and wears + 1 < args.size() else ""
 	ctx["hurt"] = args.has("HURT")
+	ctx["alone"] = args.has("ALONE")
 	ctx["equip"] = args[0] if verb == "REMOVE_EQUIP" and not args.is_empty() else ""
 
 
@@ -698,8 +699,26 @@ func _narrowed(s: GameState, ctx: Dictionary, h: HeroState) -> bool:
 		var fought: int = JsonUtil.as_int(ctx.get("battle", s.battle_index), -1)
 		if fought < 0 or fought >= s.battles.size() or JsonUtil.as_int(JsonUtil.as_dict(s.battles[fought].get("took", {})).get(h.id, 0)) <= 0:
 			return false
+	if JsonUtil.as_bool(ctx.get("alone", false)) and not _alone(s, h, JsonUtil.as_int(ctx.get("battle", s.battle_index), -1)):
+		return false
 	var cap: int = JsonUtil.as_int(ctx.get("max_hp", -1), -1)
 	return cap < 0 or h.hp <= cap
+
+
+## Is `h` in that battle with no other hero of its side?
+func _alone(s: GameState, h: HeroState, index: int) -> bool:
+	var ids: PackedStringArray = _battle_ids(s, {"hero": h.id, "battle": index})
+	return ids.has(h.id) and _allies_in(s, h, ids) == 0
+
+
+## Heroes of `h`'s side among those ids, on the map, `h` not counted.
+func _allies_in(s: GameState, h: HeroState, ids: PackedStringArray) -> int:
+	var n: int = 0
+	for id: String in ids:
+		var o: HeroState = s.hero(id)
+		if o != null and o != h and o.is_on_map() and s.same_team(o, h):
+			n += 1
+	return n
 
 
 ## HEAL_MOD: how much more `h` heals from the effect the context names. A plain HEAL_MOD is about the heroes its
@@ -1066,6 +1085,50 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 				if _named(engine.catalog.get_card(cid), arg0):
 					return true
 			return false
+		# DQ3 (2026-12-28).
+		"SAME_STAGE":
+			# At least n of the player's heroes on one stage; ALL: every hero it has, and at least n.
+			var own: Array[HeroState] = s.heroes_of(player)
+			var on: Dictionary[String, int] = {}
+			for h: HeroState in own:
+				var under: StageState = engine.stage_under(s, h)
+				if under != null:
+					on[under.id] = on.get(under.id, 0) + 1
+			var need: int = maxi(arg0.to_int(), 1)
+			if args.has("ALL"):
+				need = maxi(need, own.size())
+			return on.values().any(func(k: int) -> bool: return k >= need)
+		"FEWER_STAGES":
+			var claimed_mine: int = 0
+			var claimed_theirs: Dictionary[int, int] = {}
+			for st: StageState in s.stages:
+				if not st.is_claimed():
+					continue
+				var holder: int = s.team_of(st.claimed_by)
+				if holder == s.team_of(player):
+					claimed_mine += 1
+				else:
+					claimed_theirs[holder] = claimed_theirs.get(holder, 0) + 1
+			return claimed_theirs.values().any(func(k: int) -> bool: return k > claimed_mine)
+		"QUIET_TURN":
+			return s.battles.is_empty()
+		"WEARS":
+			return not engine.equipment_with(s.hero(str(ctx.get("hero", ""))), arg0).is_empty()
+		"FULL_HP":
+			var whole: HeroState = s.hero(str(ctx.get("hero", "")))
+			return whole != null and not whole.is_ko() and whole.hp >= engine.max_hp(s, whole)
+		"IN_START":
+			var waiting: HeroState = s.hero(str(ctx.get("hero", "")))
+			return waiting != null and waiting.zone == HeroState.ZONE_STRIP
+		"WON_LAST_TURN":
+			for w: Dictionary in s.wins:
+				var champion: HeroState = s.hero(str(w.get("hero", "")))
+				if JsonUtil.as_int(w.get("turn", -1), -1) == s.turn - 1 and champion != null and champion.owner == player \
+						and (arg0.is_empty() or engine.hero_is(s, champion, arg0)):
+					return true
+			return false
+		"FALLEN":
+			return engine.fallen_count(s, player, arg0) >= maxi(args[1].to_int() if args.size() > 1 else 1, 1)
 		"OPP_EQUIPPED":
 			# In a battle only the heroes in it count, else every enemy on the map.
 			var team: int = s.team_of(JsonUtil.as_int(ctx.get("player", 0)))
@@ -1385,7 +1448,7 @@ func passive_stat(s: GameState, h: HeroState, key: String) -> int:
 				if args.has("STAYS") and not engine.stays(s, h):
 					continue
 				# "Your {Dark Army} Heroes get …", "If X has a {Weapon} equipped, he gets …" (WITH, WEARS).
-				if args.has("WITH") or args.has("WEARS"):
+				if args.has("WITH") or args.has("WEARS") or args.has("ALONE"):
 					_narrow(ctx, args, "BUFF")
 					if not _narrowed(s, ctx, h):
 						continue
@@ -1696,6 +1759,15 @@ func _per(s: GameState, src: Dictionary, h: HeroState, args: PackedStringArray) 
 		"COUNT":
 			# How many things the effect's earlier action did (e.g. cores deactivated).
 			return JsonUtil.as_int(src.get("count", 0))
+		"DEALT", "LOST":
+			# "for each 5 DMG he dealt / 5 HP he lost during this match".
+			@warning_ignore("integer_division")
+			return (h.dealt if counter == "DEALT" else h.lost) / maxi(arg.to_int(), 1)
+		"TAKEN_TURN":
+			@warning_ignore("integer_division")
+			return h.taken_turn / maxi(arg.to_int(), 1)
+		"ALLY_IN_BATTLE":
+			return _allies_in(s, h, _battle_ids(s, {"hero": h.id}))
 		"OPP_IN_BATTLE":
 			return battle_enemies(s, {"player": h.owner, "hero": h.id}).size()
 		"HP":
@@ -3026,6 +3098,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var payer_hero: HeroState = s.hero(args[0])
 			if payer_hero != null and JsonUtil.as_int(answer, 0) == 1 and payer_hero.hp > args[1].to_int():
 				payer_hero.hp -= args[1].to_int()
+				payer_hero.lost += args[1].to_int()
 				var paid: Array = JsonUtil.as_array(ctx.get("paid", []))
 				paid.append(payer_hero.id)
 				ctx["paid"] = paid
@@ -3412,7 +3485,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			s.event("energy", {"player": p.slot, "amount": n, "energy": p.energy})
 		"DRAW":
 			var p: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
-			engine.draw(s, p, args[0].to_int())
+			var each: int = _per(s, {"hero": me, "stage": null, "player": player, "count": ctx.get("count", 0)}, me, args) if me != null else 1
+			engine.draw(s, p, args[0].to_int() * each)
 		"DISCARD":
 			var p: PlayerState = s.player(player if target == "ME" else engine.other_slot(s, player))
 			if p.hand.is_empty():
@@ -3483,6 +3557,14 @@ static func _require_error(args: PackedStringArray) -> String:
 			return "your hero is not on a stage"
 		"CLAIMED_LAST_TURN":
 			return "you did not claim a stage last turn"
+		"SAME_STAGE":
+			return "your heroes are not on the same stage"
+		"IN_START":
+			return "your hero is not in the start zone"
+		"WON_LAST_TURN":
+			return "no %s hero of yours won a battle last turn" % (args[1] if args.size() > 1 else "")
+		"FALLEN":
+			return "no %s hero of yours was KO'd in this match" % (args[1] if args.size() > 1 else "")
 	return "this card cannot be played now"
 
 

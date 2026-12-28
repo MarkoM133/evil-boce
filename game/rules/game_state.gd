@@ -105,9 +105,12 @@ var clouds: Array[Dictionary] = []
 ## Stage reveal bonuses: {"stage", "hero", "stat", "amount"}; they count while the hero stays
 ## on that stage and it is not claimed, and go away once it leaves.
 var stage_buffs: Array[Dictionary] = []
-## Every KO of the match: {"turn", "hero", "team": the team whose doing it was, -1 when nobody's} ("if you KO'd an
-## Opponent's Hero last turn", DQ2).
+## Every KO of the match: {"turn", "hero", "team": the team whose doing it was, -1 when nobody's, "tags": what the
+## hero carried as it fell} ("if you KO'd an Opponent's Hero last turn", DQ2; "if one of your {X} Heroes was KO'd
+## during this match").
 var kos: Array[Dictionary] = []
+## Heroes that won a battle this turn or last turn: {"turn", "hero"} ("if one of your {X} Heroes won a Battle last turn").
+var wins: Array[Dictionary] = []
 ## The team whose doing each hero's last ring-out was, by hero id (a ball of theirs or a knockback pushed it out);
 ## no entry when it was nobody's. The DMG a ring-out costs, and a KO by it, are that team's.
 var ring_out_by: Dictionary = {}
@@ -442,6 +445,7 @@ func to_dict() -> Dictionary:
 		"aim_peek": Array(aim_peek),
 		"stage_buffs": stage_buffs.duplicate(true),
 		"kos": kos.duplicate(true),
+		"wins": wins.duplicate(true),
 		"ring_out_by": ring_out_by.duplicate(true),
 		"points": points.duplicate(true),
 		"counters": counters.duplicate(true),
@@ -556,6 +560,8 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.aim_peek.append(JsonUtil.as_int(x))
 	for x: Variant in JsonUtil.as_array(d.get("kos", [])):
 		s.kos.append(JsonUtil.as_dict(x))
+	for x: Variant in JsonUtil.as_array(d.get("wins", [])):
+		s.wins.append(JsonUtil.as_dict(x))
 	for x: Variant in JsonUtil.as_array(d.get("points", [])):
 		s.points.append(JsonUtil.as_dict(x))
 	var outs: Dictionary = JsonUtil.as_dict(d.get("ring_out_by", {}))

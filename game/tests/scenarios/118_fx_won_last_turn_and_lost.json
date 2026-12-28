@@ -1,0 +1,38 @@
+{
+  "name": "fx WON_LAST_TURN and PER LOST (2026-12-28): a card played only after one of its player's heroes with the tag won a battle the turn before, and a count of the HP a hero lost in the match",
+  "steps": [
+    {"setup": {"seed": 1}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p1:TB-001.zone": "map", "heroes.p1:TB-001.hex": [5, 8],
+      "heroes.p0:TA-001.hp": 5, "heroes.p0:TA-001.lost": 5,
+      "heroes.p0:TA-001.turn_bonus": {"pwr": 5000},
+      "players.p0.hand": ["TG-007", "TG-008"],
+      "players.p1.hand": [],
+      "players.p0.energy": 5,
+      "initiative": 0
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"expect": {"phase": "preroll", "to_act": 0}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-007", "hero": "p0:TA-001"}, "error": "won a battle last turn"},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {"phase": "battle"}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-008", "hero": "p0:TA-001"}},
+    {"expect": {"heroes.p0:TA-001.phase_bonus.pwr": 2000}},
+    {"pass_round": true},
+    {"move": {"type": "damage_to", "player": 1, "target": "p1:TB-001", "cards": []}},
+    {"expect": {
+      "turn": 2,
+      "wins": [{"turn": 1, "hero": "p0:TA-001"}]
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": true}},
+    {"set": {"to_act": 0}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-007", "hero": "p0:TA-001"}},
+    {"expect": {"heroes.p0:TA-001.hp": 7, "heroes.p0:TA-001.lost": 5}}
+  ]
+}

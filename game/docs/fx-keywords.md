@@ -537,6 +537,36 @@ judge by where the heroes lie, and of two as near the one with less HP eats.
 | `MEAL <n>` | "Place n Meals of your choice on empty spaces in Range.": for each, the player picks the meal, then an empty hex SELF reaches. Only as many as fit under the cap of 2; with 2 lying already the card is not played |
 | `MEAL RANDOM [FOR {Name}]` | a random meal on a random empty hex in the cook's Range; nothing when there is no room. `FOR {Name}`: the cook is the player's hero called that, and nothing happens while it is not on the map ("End Phase: If X is on the map, place a random Meal on a random empty space in his Range." on an Assist is `END: MEAL RANDOM FOR {X}`) |
 
+## Words that came with DQ3 (2026-12-28)
+
+**Conditions**
+
+| condition | holds when |
+|---|---|
+| `SAME_STAGE <n> [ALL]` | at least n of the player's heroes stand on the same stage, one turned face up and not claimed (as `ON_STAGE`). `ALL`: every hero the player has, and at least n, so not while one of them is KO'd |
+| `FEWER_STAGES` | an opponent has claimed more stages than the player |
+| `QUIET_TURN` | there was no battle this turn, anyone's |
+| `WEARS {Tag}` | SELF wears an Equipment with the tag |
+| `FULL_HP` | SELF is at full HP; on an Action that is read as the card is played |
+| `IN_START` | SELF is in its start zone. `PREROLL: REQUIRE IN_START; …` |
+| `WON_LAST_TURN {Tag}` | a hero of the player with the tag (or called that) won a battle last turn. The tag is the one it carries now. `PREROLL: REQUIRE WON_LAST_TURN {X}; …` |
+| `FALLEN {Tag} <n>` | heroes of the player with the tag (or called that) were KO'd at least n times in this match; the same hero counts every time. The tag is the one it carried as it fell |
+
+**Counts of the match**, kept on the hero (`HeroState.dealt`, `lost`, `taken_turn`; the first two outlive a KO and coming
+back, the last starts again each turn):
+
+| counter | is |
+|---|---|
+| `PER DEALT <n>` | one for each n DMG SELF dealt in this match. Only HP that really came off counts (a hit for 5 on a hero with 2 HP is 2), so not what was paid with cards from the hand; its own side's heroes count, itself does not |
+| `PER LOST <n>` | one for each n HP SELF lost in this match, HP it paid too |
+| `PER TAKEN_TURN [<n>]` | one for each (n) DMG SELF took this turn |
+| `PER ALLY_IN_BATTLE` | one for each other friendly hero in SELF's battle |
+
+`DRAW` reads `PER` too: `DRAW ME 1 PER TAKEN_TURN`.
+
+**Narrowing a group:** `ALONE` (only a hero that is the only one of its side in the battle being fought):
+`PASSIVE: BUFF ALL_FRIENDLY PWR 2000 WITH {X} ALONE`.
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

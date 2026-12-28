@@ -46,6 +46,11 @@ var body_wt: int = 0
 var tie_turns: int = 0
 ## Ids of the heroes it is locked with.
 var locked_with: PackedStringArray = PackedStringArray()
+## What it did and went through in this match (2026-12-28): HP its DMG took off other heroes, HP it lost, paid ones
+## too. A KO and coming back leave them as they are. `taken_turn`: the DMG it took this turn.
+var dealt: int = 0
+var lost: int = 0
+var taken_turn: int = 0
 
 
 func is_on_map() -> bool:
@@ -76,6 +81,12 @@ func to_dict() -> Dictionary:
 		d["swap_with"] = swap_with
 		d["body_card"] = body_card
 		d["body_wt"] = body_wt
+	if dealt != 0:
+		d["dealt"] = dealt
+	if lost != 0:
+		d["lost"] = lost
+	if taken_turn != 0:
+		d["taken_turn"] = taken_turn
 	return d
 
 
@@ -134,4 +145,7 @@ static func from_dict(d: Dictionary) -> HeroState:
 	h.swap_with = str(d.get("swap_with", ""))
 	h.body_card = str(d.get("body_card", ""))
 	h.body_wt = JsonUtil.as_int(d.get("body_wt", 0))
+	h.dealt = JsonUtil.as_int(d.get("dealt", 0))
+	h.lost = JsonUtil.as_int(d.get("lost", 0))
+	h.taken_turn = JsonUtil.as_int(d.get("taken_turn", 0))
 	return h

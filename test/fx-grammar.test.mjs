@@ -262,3 +262,24 @@ test('the words that came with the card rework read (2026-12-26)', () => {
   assert.match(lineProblem('PASSIVE: KEEP_TOKENS {Round}'), /needs 2 more/);
   assert.match(lineProblem('CORE_SPENT: BUFF SELF PWR 1000'), /is not a WHEN/);
 });
+
+test('the words that came with DQ3 read (2026-12-28)', () => {
+  for (const line of [
+    'PASSIVE IF SAME_STAGE 2: BUFF ALL_FRIENDLY PWR 2000',
+    'POSTROLL: REQUIRE SAME_STAGE 3 ALL; DRAW ME 1',
+    'PASSIVE IF FEWER_STAGES: BUFF ALL_FRIENDLY PWR 2000',
+    'END IF QUIET_TURN: DRAW ME 1',
+    'BATTLE IF WEARS {Sword}: BUFF SELF DMG 2',
+    'BATTLE IF FULL_HP: BUFF SELF PWR 2000',
+    'PREROLL: REQUIRE IN_START; DRAW ME 1',
+    'PREROLL: REQUIRE WON_LAST_TURN {Haki}; DIG 5 {Haki}',
+    'PREROLL: REQUIRE FALLEN {Haki} 1; DRAW ME 5',
+    'PREROLL INSTEAD IF FALLEN {Haki} 2: HEAL ALL_FRIENDLY FULL WITH {Alpha}',
+    'PASSIVE: BUFF SELF PWR 1000 PER DEALT 5',
+    'PASSIVE: BUFF SELF PWR 1000 PER LOST 5',
+    'BATTLE IF LOSE: CHOOSE ME [SACRIFICE; DRAW ME 1 PER TAKEN_TURN] [NOOP]',
+    'BATTLE: BUFF SELF PWR 3000 PER ALLY_IN_BATTLE',
+    'PASSIVE: BUFF ALL_FRIENDLY PWR 2000 WITH {Haki} ALONE',
+  ]) assert.equal(lineProblem(line), '', line);
+  assert.match(lineProblem('BATTLE IF WEARING {Sword}: BUFF SELF DMG 2'), /IF needs one of/);
+});
