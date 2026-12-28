@@ -54,6 +54,8 @@ var _setup_plans: Dictionary[String, SetupPlan] = {}
 ## it stopped (_resolve_mines): {"hero", "hex", "mines": [...], "touched"}. Never outlives one call of the engine.
 var _fired: Array[Dictionary] = []
 var _mine_hold: int = 0
+## While true, DMG sets off no DEALT or HURT line (QUIET).
+var quiet: bool = false
 ## Meals their cook touched in the roll being applied: core id -> [the hero the table saw get it].
 var _served: Dictionary = {}
 ## The heroes thrown in the roll being applied. One of them that leaves the map before the roll is over missed: its
@@ -2446,6 +2448,11 @@ func _continue(s: GameState) -> void:
 			_leave_glass(s, s.hero(st.glass_hero), -1)
 		if not s.pending.is_empty() or not s.pending_knockbacks.is_empty():
 			return
+		# "Whenever …": what the hits and discards of this move set off, now that nothing is under way (a battle whose
+		# hits landed is until its losers have flown).
+		if not s.triggers.is_empty() and not _battle_under_way(s):
+			fx.fire_triggers(s)
+			continue
 		# Points are counted when nothing more is asked: what one move set going counts as one moment.
 		_check_points(s)
 		if s.is_over():
@@ -2571,6 +2578,14 @@ func _continue(s: GameState) -> void:
 				_begin_turn(s)
 			_:
 				return
+
+
+## Did the hits of the battle being fought land, with its end (what waited for it, the knockbacks) still to come?
+func _battle_under_way(s: GameState) -> bool:
+	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
+		return false
+	var b: Dictionary = s.battles[s.battle_index]
+	return JsonUtil.as_bool(b.get("hits_done", false)) and not JsonUtil.as_bool(b.get("resolved", false))
 
 
 ## A new turn: the draw (cards, energy, turn data) and then the Start phase, whose "Start
@@ -3339,17 +3354,17 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if h.hp <= 0 and h.has_status("no_ko"):
 		# "Your Heroes in this Battle can't be KO'd this turn; they stay at 1 HP instead."
 		h.hp = 1
-		_count_damage(s, h, had - h.hp, by)
+		_count_damage(s, h, had - h.hp, by, by_team)
 		s.event("saved", {"hero": h.id, "by": "no_ko"})
 		return
 	if h.hp <= 0 and fx.save_from_ko(s, h):
 		# "The first time one of your Heroes would be KO'd, they stay at 1 HP instead."
 		h.hp = 1
-		_count_damage(s, h, had - h.hp, by)
+		_count_damage(s, h, had - h.hp, by, by_team)
 		s.event("saved", {"hero": h.id})
 		return
 	h.hp = maxi(h.hp, 0)
-	_count_damage(s, h, had - h.hp, by)
+	_count_damage(s, h, had - h.hp, by, by_team)
 	if h.hp <= 0:
 		settle_fall(s, h, by)
 
@@ -3357,7 +3372,7 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 ## The match counts of a hit (2026-12-28): only the HP it really took off, so a hit for 5 on a hero with 2 HP is 2.
 ## The hero that dealt it is credited, its own side's heroes included; what a hero does to itself is a price, not DMG
 ## it dealt.
-func _count_damage(s: GameState, h: HeroState, took: int, by: String) -> void:
+func _count_damage(s: GameState, h: HeroState, took: int, by: String, by_team: int = -1) -> void:
 	if took <= 0:
 		return
 	h.lost += took
@@ -3365,6 +3380,22 @@ func _count_damage(s: GameState, h: HeroState, took: int, by: String) -> void:
 	var source: HeroState = s.hero(by)
 	if source != null and source != h:
 		source.dealt += took
+	if not quiet:
+		var hit: Dictionary = {"by": by if source != null and source != h else "", "to": h.id, "team": _team_behind(s, h, by, by_team)}
+		if source != null and source != h:
+			_note_trigger(s, "DEALT", hit)
+		_note_trigger(s, "HURT", hit)
+
+
+## Something the cards in play may answer ("Whenever …"). Kept only when one of them has such a line.
+func _note_trigger(s: GameState, when: String, what: Dictionary) -> void:
+	if not fx.watched(s, when):
+		return
+	var t: Dictionary = what.duplicate()
+	t["when"] = when
+	t["phase"] = s.phase
+	t["done"] = []
+	s.triggers.append(t)
 
 
 ## The team a hit on `h` comes from, -1 when nobody's: the team of the hero that dealt it, of the card without a
@@ -3483,27 +3514,35 @@ func hand_damage(s: GameState, p: PlayerState, cards: PackedStringArray, by: Str
 		var at: int = p.hand.find(cid)
 		if at < 0:
 			continue
-		p.hand.remove_at(at)
-		p.graveyard.append(cid)
+		_hand_to_grave(s, p, cid)
 	var info: Dictionary = {"player": p.slot, "cards": Array(cards), "amount": cards.size(), "hand": p.hand.size()}
 	if not by.is_empty():
 		info["by"] = by
 	s.event("hand_damage", info)
 
 
-## Cards of the hand go to the graveyard: discarded by an effect or as a price (`why`).
-func discard_cards(s: GameState, slot: int, cards: PackedStringArray, why: String = "") -> void:
+## Cards of the hand go to the graveyard: discarded by an effect or as a price (`why`). `picked_by`: the slot of the
+## player who picked it, when that was not its owner.
+func discard_cards(s: GameState, slot: int, cards: PackedStringArray, why: String = "", picked_by: String = "") -> void:
 	var p: PlayerState = s.player(slot)
 	for cid: String in cards:
 		var at: int = p.hand.find(cid)
 		if at < 0:
 			continue
-		p.hand.remove_at(at)
-		p.graveyard.append(cid)
+		_hand_to_grave(s, p, cid)
 		var info: Dictionary = {"player": slot, "card": cid}
 		if not why.is_empty():
 			info["why"] = why
+		if not picked_by.is_empty():
+			info["picked_by"] = picked_by.to_int()
 		s.event("discard", info)
+
+
+## One card discarded, whatever for: a price, an effect, in place of DMG ("Whenever you discard a card").
+func _hand_to_grave(s: GameState, p: PlayerState, cid: String) -> void:
+	p.hand.remove_at(p.hand.find(cid))
+	p.graveyard.append(cid)
+	_note_trigger(s, "DISCARDED", {"player": p.slot, "card": cid})
 
 
 func knock_out(s: GameState, h: HeroState) -> void:
@@ -5666,9 +5705,7 @@ func _trade_away(s: GameState, p: PlayerState, hero: HeroState, cid: String, way
 		s.event("equipment_removed", {"card": cid, "hero": hero.id, "why": "traded"})
 		_resize(s, hero)
 	elif p.hand.has(cid):
-		p.hand.remove_at(p.hand.find(cid))
-		p.graveyard.append(cid)
-		s.event("discard", {"player": p.slot, "card": cid, "why": "traded"})
+		discard_cards(s, p.slot, PackedStringArray([cid]), "traded")
 
 
 ## The card whose stats the hero uses: its own, or the top evolution's; a temporary evolution is over both.
@@ -6608,7 +6645,7 @@ func _for_each_hero(e: FxEffect) -> bool:
 func _play_blocker(s: GameState, slot: int, target: HeroState, card: CardDef) -> String:
 	var ctx: Dictionary = {"player": slot, "hero": target.id if target != null else "", "card": card.id, "stage": "", "in_hand": s.player(slot).hand.has(card.id)}
 	for e: FxEffect in card.effects:
-		if e.when == "PASSIVE" or e.when == "REVEAL" or e.when == "PLAYED" or e.waits_for_battle():
+		if e.when == "PASSIVE" or e.when == "REVEAL" or FxEffect.TRIGGER_WHENS.has(e.when) or e.waits_for_battle():
 			continue
 		if not fx.cond_ok(s, ctx, e):
 			continue
@@ -6657,7 +6694,7 @@ func _run_play_effect(s: GameState, slot: int, target: HeroState, card: CardDef,
 	var ctx: Dictionary = {"player": slot, "hero": target.id if target != null else "", "card": card.id, "stage": ""}
 	if battle >= 0:
 		ctx["battle"] = battle
-	if e.when == "PASSIVE" or e.when == "REVEAL" or e.when == "PLAYED":
+	if e.when == "PASSIVE" or e.when == "REVEAL" or FxEffect.TRIGGER_WHENS.has(e.when):
 		return
 	if card.type != "Action" and card.type != "Combo" and e.when != "PLAY":
 		return
@@ -6680,7 +6717,7 @@ func _play_phase(card: CardDef) -> String:
 		var other: FxEffect = _effect_with(card, "EQUIP_OTHER")
 		return other.when if other != null and other.when != "PLAY" and other.when != "PASSIVE" else ""
 	for e: FxEffect in card.effects:
-		if e.when != "PLAY" and e.when != "PASSIVE" and e.when != "PLAYED":
+		if e.when != "PLAY" and e.when != "PASSIVE" and not FxEffect.TRIGGER_WHENS.has(e.when):
 			return e.when
 	return ""
 

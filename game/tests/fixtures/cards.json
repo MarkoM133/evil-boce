@@ -1451,6 +1451,30 @@
       ],
       "text": "x",
       "fx": "BATTLE: NEGATE_LAST {Haki} NEWEST TAKE"
+    },
+    {
+      "id": "TG-011",
+      "name": "Little Helper",
+      "type": "Assist",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "DEALT OPTIONAL RANGE: DAMAGE OTHER 1 QUIET"
+    },
+    {
+      "id": "TG-012",
+      "name": "Poke",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "POSTROLL RANGE: DAMAGE ENEMY 1"
     }
   ]
 }

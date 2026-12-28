@@ -1144,6 +1144,18 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 						and (arg0.is_empty() or engine.hero_is(s, champion, arg0)):
 					return true
 			return false
+		"FOR":
+			# Whose doing or whose hit a card in play watches for: SELF is that hero, by name or tag.
+			var watched_hero: HeroState = s.hero(str(ctx.get("hero", "")))
+			return watched_hero != null and engine.hero_is(s, watched_hero, arg0)
+		"BY_OPP":
+			# The DMG that set a HURT line off was an opponent's doing. PHASE <P>: taken in that phase.
+			var hit: Dictionary = JsonUtil.as_dict(ctx.get("hit", {}))
+			var hit_team: int = JsonUtil.as_int(hit.get("team", -1), -1)
+			var in_phase: int = args.find("PHASE")
+			if in_phase >= 0 and in_phase + 1 < args.size() and str(hit.get("phase", "")).to_upper() != args[in_phase + 1]:
+				return false
+			return hit_team >= 0 and hit_team != s.team_of(player)
 		"FALLEN":
 			return engine.fallen_count(s, player, arg0) >= maxi(args[1].to_int() if args.size() > 1 else 1, 1)
 		"OPP_EQUIPPED":
@@ -1198,7 +1210,7 @@ func could_move(s: GameState, ctx: Dictionary, effects: Array) -> Array[HeroStat
 	var out: Array[HeroState] = []
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
 	for e: FxEffect in effects:
-		if e.when == "PASSIVE" or e.when == "REVEAL" or e.when == "PLAYED" or not cond_ok(s, ctx, e):
+		if e.when == "PASSIVE" or e.when == "REVEAL" or FxEffect.TRIGGER_WHENS.has(e.when) or not cond_ok(s, ctx, e):
 			continue
 		var last: Array[HeroState] = []
 		for a: Dictionary in e.actions:
@@ -1319,6 +1331,127 @@ func on_core_used(s: GameState, h: HeroState) -> void:
 				s.abilities_used.append(key)
 			s.event("triggered", {"hero": h.id, "player": h.owner, "card": card.id, "index": index, "stage": ctx["stage"]})
 			run(s, ctx, e)
+
+
+## Does a card in play have a line for this kind of moment?
+func watched(s: GameState, when: String) -> bool:
+	for src: Dictionary in sources(s):
+		var card: CardDef = src["card"]
+		if src["stage"] == null and card.effects.any(func(e: FxEffect) -> bool: return e.when == when):
+			return true
+	return false
+
+
+## The cards in play answer what happened (GameState.triggers): the oldest first, for each every line that watches it,
+## the player with the initiative first. One at a time: when a line asks something, the rest wait for the answer, so
+## nobody picks from what is no longer there.
+func fire_triggers(s: GameState) -> void:
+	while not s.triggers.is_empty() and s.pending.is_empty() and s.pending_knockbacks.is_empty() and not s.is_over():
+		if not _fire_next(s, s.triggers[0]):
+			s.triggers.pop_front()
+
+
+## The next line that answers `t` and has not yet; false when there is none left.
+func _fire_next(s: GameState, t: Dictionary) -> bool:
+	var done: Array = JsonUtil.as_array(t.get("done", []))
+	var copies: Dictionary[String, int] = {}
+	for src: Dictionary in sources(s):
+		if src["stage"] != null:
+			continue
+		var card: CardDef = src["card"]
+		var on: HeroState = src["hero"]
+		var where: String = "%s|%s" % [on.id if on != null else str(src["player"]), card.id]
+		var copy: int = copies.get(where, 0)
+		copies[where] = copy + 1
+		for index: int in card.effects.size():
+			var e: FxEffect = card.effects[index]
+			if e.when != str(t.get("when", "")):
+				continue
+			var key: String = "%s|%d|%d" % [where, copy, index]
+			if done.has(key):
+				continue
+			var ctx: Dictionary = _trigger_ctx(s, t, src)
+			if ctx.is_empty():
+				continue
+			done.append(key)
+			t["done"] = done
+			var once: String = "trigger|" + key
+			if not cond_ok(s, ctx, e) or (e.once and s.abilities_used.has(once)):
+				return true
+			var told: Dictionary = {"hero": ctx["hero"], "player": ctx["player"], "card": card.id, "index": index}
+			var line: FxEffect = _asking(e) if e.optional else e
+			if not first_error(s, ctx, line).is_empty():
+				return true
+			if e.once:
+				s.abilities_used.append(once)
+			if e.optional and line.actions[0]["verb"] != "CHOOSE":
+				# "may": it is told only once the player said yes.
+				ctx["told"] = told
+			else:
+				s.event("triggered", told)
+			run(s, ctx, line)
+			return true
+	return false
+
+
+## Whom a line of the card in play `src` is for when it answers `t`: the hero that dealt or took the hit (its own card,
+## or one of its player's Assists), the card's own hero for a discard. Empty when it is none of its business.
+func _trigger_ctx(s: GameState, t: Dictionary, src: Dictionary) -> Dictionary:
+	var on: HeroState = src["hero"]
+	var slot: int = JsonUtil.as_int(src["player"])
+	var card: CardDef = src["card"]
+	if str(t["when"]) == "DISCARDED":
+		return _ctx_of(src) if JsonUtil.as_int(t.get("player", -1), -1) == slot else {}
+	var who: HeroState = s.hero(str(t.get("by" if str(t["when"]) == "DEALT" else "to", "")))
+	if who == null or who.is_ko() or who.is_hidden() or who.owner != slot or (on != null and on != who):
+		return {}
+	return {"player": slot, "hero": who.id, "card": card.id, "stage": "",
+		"hit": {"by": t.get("by", ""), "to": t.get("to", ""), "team": t.get("team", -1), "phase": t.get("phase", "")}}
+
+
+## An OPTIONAL line that fires by itself, as a question: where a hero or a hex is picked anyway, "no" is one of the
+## answers (MAY: the hero itself, its own hex); else a yes or no first.
+func _asking(e: FxEffect) -> FxEffect:
+	var ask := FxEffect.new()
+	ask.when = e.when
+	ask.range = e.range
+	ask.cond = e.cond
+	ask.cond_arg = e.cond_arg
+	ask.cond_args = e.cond_args
+	var first: Dictionary = e.actions[0].duplicate(true)
+	if (str(first["verb"]) == "MOVE" and str(first["target"]) == "SELF") or ["ENEMY", "FRIENDLY", "OTHER"].has(str(first["target"])):
+		var words: PackedStringArray = first["args"]
+		words.append("MAY")
+		first["args"] = words
+		ask.actions.append(first)
+		for i: int in range(1, e.actions.size()):
+			ask.actions.append(e.actions[i])
+	else:
+		ask.actions.append({"verb": "CHOOSE", "target": "ME", "args": PackedStringArray(), "branches": [e.actions.duplicate(true), [{"verb": "NOOP", "target": "", "args": PackedStringArray()}]]})
+	ask.line = ask.to_fx()
+	return ask
+
+
+## MAY on an action that picks a hero ("he may deal 1 DMG to another Hero in Range"): always asked, SELF for nobody.
+func _may_pick(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Variant) -> Dictionary:
+	if answer != null:
+		return {}
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	var options: Array = _hero_options(s, ctx, e, str(a["target"]), str(a["verb"]))
+	if me == null or options.is_empty():
+		return {"error": "no hero it could work on"}
+	options.append(me.id)
+	var card: CardDef = engine.catalog.get_card(str(ctx.get("card", "")))
+	return {"player": JsonUtil.as_int(ctx.get("player", 0)), "kind": "hero", "options": options, "none": me.id,
+		"prompt": "%s: pick a hero, or %s for nobody" % [card.name if card != null else "", engine.hero_name(me)]}
+
+
+## Is `answer` the "no" of an action with MAY?
+func _declined(s: GameState, ctx: Dictionary, a: Dictionary, answer: Variant) -> bool:
+	var me: HeroState = s.hero(str(ctx.get("hero", "")))
+	if me == null or answer == null:
+		return true
+	return JsonUtil.as_hex(answer) == me.hex if str(a["verb"]) == "MOVE" else str(answer) == me.id
 
 
 ## Heroes of the battle the context is about: the one it names, else the one being fought, as long as the
@@ -1839,7 +1972,9 @@ func run(s: GameState, ctx: Dictionary, e: FxEffect, start: int = 0, chosen: Dic
 	for i: int in range(start, e.actions.size()):
 		var a: Dictionary = e.actions[i]
 		var answer: Variant = chosen.get(str(i), null)
-		var need: Dictionary = _needed_choice(s, ctx, e, a, answer)
+		var may: bool = JsonUtil.as_strings(a["args"]).has("MAY")
+		var need: Dictionary = _may_pick(s, ctx, e, a, answer) if may and ["ENEMY", "FRIENDLY", "OTHER"].has(str(a["target"])) \
+			else _needed_choice(s, ctx, e, a, answer)
 		if not need.is_empty():
 			if need.has("error"):
 				return str(need["error"])
@@ -1849,6 +1984,12 @@ func run(s: GameState, ctx: Dictionary, e: FxEffect, start: int = 0, chosen: Dic
 			need["resume"] = {"ctx": ctx, "fx": e.line, "action": i, "chosen": chosen.duplicate()}
 			s.pending.append(need)
 			return ""
+		if may and (ctx.has("told") or ["ENEMY", "FRIENDLY", "OTHER"].has(str(a["target"]))):
+			if _declined(s, ctx, a, answer):
+				return ""
+			if ctx.has("told"):
+				s.event("triggered", JsonUtil.as_dict(ctx["told"]))
+				ctx.erase("told")
 		var err: String = _do(s, ctx, e, a, answer)
 		if not err.is_empty():
 			return err
@@ -2941,9 +3082,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				if seen.hand.is_empty():
 					break
 				var gone: String = str(answer) if answer != null and seen.hand.has(str(answer)) else seen.hand[0]
-				seen.hand.remove_at(seen.hand.find(gone))
-				seen.graveyard.append(gone)
-				s.event("discard", {"player": seen.slot, "card": gone, "picked_by": player})
+				engine.discard_cards(s, seen.slot, PackedStringArray([gone]), "", str(player))
 			return ""
 		"COPY_STATS":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
@@ -3338,8 +3477,11 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					n = JsonUtil.as_int(JsonUtil.as_dict(s.battles[in_battle].get("took", {})).get(me.id, 0))
 			# TRUE: "this damage cannot be blocked" (no damage modifiers).
 			var unblockable: bool = args.has("TRUE")
+			# QUIET: "This DMG doesn't trigger Assists or Equipment."
+			engine.quiet = args.has("QUIET")
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				engine.hero_damage(s, h, n, unblockable, me.id if me != null else "", str(ctx.get("card", "")), s.team_of(player))
+			engine.quiet = false
 		"HEAL":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
 				# FULL: to full HP ("heals to full HP"); else the amount and what HEAL_MOD passives add.

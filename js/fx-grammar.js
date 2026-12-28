@@ -6,7 +6,9 @@
 // WOULD_KO (JO1, 2026-11-30): a card in the hand that may be played as its hero would be KO'd.
 // START (DQ2, 2026-12-09): a line of a card in play that fires as the Start phase begins.
 // CORE_USED (2026-12-27): a line that fires each time a hero spends a Core or deactivates one.
-export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO', 'CORE_USED'];
+export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO', 'CORE_USED',
+  // DQ3 (2026-12-28): a card in play that answers a discard, DMG its hero dealt, DMG its hero took.
+  'DISCARDED', 'DEALT', 'HURT'];
 export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ1 (2026-11-22): uvjet smije imati više argumenata (GRAVE {Tag} 3), sve do dvotočke.
   'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG',
@@ -17,7 +19,7 @@ export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // 2026-12-27: won, and the hit is not dealt yet.
   'WIN_FIRST',
   // DQ3 (2026-12-28): game/docs/fx-keywords.md, "Words that came with DQ3".
-  'SAME_STAGE', 'FEWER_STAGES', 'QUIET_TURN', 'WEARS', 'FULL_HP', 'IN_START', 'WON_LAST_TURN', 'FALLEN'];
+  'SAME_STAGE', 'FEWER_STAGES', 'QUIET_TURN', 'WEARS', 'FULL_HP', 'IN_START', 'WON_LAST_TURN', 'FALLEN', 'FOR', 'BY_OPP'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];
 // Glagol -> [ima metu, najmanje dodatnih argumenata].
 export const VERBS = {

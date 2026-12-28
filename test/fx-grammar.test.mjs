@@ -289,6 +289,10 @@ test('the words that came with DQ3 read (2026-12-28)', () => {
     'POSTROLL RANGE: DIG 5 {Sword} SHOW_ANY; DAMAGE OTHER 2 IF_COUNT 2',
     'PASSIVE: SET_COST ME 1 COMBO PART {Haki}',
     'BATTLE: NEGATE_LAST COSTS_UPTO 3 TAKE',
+    'DISCARDED: BUFF SELF PWR 1000 TURN',
+    'DEALT OPTIONAL RANGE IF FOR {Alpha}: DAMAGE OTHER 1 QUIET',
+    'DEALT OPTIONAL: MOVE SELF 1',
+    'HURT ONCE IF BY_OPP PHASE BATTLE: DISCARD OPP 1',
     'BATTLE OPTIONAL: NEGATE_LAST {Haki} NEWEST TAKE; SACRIFICE',
   ]) assert.equal(lineProblem(line), '', line);
   assert.match(lineProblem('BATTLE IF WEARING {Sword}: BUFF SELF DMG 2'), /IF needs one of/);

@@ -111,6 +111,10 @@ var stage_buffs: Array[Dictionary] = []
 var kos: Array[Dictionary] = []
 ## Heroes that won a battle this turn or last turn: {"turn", "hero"} ("if one of your {X} Heroes won a Battle last turn").
 var wins: Array[Dictionary] = []
+## What happened and the cards in play may still answer ("Whenever …"), oldest first, each {"when": DISCARDED | DEALT |
+## HURT, "phase", "done": the lines that answered already} and for a hit {"by", "to", "team": whose doing it was, -1
+## nobody's}, for a discard {"player", "card"}. Empty whenever nothing is being resolved.
+var triggers: Array[Dictionary] = []
 ## The team whose doing each hero's last ring-out was, by hero id (a ball of theirs or a knockback pushed it out);
 ## no entry when it was nobody's. The DMG a ring-out costs, and a KO by it, are that team's.
 var ring_out_by: Dictionary = {}
@@ -352,6 +356,7 @@ func reset_turn_data() -> void:
 	roll_snapshot.clear()
 	roll_offered = false
 	pending_knockbacks.clear()
+	triggers.clear()
 	abilities_used = PackedStringArray()
 	deferred.clear()
 	turn_mods.clear()
@@ -446,6 +451,7 @@ func to_dict() -> Dictionary:
 		"stage_buffs": stage_buffs.duplicate(true),
 		"kos": kos.duplicate(true),
 		"wins": wins.duplicate(true),
+		"triggers": triggers.duplicate(true),
 		"ring_out_by": ring_out_by.duplicate(true),
 		"points": points.duplicate(true),
 		"counters": counters.duplicate(true),
@@ -562,6 +568,8 @@ static func from_dict(d: Dictionary) -> GameState:
 		s.kos.append(JsonUtil.as_dict(x))
 	for x: Variant in JsonUtil.as_array(d.get("wins", [])):
 		s.wins.append(JsonUtil.as_dict(x))
+	for x: Variant in JsonUtil.as_array(d.get("triggers", [])):
+		s.triggers.append(JsonUtil.as_dict(x))
 	for x: Variant in JsonUtil.as_array(d.get("points", [])):
 		s.points.append(JsonUtil.as_dict(x))
 	var outs: Dictionary = JsonUtil.as_dict(d.get("ring_out_by", {}))

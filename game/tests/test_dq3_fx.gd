@@ -69,6 +69,17 @@ const CARDS: Array = [
 	{"id": "TR-044", "name": "Dear Bolt", "type": "Action", "color": "Red", "cost": 4, "traits": ["General", "Haki"], "bonus": {"pwr": 5000}},
 	{"id": "TR-045", "name": "Haki Lens", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "PLAYED IF TAG {Haki} PHASE BATTLE: BUFF CARD_HERO PWR 2000"},
+	# Cards that answer what happened.
+	{"id": "TR-050", "name": "Grave Fire", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "DISCARDED: BUFF SELF PWR 1000 TURN"},
+	{"id": "TR-051", "name": "Little Helper", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "DEALT OPTIONAL RANGE IF FOR {Alpha}: DAMAGE OTHER 1 QUIET"},
+	{"id": "TR-052", "name": "Dancing Shoes", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "DEALT OPTIONAL: MOVE SELF 1"},
+	{"id": "TR-053", "name": "Itchy Coat", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "HURT ONCE IF BY_OPP PHASE BATTLE: DISCARD OPP 1"},
+	{"id": "TR-054", "name": "Poke", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: DAMAGE ENEMY 1"},
+	{"id": "TR-055", "name": "Sweep", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: DAMAGE ALL_ENEMY_IN_RANGE 1"},
+	{"id": "TR-056", "name": "Blood Price", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: COST_DAMAGE 1; BUFF SELF PWR 9000"},
+	{"id": "TR-057", "name": "Tally", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "DEALT OPTIONAL: DRAW ME 1"},
 	{"id": "TR-016", "name": "Cadet", "type": "Hero", "color": "Blue", "wt": 2, "traits": ["Haki"], "stats": HERO},
 ]
 
@@ -214,6 +225,11 @@ func _stronger(s: GameState, id: String, by: int = 5000) -> void:
 
 func _triggered(s: GameState, card: String) -> bool:
 	return _events(s, "triggered").any(func(e: Dictionary) -> bool: return str(e.get("card", "")) == card)
+
+
+## How many times that card said it answered something.
+func _told(s: GameState, card: String) -> int:
+	return _events(s, "triggered").filter(func(e: Dictionary) -> bool: return str(e.get("card", "")) == card).size()
 
 
 # --- Conditions -------------------------------------------------------------------------------------
@@ -755,6 +771,154 @@ func test_an_equipment_that_undoes_a_card_goes_to_the_graveyard_for_it() -> void
 	assert_eq(engine.stat(s, a, "pwr"), 7000)
 	assert_false(a.equipment.has("TR-042"))
 	assert_true(s.player(0).graveyard.has("TR-042"))
+
+
+# --- Cards that answer what happened ----------------------------------------------------------------
+
+func test_every_card_discarded_counts_whatever_it_was_for() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-050")
+	_battle(s)
+	_hand(s, 0, ["TR-020", "TR-020", "TA-040", "TA-040"])
+	assert_eq(_play(s, 0, "TR-021", ALPHA), "")
+	assert_eq(engine.stat(s, a, "pwr"), 4000, "two as a price, the card played is not one")
+	assert_eq(_play(s, 0, "TR-022", ALPHA), "")
+	assert_eq(_choose(s, 0, ["TA-040", "TA-040"]), "")
+	assert_eq(engine.stat(s, a, "pwr"), 10000, "two more, and 4000 from the card itself")
+	_hand(s, 1, ["TA-040"])
+	assert_eq(_play(s, 1, "TR-020", ECHO), "")
+	assert_eq(engine.stat(s, a, "pwr"), 10000, "the opponent's do not count")
+	assert_true(s.triggers.is_empty())
+
+
+func test_cards_taken_as_dmg_count_as_discarded() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment.append("TR-050")
+	engine.hand_damage(s, s.player(0), PackedStringArray([s.player(0).hand[0], s.player(0).hand[1]]))
+	assert_eq(s.triggers.size(), 2)
+	engine.fx.fire_triggers(s)
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 4000)
+
+
+func test_dealt_offers_a_hit_on_another_hero_and_that_one_is_quiet() -> void:
+	var s: GameState = _state()
+	s.player(0).assists.append("TR-051")
+	_near(s, ECHO, ALPHA, 0)
+	var f: HeroState = _near(s, FOXTROT, ALPHA, 2)
+	assert_eq(_play(s, 0, "TR-054", ALPHA), "")
+	assert_eq(_choose(s, 0, ECHO), "")
+	assert_eq(s.hero(ECHO).hp, 9)
+	assert_eq(str(_ask(s)["kind"]), "hero")
+	assert_eq(str(_ask(s)["none"]), ALPHA)
+	assert_true(JsonUtil.as_array(_ask(s)["options"]).has(FOXTROT))
+	assert_eq(_told(s, "TR-051"), 0, "told once it does something")
+	assert_eq(_choose(s, 0, FOXTROT), "")
+	assert_eq(f.hp, 9)
+	assert_true(s.pending.is_empty(), "its own DMG sets nothing off")
+	assert_eq(_told(s, "TR-051"), 1)
+	# "May": the hero itself is the no.
+	assert_eq(_play(s, 0, "TR-054", ALPHA), "")
+	assert_eq(_choose(s, 0, ECHO), "")
+	assert_eq(_choose(s, 0, ALPHA), "")
+	assert_eq([s.hero(ALPHA).hp, f.hp, s.hero(ECHO).hp], [10, 9, 8])
+	assert_eq(_told(s, "TR-051"), 1)
+	# Another hero of the player dealing DMG is not the one it is for.
+	_near(s, BRAVO, ECHO, 1)
+	engine.hero_damage(s, s.hero(ECHO), 1, false, BRAVO)
+	engine.fx.fire_triggers(s)
+	assert_true(s.pending.is_empty())
+
+
+func test_dealt_fires_for_each_hero_hit_one_at_a_time() -> void:
+	var s: GameState = _state()
+	s.player(0).assists.append("TR-051")
+	_near(s, ECHO, ALPHA, 0)
+	var f: HeroState = _near(s, FOXTROT, ALPHA, 2)
+	f.hp = 2
+	assert_eq(_play(s, 0, "TR-055", ALPHA), "")
+	assert_eq(s.pending.size(), 1)
+	# Through a save with one answer still to come.
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	assert_eq(_choose(s, 0, FOXTROT), "")
+	assert_true(s.hero(FOXTROT).is_ko())
+	assert_eq(s.pending.size(), 1, "the second hit asks too")
+	assert_false(JsonUtil.as_array(_ask(s)["options"]).has(FOXTROT), "and no longer offers whoever fell")
+	assert_eq(_choose(s, 0, ALPHA), "")
+	assert_true(s.pending.is_empty() and s.triggers.is_empty())
+
+
+func test_dealt_lets_the_hero_step_or_stay() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-052")
+	_near(s, ECHO, ALPHA, 0)
+	assert_eq(_play(s, 0, "TR-054", ALPHA), "")
+	assert_eq(str(_ask(s)["kind"]), "hex")
+	var was: Vector2i = a.hex
+	assert_eq(_choose(s, 0, Hex.to_json(was)), "")
+	assert_eq(a.hex, was)
+	assert_eq(_told(s, "TR-052"), 0)
+	assert_eq(_play(s, 0, "TR-054", ALPHA), "")
+	assert_eq(_choose(s, 0, Hex.to_json(was + Hex.DIRECTIONS[3])), "")
+	assert_eq(a.hex, was + Hex.DIRECTIONS[3])
+	assert_eq(_told(s, "TR-052"), 1)
+
+
+func test_an_optional_answer_without_a_pick_is_a_yes_or_no() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment.append("TR-057")
+	_near(s, ECHO, ALPHA, 0)
+	_hand(s, 0, [])
+	assert_eq(_play(s, 0, "TR-054", ALPHA), "")
+	assert_eq(str(_ask(s)["kind"]), "option")
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(s.player(0).hand.size(), 0)
+	assert_eq(_play(s, 0, "TR-054", ALPHA), "")
+	assert_eq(_choose(s, 0, 0), "")
+	assert_eq(s.player(0).hand.size(), 1)
+
+
+func test_hurt_answers_the_opponents_hit_in_the_battle_phase_once_a_turn() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment.append("TR-053")
+	_near(s, ECHO, ALPHA, 0)
+	assert_eq(_play(s, 1, "TR-054", ECHO), "")
+	assert_eq(s.hero(ALPHA).hp, 9)
+	assert_true(s.pending.is_empty(), "not in the Battle Phase")
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-056", ALPHA), "")
+	assert_eq(s.hero(ALPHA).hp, 8)
+	assert_true(s.pending.is_empty(), "a price it paid itself")
+	engine.hero_damage(s, s.hero(ALPHA), 1, false, ECHO)
+	engine.fx.fire_triggers(s)
+	assert_eq(JsonUtil.as_int(_ask(s)["player"]), 1, "the opponent picks what goes")
+	var cards: int = s.player(1).hand.size()
+	assert_eq(_choose(s, 1, s.player(1).hand[0]), "")
+	assert_eq(s.player(1).hand.size(), cards - 1)
+	engine.hero_damage(s, s.hero(ALPHA), 1, false, ECHO)
+	engine.fx.fire_triggers(s)
+	assert_true(s.pending.is_empty(), "once a turn")
+
+
+func test_what_a_battle_sets_off_waits_for_its_knockback() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-052")
+	_battle(s)
+	_stronger(s, ALPHA)
+	_fight(s, null, true)
+	assert_eq(str(_ask(s)["kind"]), "hex", "the winner may step")
+	assert_true(s.pending_knockbacks.is_empty())
+	assert_gt(Hex.distance(a.hex, s.hero(ECHO).hex), 1, "the loser has flown")
+	assert_eq(s.phase, GameState.PHASE_BATTLE)
+	assert_eq(_choose(s, 0, Hex.to_json(a.hex)), "")
+
+
+func test_nothing_waits_when_no_card_watches() -> void:
+	var s: GameState = _state()
+	engine.hero_damage(s, s.hero(ECHO), 1, false, ALPHA)
+	assert_true(s.triggers.is_empty())
 
 
 func test_the_clock_and_the_bot_answer_the_new_questions() -> void:

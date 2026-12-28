@@ -585,6 +585,20 @@ counts, whatever was played after it (without `NEWEST` only the very last card i
 Power bonus.": the Power of the undone card's stat box goes to SELF until the end of the phase, not what the card's text
 gave (event `power_taken`). `BATTLE: NEGATE_LAST {Haki} NEWEST TAKE`
 
+**Three WHENs that answer something that happened** (a card in play; `GameState.triggers`, `FxRuntime.fire_triggers`):
+
+| WHEN | fires |
+|---|---|
+| `DISCARDED` | once for each card its player discards: by an effect, as a price, in place of DMG, to stop a ring-out's point. A card that is played is not discarded |
+| `DEALT` | once for each hero SELF's hit took HP off, or KO'd. The line of SELF's own card, or of its player's Assist for each of its heroes (`IF FOR {Name}` for one). DMG paid with cards from the hand is none |
+| `HURT` | once for each hit that took HP off SELF. `IF BY_OPP [PHASE <P>]`: only an opponent's doing (not a price it paid, its own side's hit, a mine, terrain), taken in that phase. A hero the hit KO'd has nothing in play to answer with |
+
+They are collected while a move is resolved and answered after it, knockbacks included, before anything else happens; the
+lines one at a time, the player with the initiative first. `ONCE` is once a turn for that card on that hero. `OPTIONAL`
+("may") asks: a line that picks a hero offers SELF for "nobody" (`"none"` in the decision), a `MOVE SELF` its own hex, any
+other line is a yes or no. `QUIET` on a `DAMAGE` ("This DMG doesn't trigger Assists or Equipment"): that DMG sets off no
+`DEALT` and no `HURT` line.
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

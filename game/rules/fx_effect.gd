@@ -25,7 +25,12 @@ extends RefCounted
 ## START (DQ2, 2026-12-09): a card in play whose line fires as the Start phase begins, before anyone picks a hero.
 ## CORE_USED (2026-12-27): fires each time a hero spends a Core or deactivates one: a line of a stage for a hero
 ## standing on it, of the hero's own cards for that hero, of an Assist for its player's heroes. SELF is that hero.
-const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO", "CORE_USED"]
+## DISCARDED, DEALT, HURT (DQ3, 2026-12-28): the player discarded a card; SELF dealt DMG to a hero or KO'd it; SELF
+## took DMG. They wait until everything the move set going is over (GameState.triggers). OPTIONAL on them asks.
+const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO", "CORE_USED",
+	"DISCARDED", "DEALT", "HURT"]
+## Lines of a card in play that answer something that happened: never part of what playing the card does.
+const TRIGGER_WHENS: Array[String] = ["PLAYED", "CORE_USED", "DISCARDED", "DEALT", "HURT"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
@@ -38,7 +43,8 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# 2026-12-27: won, and its hits are not dealt yet (FxRuntime.run_won_first).
 	"WIN_FIRST",
 	# DQ3 (2026-12-28), see docs/fx-keywords.md, "Words that came with DQ3".
-	"SAME_STAGE", "FEWER_STAGES", "QUIET_TURN", "WEARS", "FULL_HP", "IN_START", "WON_LAST_TURN", "FALLEN"]
+	"SAME_STAGE", "FEWER_STAGES", "QUIET_TURN", "WEARS", "FULL_HP", "IN_START", "WON_LAST_TURN", "FALLEN",
+	"FOR", "BY_OPP"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
@@ -50,7 +56,7 @@ const COLORS: Array[String] = ["CYAN", "YELLOW", "PURPLE", "RED", "BLUE", "GREEN
 ## Verb -> [takes a target, number of extra args at least].
 const VERBS: Dictionary[String, Array] = {
 	"BUFF": [true, 2],          # BUFF <target> <STAT> <n> [TURN] [PER <COUNTER> [arg]]
-	"DAMAGE": [true, 1],        # DAMAGE <target> <n|DMG>
+	"DAMAGE": [true, 1],        # DAMAGE <target> <n|DMG> [TRUE] [QUIET]  (QUIET: this DMG sets off no DEALT or HURT line)
 	"HEAL": [true, 1],          # HEAL <target> <n>
 	"MOVE": [true, 1],          # MOVE <target> <n>  (the player picks a hex up to n away)
 	"KNOCKBACK": [true, 1],     # KNOCKBACK <target> <n> [AWAY|TOWARDS]
