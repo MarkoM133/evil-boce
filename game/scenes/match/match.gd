@@ -1732,7 +1732,7 @@ func _end_moment() -> void:
 func _end_words() -> PackedStringArray:
 	var title: String = "DRAW" if state.winner < 0 else ("%s WINS" % hud.player_name(state.winner).to_upper())
 	var why: String = {"ko": "EVERY HERO OF THE OTHER SIDE IS DOWN", "stages": "THREE STAGES CLAIMED", "stages_energy": "MORE ENERGY IN THE STAGES",
-		"surrender": "SURRENDER"}.get(state.result, "")
+		"surrender": "SURRENDER", "points": "FIRST TO %d POINTS" % state.settings.points_to_win}.get(state.result, "")
 	return PackedStringArray([title, why])
 
 

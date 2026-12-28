@@ -30,6 +30,16 @@ const DECISION_PLANT_MINE: String = "plant_mine"
 ## was played, "by": who played it, "guard": the guarding card, "cost": Energy}. Answered with `choose {value: true}`
 ## to pay and stop it, or `pass`.
 const DECISION_STOP: String = "stop_offer"
+## Points (MatchSettings.WIN_POINTS): a hero was rung out and its player may buy the point off: {"hero", "cards": how
+## many it costs, "team": who would score}. Answered with `choose {value: [card ids]}`: that many cards from the hand,
+## or none to let the point go.
+const DECISION_RING_OUT: String = "ring_out"
+
+
+## Points: whether the player asked about a ring-out's point (`d`, a DECISION_RING_OUT) holds the cards it costs.
+func ring_out_can_pay(s: GameState, d: Dictionary) -> bool:
+	var p: PlayerState = s.player(JsonUtil.as_int(d.get("player", -1), -1))
+	return p != null and p.hand.size() >= JsonUtil.as_int(d.get("cards", 0)) and JsonUtil.as_int(d.get("cards", 0)) > 0
 
 var catalog: CardCatalog
 ## Card effects (docs/fx-keywords.md).
@@ -46,6 +56,9 @@ var _fired: Array[Dictionary] = []
 var _mine_hold: int = 0
 ## Meals their cook touched in the roll being applied: core id -> [the hero the table saw get it].
 var _served: Dictionary = {}
+## The heroes thrown in the roll being applied. One of them that leaves the map before the roll is over missed: its
+## ring-out is its own player's doing whatever pushed it (ring_out). Never outlives one call of the engine.
+var _thrown: PackedStringArray = PackedStringArray()
 
 
 func _init(catalog_: CardCatalog) -> void:
@@ -883,6 +896,26 @@ func _apply_decision(s: GameState, m: Move) -> String:
 				return err
 			s.pending.remove_at(offer)
 			_plant_mine(s, who, m.str_arg("core"), m.str_arg("kind"))
+		DECISION_RING_OUT:
+			var need: int = JsonUtil.as_int(d.get("cards", 0))
+			if m.type != Move.CHOOSE:
+				return "discard %d cards to stop the point, or none" % need
+			var cards: PackedStringArray = JsonUtil.as_strings(m.data.get("value", []))
+			if not cards.is_empty() and cards.size() != need:
+				return "it takes %d cards to stop the point (got %d): discard that many, or none" % [need, cards.size()]
+			var p: PlayerState = s.player(who)
+			var left: PackedStringArray = p.hand.duplicate()
+			for cid: String in cards:
+				var at: int = left.find(cid)
+				if at < 0:
+					return "%s is not in your hand" % cid
+				left.remove_at(at)
+			s.pending.pop_front()
+			if cards.is_empty():
+				_score(s, JsonUtil.as_int(d.get("team", -1), -1), MatchSettings.POINTS_RING_OUT, "ring_out", {"hero": str(d.get("hero", ""))})
+			else:
+				hand_damage(s, p, cards, "ring_out")
+				s.event("point_stopped", {"player": who, "hero": str(d.get("hero", "")), "cards": cards.size()})
 		DECISION_DROP_CORE:
 			if m.type != Move.CHOOSE:
 				return "choose the core that falls off"
@@ -1179,6 +1212,10 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 		return "not waiting for a roll"
 	var causes: Dictionary[String, int] = roll_causes(s, o)
 	_note_kicks(s, o)
+	_thrown = PackedStringArray()
+	for r: RollResult in o.results:
+		if r.thrown:
+			_thrown.append(r.ball_id)
 	for x: Dictionary in o.glass_hits:
 		var on_glass: StageState = glass_under(s, s.hero(str(x.get("hero", ""))))
 		if on_glass != null:
@@ -1217,6 +1254,7 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 	_mine_hold -= 1
 	_apply_cores_moved(s, o)
 	_resolve_mines(s, o.core_touches)
+	_thrown = PackedStringArray()
 	_unstack_companions(s)
 	# A thrown hero that never left its start strip (too weak a throw) throws again, as if
 	# nothing happened (Marko 2026-10-26): it may not stay there. The others keep where they
@@ -2397,6 +2435,10 @@ func _continue(s: GameState) -> void:
 			_leave_glass(s, s.hero(st.glass_hero), -1)
 		if not s.pending.is_empty() or not s.pending_knockbacks.is_empty():
 			return
+		# Points are counted when nothing more is asked: what one move set going counts as one moment.
+		_check_points(s)
+		if s.is_over():
+			return
 		match s.phase:
 			GameState.PHASE_SETUP_STAGES:
 				if not _all_stages_placed(s):
@@ -3455,6 +3497,13 @@ func knock_out(s: GameState, h: HeroState) -> void:
 		fell["cores"] = held
 	s.event("ko", fell)
 	_release_stunned_by(s, h)
+	# Points: every KO is worth its points to the other side, whoever's doing it was (its own card's, a mine's).
+	# A ring-out and a KO at once count as the KO alone: the ring-out's point is no longer asked about.
+	if s.settings.points():
+		for i: int in range(s.pending.size() - 1, -1, -1):
+			if str(s.pending[i].get("type", "")) == DECISION_RING_OUT and str(s.pending[i].get("hero", "")) == h.id:
+				s.pending.remove_at(i)
+		_score(s, _other_team(s, h), MatchSettings.POINTS_KO, "ko", {"hero": h.id})
 
 
 ## `by_team`: the team whose ball or knockback put the hero out (-1: nobody's, it fled or its shelter fell).
@@ -3487,7 +3536,12 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 	h.tie_turns = 0
 	h.locked_with = PackedStringArray()
 	_lost_active(s, h)
-	s.event("ring_out", {"hero": h.id, "reason": reason})
+	# Points: the hero its own player threw in this roll missed, whatever sent it out (another thrown ball, a mine).
+	var miss: bool = s.settings.points() and _thrown.has(h.id)
+	var out: Dictionary = {"hero": h.id, "reason": reason}
+	if miss:
+		out["miss"] = true
+	s.event("ring_out", out)
 	_release_stunned_by(s, h)
 	# "If an Opponent's Hero is ringed out in this Battle Phase, draw 1 card": once, for whoever armed it.
 	if s.phase == GameState.PHASE_BATTLE:
@@ -3501,19 +3555,33 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 	# hand the player may discard one instead (the usual damage decision, nothing has to land on
 	# the hero); with none it lands at once. A hero at 1 HP can be knocked out by it.
 	# A warded hero an opponent rang out owes nothing: there is nothing to ask.
-	if s.player(h.owner).hand.is_empty() or warded_from(s, h, by_team):
+	# Points (Marko 2026-12-28): that is what a miss costs. Any other ring-out costs no DMG: it is a point for the
+	# other side, which the hero's player may buy off with `ring_out_cards` cards from the hand.
+	if s.settings.points() and not miss:
+		# With too few cards in the hand its player is asked all the same and can only let the point go: the point is
+		# theirs to see, and a KO that comes with the ring-out (a mine's DMG in the same roll) takes its place.
+		if s.settings.ring_out_cards <= 0:
+			_score(s, _other_team(s, h), MatchSettings.POINTS_RING_OUT, "ring_out", {"hero": h.id})
+		else:
+			_ask_ring_out(s, {"type": DECISION_RING_OUT, "player": h.owner, "hero": h.id, "cards": s.settings.ring_out_cards,
+				"team": _other_team(s, h), "ring_out": true})
+	elif s.player(h.owner).hand.is_empty() or warded_from(s, h, by_team):
 		hero_damage(s, h, RING_OUT_DAMAGE, false, "ring_out")
 	else:
-		# Ring-outs waiting together are paid one by one, the player with the initiative first (Marko 2026-12-25).
-		var at: int = s.pending.size()
-		for i: int in s.pending.size():
-			var q: Dictionary = s.pending[i]
-			if JsonUtil.as_bool(q.get("ring_out", false)) \
-					and _turn_rank(s, JsonUtil.as_int(q.get("player", -1), -1)) > _turn_rank(s, h.owner):
-				at = i
-				break
-		s.pending.insert(at, {"type": DECISION_DAMAGE, "player": h.owner, "winner": "", "by": "ring_out",
+		_ask_ring_out(s, {"type": DECISION_DAMAGE, "player": h.owner, "winner": "", "by": "ring_out",
 			"amount": RING_OUT_DAMAGE, "targets": [h.id], "min_hero": 0, "ring_out": true})
+
+
+## Ring-outs waiting together are answered one by one, the player with the initiative first (Marko 2026-12-25).
+func _ask_ring_out(s: GameState, d: Dictionary) -> void:
+	var who: int = JsonUtil.as_int(d.get("player", -1), -1)
+	var at: int = s.pending.size()
+	for i: int in s.pending.size():
+		var q: Dictionary = s.pending[i]
+		if JsonUtil.as_bool(q.get("ring_out", false)) and _turn_rank(s, JsonUtil.as_int(q.get("player", -1), -1)) > _turn_rank(s, who):
+			at = i
+			break
+	s.pending.insert(at, d)
 
 
 ## How many seats after the one with the initiative `slot` comes this turn (0: it has the initiative).
@@ -4463,6 +4531,7 @@ func _end_phase(s: GameState) -> void:
 			if name == "stun":
 				h.stun_by = ""
 	_check_win(s)
+	_check_points(s)
 	if s.is_over():
 		return
 	_expire_temp_evolutions(s)
@@ -4470,6 +4539,7 @@ func _end_phase(s: GameState) -> void:
 	_expire_clouds(s)
 	_expire_walls(s)
 	_drop_tokens(s)
+	_return_fallen(s)
 	s.event("turn_end")
 	s.turn += 1
 	s.initiative = _next_slot(s, s.initiative)
@@ -4561,6 +4631,8 @@ func _check_claims(s: GameState) -> void:
 			st.claimed_heroes = _claimers_on(s, st, claimer)
 			st.terrain_until_turn = s.turn + 1
 			s.event("stage_claimed", {"stage": st.id, "player": claimer, "heroes": Array(st.claimed_heroes)})
+			if s.settings.points():
+				_score(s, s.team_of(claimer), MatchSettings.POINTS_STAGE, "stage", {"stage": st.id})
 
 
 ## The heroes of the side of `slot` that stand on a stage: who took it, for its flag.
@@ -4742,6 +4814,8 @@ func _claim_by_energy(s: GameState) -> void:
 			st.claimed_heroes = _claimers_on(s, st, slot)
 			st.terrain_until_turn = s.turn + 1
 			s.event("stage_claimed", {"stage": st.id, "player": slot, "energy": st.progress[slot], "heroes": Array(st.claimed_heroes)})
+			if s.settings.points():
+				_score(s, s.team_of(slot), MatchSettings.POINTS_STAGE, "stage", {"stage": st.id})
 			break
 
 
@@ -4912,8 +4986,67 @@ func claimed_count(s: GameState, slot: int) -> int:
 	return n
 
 
+## Points (MatchSettings.WIN_POINTS): `amount` points for `team`; `what` names the hero or the stage they are for.
+## Points are never taken back (Marko 2026-12-28). Who has won is looked at when nothing more is asked
+## (_check_points), so that everything one move set going is in.
+func _score(s: GameState, team: int, amount: int, by: String, what: Dictionary) -> void:
+	if team < 0 or amount <= 0:
+		return
+	var x: Dictionary = {"turn": s.turn, "team": team, "amount": amount, "by": by}
+	x.merge(what)
+	s.points.append(x)
+	var said: Dictionary = {"team": team, "amount": amount, "by": by, "total": s.points_of(team)}
+	said.merge(what)
+	s.event("points", said)
+
+
+## Points: a side that has reached `points_to_win` and has more points than every other side has won. With the
+## sides level at or over it the match goes on until one leads (Marko 2026-12-28). Nothing is decided while a
+## ring-out's point may still be bought off.
+func _check_points(s: GameState) -> void:
+	if s.is_over() or not s.settings.points():
+		return
+	for d: Dictionary in s.pending:
+		if str(d.get("type", "")) == DECISION_RING_OUT:
+			return
+	var best: int = -1
+	var most: int = -1
+	var level: bool = false
+	var teams: Dictionary[int, bool] = {}
+	for p: PlayerState in s.players:
+		if p.surrendered or teams.has(p.team):
+			continue
+		teams[p.team] = true
+		var has: int = s.points_of(p.team)
+		if has > most:
+			most = has
+			best = p.team
+			level = false
+		elif has == most:
+			level = true
+	if most < s.settings.points_to_win or level:
+		return
+	for p: PlayerState in s.players:
+		if p.team == best and not p.surrendered:
+			_end_match(s, p.slot, "points")
+			return
+
+
+## Points: the heroes knocked out this turn come back as it ends: in their start zone, as the base hero with all its
+## HP (the KO took its evolutions, Equipment and cores). They may be activated in the turn that follows.
+func _return_fallen(s: GameState) -> void:
+	if not s.settings.points():
+		return
+	for h: HeroState in s.heroes:
+		if h.is_ko():
+			h.zone = HeroState.ZONE_STRIP
+			h.hp = maxi(max_hp(s, h), 1)
+			s.event("revived", {"hero": h.id, "hp": h.hp, "returned": true})
+
+
+## The classic win (MatchSettings.WIN_CLASSIC). A match on points is decided by _check_points.
 func _check_win(s: GameState) -> void:
-	if s.is_over():
+	if s.is_over() or s.settings.points():
 		return
 	var winners: PackedInt32Array = PackedInt32Array()
 	var teams_alive: Dictionary[int, bool] = {}

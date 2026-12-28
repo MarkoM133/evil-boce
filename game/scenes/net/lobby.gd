@@ -448,7 +448,7 @@ func _fill_matches() -> void:
 			_fill_matches())
 		h.add_child(drop)
 	var now: int = int(Time.get_unix_time_from_system())
-	var why: Dictionary = {"ko": "All heroes KO", "stages": "Stages claimed", "stages_energy": "More energy", "surrender": "Surrender", "draw": "Draw"}
+	var why: Dictionary = {"ko": "All heroes KO", "stages": "Stages claimed", "stages_energy": "More energy", "surrender": "Surrender", "draw": "Draw", "points": "Points"}
 	for m: Dictionary in played:
 		var names: PackedStringArray = JsonUtil.as_strings(m.get("names", []))
 		var mine: int = names.find(me)

@@ -11,7 +11,7 @@ const LOBBY_SCENE: String = "res://scenes/net/lobby.tscn"
 ## Set by the lobby: the host picks a replay to watch together, streamed to the table.
 static var for_host: NetHost
 const RESULTS: Dictionary = {"ko": "all heroes KO", "stages": "stages claimed", "deckout": "deck-out",
-	"surrender": "surrender", "draw": "draw"}
+	"surrender": "surrender", "draw": "draw", "points": "points"}
 
 ## [button, filter]; see `matches`.
 const FILTERS: Array[Array] = [["ALL", ""], ["ONLINE", "online"], ["BOTS", "bot"], ["NOT FINISHED", "open"]]

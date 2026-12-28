@@ -1,0 +1,92 @@
+{
+ "name": "Points (2026-12-28): a card that brings a KO'd hero back is not played in a match on points (the hero comes back by itself)",
+ "steps": [
+  {
+   "setup": {
+    "seed": 1,
+    "settings": {
+     "win_rule": "points"
+    }
+   }
+  },
+  {
+   "move": {
+    "type": "mulligan",
+    "player": 0,
+    "keep": true
+   }
+  },
+  {
+   "move": {
+    "type": "mulligan",
+    "player": 1,
+    "keep": true
+   }
+  },
+  {
+   "set": {
+    "heroes.p0:TA-001.zone": "map",
+    "heroes.p0:TA-001.hex": [
+     4,
+     8
+    ],
+    "heroes.p1:TB-002.zone": "map",
+    "heroes.p1:TB-002.hex": [
+     10,
+     2
+    ],
+    "players.p0.hand": [
+     "TG-001",
+     "TG-001"
+    ],
+    "players.p0.energy": 5,
+    "initiative": 0
+   }
+  },
+  {
+   "move": {
+    "type": "select",
+    "player": 0,
+    "hero": "p0:TA-001",
+    "roll": false
+   }
+  },
+  {
+   "move": {
+    "type": "select",
+    "player": 1,
+    "hero": "p1:TB-002",
+    "roll": false
+   }
+  },
+  {
+   "expect": {
+    "phase": "preroll",
+    "to_act": 0
+   }
+  },
+  {
+   "set": {
+    "heroes.p0:TA-002.zone": "ko",
+    "heroes.p0:TA-002.hp": 0
+   }
+  },
+  {
+   "move": {
+    "type": "play_card",
+    "player": 0,
+    "card": "TG-001"
+   },
+   "error": "points"
+  },
+  {
+   "expect": {
+    "heroes.p0:TA-002.zone": "ko",
+    "players.p0.hand": [
+     "TG-001",
+     "TG-001"
+    ]
+   }
+  }
+ ]
+}

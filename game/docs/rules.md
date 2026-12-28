@@ -648,6 +648,53 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
   (ACTIVATE_CORE).
 - Scenarios 107 and 108, `tests/test_core_mines.gd`.
 
+## Points (`MatchSettings.win_rule = "points"`; decided and built 2026-12-28; the rule of Standard)
+
+`MatchSettings.new()` keeps the classic win (`win_rule = "classic"`: `stages_to_win` stages, or every hero of the other
+side knocked out), so old saves, replays and the scenario tests play as they did; `standard()` plays for points. In a
+match on points `_check_win` does nothing and `_check_points` decides.
+
+- **What scores.** A claimed stage `POINTS_STAGE` (3), a KO `POINTS_KO` (2), a ring-out `POINTS_RING_OUT` (1). The
+  points always go to the other side of the stage's claimer or of the hero's player, whoever's doing the KO or the
+  ring-out was (its own card's, a mine's, its own team's ball). They are kept in `GameState.points`
+  (`{turn, team, amount, by, hero | stage}`), counted by `points_of(team)` and never taken back. Event
+  `points {team, amount, by, total, hero | stage}`.
+- **The end.** A side with `points_to_win` (9) or more and more than every other side wins: result `"points"`. It is
+  looked at when nothing more is asked (`_continue`, and as the End phase ends), so everything one move set going
+  counts as one moment: both sides over the line and level, the match goes on until one leads. Nothing is decided
+  while a ring-out's point may still be bought off.
+- **A KO** takes the hero's evolutions, Equipment and cores as ever; the hero is out (`ZONE_KO`) for the rest of the
+  turn and comes back as the turn ends (`_return_fallen`, the last thing of the End phase): in its start zone, the base
+  hero with all its HP. Event `revived {hero, hp, returned: true}`. It may be activated in the turn that follows. No
+  side is ever out of the match for having every hero down.
+- **A ring-out costs no DMG.** The hero's player gets the decision `ring_out {player, hero, cards, team}`
+  (`RulesEngine.DECISION_RING_OUT`), answered with `choose {value: [card ids]}`: exactly `ring_out_cards` (3) cards
+  from the hand stop the point (events `hand_damage {by: "ring_out"}`, `point_stopped {player, hero, cards}`); none
+  lets it go. With fewer cards in the hand the player is asked all the same and can only let it go. With
+  `ring_out_cards = 0` nobody is asked and the point counts at once. The move timer lets the point go. Ring-outs
+  waiting together are answered in turn order, as before.
+- **A miss.** A hero thrown in the roll being applied (`RollResult.thrown`) that leaves the map before that roll is
+  over missed, whatever sent it out: its own throw, another thrown ball, a mine it set off. The `ring_out` event says
+  `miss: true`, nobody scores, and it costs what a ring-out always cost: 1 DMG or a card (`damage` decision with
+  `ring_out: true`). Paid with the last HP it is a KO, and that scores. A hero that was not thrown in that roll is
+  never a miss, not even its own side's second hero pushed out by its own ball.
+- **Ring-out and KO at once** are the KO alone: a hero kept at 0 HP by its form that leaves the map is knocked out
+  with no ring-out asked, and a KO that reaches a hero whose ring-out is still being asked about (a mine's DMG in
+  the same roll) drops that decision.
+- **Cards that bring a KO'd hero back** (`REVIVE`) are not played in a match on points (`first_error`): the hero
+  comes back by itself. They wait for a new effect.
+- The bot lets a ring-out's point go unless it would lose it the match (Hard: or the table looks better without
+  the cards); `evaluate` counts a point as a third of a claimed stage.
+- Tests: scenarios 112 to 117, `tests/test_points.gd`.
+
+Read this way where the rule says nothing else:
+
+- The miss is about the roll, not the turn: a thrown hero that loses a battle later in the same turn and is knocked
+  off the map is an ordinary ring-out, a point for the other side.
+- A blast the table did not throw itself (a mine set off outside the table's own run of the roll, with physics
+  knockback) flies after the roll is over: a thrown hero it sends out then is an ordinary ring-out.
+- A hero that falls in the End phase (fire, a hero marked to go down) comes back in that same End phase.
+
 ## The card rework of 2026-12-26 (built 2026-12-27)
 
 The words are in `fx-keywords.md` ("Words that came with the card rework"), the tests in `tests/test_rework_fx.gd`,

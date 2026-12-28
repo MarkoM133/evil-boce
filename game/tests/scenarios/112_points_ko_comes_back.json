@@ -1,0 +1,29 @@
+{
+  "name": "Points (2026-12-28): a KO is 2 points for the other side and never ends the match; the hero is out for the rest of the turn and comes back in its start zone with all its HP as the turn ends, free to be activated in the next one",
+  "steps": [
+    {"setup": {"seed": 1, "settings": {"win_rule": "points"}}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8], "heroes.p0:TA-001.hp": 3,
+      "heroes.p0:TA-002.zone": "ko", "heroes.p0:TA-002.hp": 0,
+      "heroes.p0:TA-003.zone": "ko", "heroes.p0:TA-003.hp": 0,
+      "heroes.p1:TB-002.zone": "map", "heroes.p1:TB-002.hex": [6, 8]
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-002"}, "error": "KO"},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"move": {"type": "damage_to", "player": 0, "target": "p0:TA-001"}},
+    {"expect": {
+      "turn": 2, "phase": "start", "winner": -1, "result": "",
+      "points": {"$size": 1},
+      "points.0.team": 1, "points.0.amount": 2, "points.0.by": "ko", "points.0.hero": "p0:TA-001", "points.0.turn": 1,
+      "heroes.p0:TA-001.zone": "strip", "heroes.p0:TA-001.hp": 10,
+      "heroes.p0:TA-002.zone": "strip", "heroes.p0:TA-003.zone": "strip"
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": true}}
+  ]
+}

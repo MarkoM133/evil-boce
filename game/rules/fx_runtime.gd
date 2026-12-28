@@ -2210,6 +2210,10 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if worn.size() > 1:
 				return {"player": player, "kind": "card", "options": worn, "prompt": "Which Equipment comes off"}
 		"REVIVE":
+			# Points: a knocked-out hero comes back by itself as the turn ends; these cards wait for a new effect
+			# (Marko 2026-12-28).
+			if s.settings.points():
+				return {"error": "not in a match on points: a KO'd hero comes back by itself"}
 			var fallen: Array[HeroState] = _fallen(s, player)
 			if fallen.is_empty():
 				return {"error": "no KO'd hero to revive"}

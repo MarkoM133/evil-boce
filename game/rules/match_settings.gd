@@ -56,6 +56,16 @@ var mode: String = "standard"
 var stage_claim: String = CLAIM_STAY
 ## Energy that claims a stage with CLAIM_ENERGY.
 var stage_goal: int = 14
+## How the match is won. WIN_CLASSIC (GDD 10, the game until 2026-12-28): `stages_to_win` stages, or every hero of
+## the other side knocked out. WIN_POINTS (Marko 2026-12-28): the first side to `points_to_win`; a stage is worth
+## POINTS_STAGE, a KO POINTS_KO and a ring-out POINTS_RING_OUT, always to the other side of the hero's player, and a
+## knocked-out hero comes back (docs/rules.md, "Points"). `new()` keeps the classic win (old saves and replays, the
+## scenario tests); Standard plays for points.
+var win_rule: String = WIN_CLASSIC
+var points_to_win: int = 9
+## Points: cards from the hand that buy off a ring-out's point (with fewer in the hand it cannot be bought off;
+## 0: never).
+var ring_out_cards: int = 3
 
 const CORES_WORN: String = "worn"
 const CORES_SPENT: String = "spent"
@@ -94,6 +104,12 @@ const CORE_STAGE_GAP_SMALL: int = 1
 const CORE_FREE_ROWS_17: int = 3
 const CORE_FREE_ROWS_15: int = 2
 
+const WIN_CLASSIC: String = "classic"
+const WIN_POINTS: String = "points"
+const POINTS_STAGE: int = 3
+const POINTS_KO: int = 2
+const POINTS_RING_OUT: int = 1
+
 const CLAIM_STAY: String = "stay"
 const CLAIM_ENERGY: String = "energy"
 ## The shared ring (Marko 2026-11-10; Standard's rule since that day, until they have
@@ -118,6 +134,11 @@ func core_cap() -> int:
 	return core_carry if spent_cores() else core_slots
 
 
+## True when the match is played for points (WIN_POINTS).
+func points() -> bool:
+	return win_rule == WIN_POINTS
+
+
 ## True with the energy variant of stage claims.
 func energy_claims() -> bool:
 	return stage_claim == CLAIM_ENERGY or stage_claim == CLAIM_RING
@@ -139,6 +160,8 @@ static func standard() -> MatchSettings:
 	s.stage_claim = CLAIM_RING
 	# Spent cores are the rule since 2026-12-27 (Marko); the worn ones of the decks are an option.
 	s.core_rules = CORES_SPENT
+	# Points are the rule since 2026-12-28 (Marko); the classic win is an option.
+	s.win_rule = WIN_POINTS
 	return s
 
 
@@ -151,7 +174,7 @@ const MODES: Array[String] = ["standard", "fast", "chaos", "bo3", "draft", "cust
 const LOCKED_MODES: Array[String] = ["fast", "chaos", "bo3", "draft"]
 const LOCKED_LINE: String = "Not yet: this mode comes back later. Standard is the one being made now."
 const MODE_LINES: Dictionary[String, String] = {
-	"standard": "A 23 × 23 map, three stages to win, stages claimed with energy, no timer.",
+	"standard": "A 23 × 23 map, first to 9 points: a stage 3, a KO 2, a ring-out 1. No timer.",
 	"fast": "30 seconds a move, 20 cards, two stages to win, a 17 × 17 map.",
 	"chaos": "Random heroes and decks, random stages and cores dropped on a random map.",
 	"bo3": "Best of 3: first to two wins. The loser starts the next game; stages are picked again.",
@@ -260,6 +283,9 @@ func to_dict() -> Dictionary:
 		"mode": mode,
 		"stage_claim": stage_claim,
 		"stage_goal": stage_goal,
+		"win_rule": win_rule,
+		"points_to_win": points_to_win,
+		"ring_out_cards": ring_out_cards,
 	}
 
 
@@ -293,4 +319,7 @@ static func from_dict(d: Dictionary) -> MatchSettings:
 	s.mode = str(d.get("mode", s.mode))
 	s.stage_claim = str(d.get("stage_claim", s.stage_claim))
 	s.stage_goal = JsonUtil.as_int(d.get("stage_goal", s.stage_goal), s.stage_goal)
+	s.win_rule = str(d.get("win_rule", s.win_rule))
+	s.points_to_win = JsonUtil.as_int(d.get("points_to_win", s.points_to_win), s.points_to_win)
+	s.ring_out_cards = JsonUtil.as_int(d.get("ring_out_cards", s.ring_out_cards), s.ring_out_cards)
 	return s

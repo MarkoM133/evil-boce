@@ -2,7 +2,7 @@ extends SceneTree
 ## Bot-against-bot matches through the rules engine alone (no scene, no physics: grid knockback
 ## and the analytic roll of tests/test_bot.gd), counting how a rule change shifts the game.
 ## godot_console --headless --path game -s res://tools/bot_games.gd -- [--games=20] [--seed=1]
-##     [--level=hard] [--max-turns=60] [--fixtures] [--claim=stay|energy|ring] [--goal=14] [--report=<file.json>] [--force=<card id>]
+##     [--level=hard] [--max-turns=60] [--fixtures] [--claim=stay|energy|ring] [--goal=14] [--win=points|classic] [--report=<file.json>] [--force=<card id>]
 ##     [--drafts[=<id prefix>]] [--against=<path of another bot.gd>]
 ## Random decks from the shared folder's cards (`--fixtures`: the test fixtures). Reports, over
 ## all games: hero damage taken and from what (battle, wall, trap, card), cards discarded for
@@ -34,7 +34,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var opts: Dictionary[String, String] = {"games": "20", "seed": "1", "level": "hard", "max-turns": "60", "fixtures": "0",
-		"claim": MatchSettings.CLAIM_RING, "goal": "14"}
+		"claim": MatchSettings.CLAIM_RING, "goal": "14", "win": MatchSettings.WIN_POINTS}
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
 			opts[arg.substr(2, arg.find("=") - 2)] = arg.substr(arg.find("=") + 1)
@@ -120,7 +120,7 @@ func _run() -> void:
 				state_then = _rng.state
 			else:
 				_rng.state = state_then
-		var r: Dictionary = _game(catalog, level, int(opts["max-turns"]), claim, goal)
+		var r: Dictionary = _game(catalog, level, int(opts["max-turns"]), claim, goal, opts["win"])
 		if _against != null and JsonUtil.as_int(r["winner"]) >= 0 and not str(r["result"]).is_empty():
 			if JsonUtil.as_int(r["winner"]) == _new_seat:
 				new_won += 1
@@ -231,12 +231,13 @@ func _decks(catalog: CardCatalog) -> Array:
 
 
 ## One match; counts from its log.
-func _game(catalog: CardCatalog, level: Bot.Level, max_turns: int, claim: String, goal: int) -> Dictionary:
+func _game(catalog: CardCatalog, level: Bot.Level, max_turns: int, claim: String, goal: int, win: String = MatchSettings.WIN_POINTS) -> Dictionary:
 	var engine := RulesEngine.new(catalog)
 	var settings: MatchSettings = MatchSettings.standard()
 	settings.knockback = "grid"
 	settings.stage_claim = claim
 	settings.stage_goal = goal
+	settings.win_rule = win
 	settings.manual_setup = true
 	settings.resolve_map(_rng, GameSettings.MAP_SIZES)
 	var seed_: int = _rng.randi()

@@ -29,6 +29,8 @@ const MINE_COST: Dictionary[String, float] = {"spikes": 14.0, "bomb": 16.0, "bla
 ## and falls off with the hero, so it is worth little more than the wait for a better moment.
 const CORE_WORN: float = 4.0
 const CORE_SPENT: float = 1.0
+## Points: what one point is worth to evaluate (a claimed stage, 3 points, is worth 30).
+const POINT_WORTH: float = 10.0
 
 var level: Level = Level.EASY
 var rng := RandomNumberGenerator.new()
@@ -110,7 +112,8 @@ func evaluate(engine: RulesEngine, s: GameState, slot: int) -> float:
 	for h: HeroState in s.heroes:
 		var sign: float = 1.0 if s.team_of(h.owner) == team else -1.0
 		if h.is_ko():
-			score -= sign * 40.0
+			# On points it is back as the turn ends: what it cost is in the points.
+			score -= sign * (10.0 if s.settings.points() else 40.0)
 			continue
 		score += sign * (h.hp + h.cores.size() * core + (h.evolutions.size() + (0 if h.temp_evo.is_empty() else 1)) * 5.0)
 		for cid: String in h.equipment:
@@ -123,6 +126,9 @@ func evaluate(engine: RulesEngine, s: GameState, slot: int) -> float:
 			score += sign * (_worth(engine, cid) - 0.5)
 		if p.deck.is_empty():
 			score -= sign * 3.0
+		# Points: a stage is worth 30 above, so a point is worth a third of it (a stage is 3 of them).
+		if s.settings.points():
+			score += sign * (s.points_of(p.team) - engine.claimed_count(s, p.slot) * MatchSettings.POINTS_STAGE) * POINT_WORTH
 		if s.settings.energy_claims():
 			score += sign * _energy_value(engine, s, p)
 	score += _shelter_value(engine, s, team)
@@ -397,6 +403,8 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 			if stopped != null and (through == null or evaluate(engine, stopped, slot) > evaluate(engine, through, slot)):
 				return stop
 			return Move.make(Move.PASS, slot)
+		RulesEngine.DECISION_RING_OUT:
+			return _ring_out_answer(engine, s, slot, d)
 		RulesEngine.DECISION_DAMAGE:
 			return _damage_split(engine, s, slot, d)
 		RulesEngine.DECISION_STAGE_ENERGY:
@@ -436,6 +444,27 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 				return _best(engine, s, slot, moves)
 			return moves[rng.randi_range(0, moves.size() - 1)]
 	return null
+
+
+## Points: a hero of the bot's was rung out. It lets the point go unless that point would lose it the match, or it
+## holds more cards than it will get to play (Hard: the cheapest cards go, and only when the table looks better so).
+func _ring_out_answer(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Move:
+	var keep: Move = Move.make(Move.CHOOSE, slot, {"value": []})
+	if not engine.ring_out_can_pay(s, d):
+		return keep
+	var hand: Array = Array(s.player(slot).hand)
+	hand.sort_custom(func(a: String, b: String) -> bool: return _worth(engine, a) < _worth(engine, b))
+	var pay: Move = Move.make(Move.CHOOSE, slot, {"value": hand.slice(0, JsonUtil.as_int(d.get("cards", 0)))})
+	var their: int = JsonUtil.as_int(d.get("team", -1), -1)
+	if s.points_of(their) + MatchSettings.POINTS_RING_OUT >= s.settings.points_to_win and s.points_of(their) >= s.points_of(s.team_of(slot)):
+		return pay
+	if not hard():
+		return keep
+	var paid: GameState = _try(engine, s, pay)
+	var let_go: GameState = _try(engine, s, keep)
+	if paid != null and (let_go == null or evaluate(engine, paid, slot) > evaluate(engine, let_go, slot)):
+		return pay
+	return keep
 
 
 ## Cards put away for DMG before a won hit: only when that knocks out whoever the loser puts the hit on, with as many

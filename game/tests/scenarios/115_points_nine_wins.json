@@ -1,0 +1,39 @@
+{
+  "name": "Points (2026-12-28): the first side to 9 wins, counted when nothing more is asked. Both there at once and level: the match goes on until one side leads",
+  "steps": [
+    {"setup": {"seed": 1, "settings": {"win_rule": "points"}}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {"initiative": 0}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 10],
+      "heroes.p0:TA-002.zone": "map", "heroes.p0:TA-002.hex": [8, 6],
+      "heroes.p1:TB-001.zone": "map", "heroes.p1:TB-001.hex": [4, 5],
+      "points": [
+        {"turn": 1, "team": 0, "amount": 8, "by": "stage", "stage": "stage:p0:1"},
+        {"turn": 1, "team": 1, "amount": 8, "by": "stage", "stage": "stage:p1:1"}
+      ]
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": true}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"pass_round": true},
+    {"move": {"type": "aim", "player": 0, "dir": [0, -1], "power": 1.0}},
+    {"roll": {"thrower": "p0:TA-001", "results": [
+      {"ball": "p0:TA-001", "thrown": true, "end_area": 0, "end_hex": [4, 6]},
+      {"ball": "p0:TA-002", "end_area": 1, "ring_out": true, "end_hex": [8, 0]},
+      {"ball": "p1:TB-001", "end_area": 1, "ring_out": true, "end_hex": [4, 0]}
+    ]}},
+    {"expect": {"pending": {"$size": 2}, "pending.0.player": 0, "pending.0.hero": "p0:TA-002", "pending.0.team": 1, "pending.1.player": 1}},
+    {"move": {"type": "choose", "player": 0, "value": []}},
+    {"expect": {"points": {"$size": 3}, "points.2.team": 1, "winner": -1, "phase": "roll"}},
+    {"move": {"type": "choose", "player": 1, "value": []}},
+    {"move": {"type": "pass", "player": 0}},
+    {"expect": {"points": {"$size": 4}, "points.3.team": 0, "winner": -1, "result": "", "phase": "postroll"}},
+    {"set": {"points": [
+      {"turn": 1, "team": 0, "amount": 10, "by": "stage", "stage": "stage:p0:1"},
+      {"turn": 1, "team": 1, "amount": 9, "by": "stage", "stage": "stage:p1:1"}
+    ]}},
+    {"pass_round": true},
+    {"expect": {"phase": "over", "winner": 0, "result": "points"}}
+  ]
+}

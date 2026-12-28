@@ -18,7 +18,11 @@ const MAP_INFO: Dictionary[int, Array] = {
 	MatchSettings.MAP_RANDOM: ["ANY", "Drawn when the match starts. Chaos plays this way."],
 }
 ## The rules shown big at the top of MATCH RULES (Marko 2026-11-11, M1): the ones a Standard match really changes.
-const MAIN_RULES: Array[String] = ["stage_claim", "stage_goal", "stages_to_win", "timer_seconds"]
+## How the match is won, and what it takes, come first (2026-12-28).
+func main_rules() -> Array[String]:
+	return ["win_rule", "points_to_win" if settings.points() else "stages_to_win", "stage_goal", "timer_seconds"]
+
+
 ## Rules of the modes not offered now (MatchSettings.LOCKED_MODES): shown only when changed (a remembered custom).
 const HIDDEN_RULES: Array[String] = ["series_wins", "deck_size"]
 ## The foot under the rules: two lines of its font, always (the window keeps its height as the mouse moves).
@@ -35,6 +39,11 @@ const SHORT_WHAT: Dictionary[String, String] = {
 ## The panel: columns of [section, rows]; a row is [setting, name, what it does, the values offered].
 const COLUMNS: Array = [
 	[
+		["WIN", [
+			["win_rule", "Win", "Points: the first side to the points below. A claimed stage is 3, a KO 2, a ring-out 1, and a knocked-out hero comes back as the turn ends. Classic (the rule before 2026-12-28): three stages, or every hero of the other side knocked out.", [MatchSettings.WIN_POINTS, MatchSettings.WIN_CLASSIC]],
+			["points_to_win", "Points to win", "The first side to this many points wins. Both there at once: the one with more; level, the match goes on.", [5, 7, 9, 11, 13]],
+			["ring_out_cards", "Ring-out cards", "Cards a player may discard to stop the point for a ring-out of its hero. Never: the point always counts.", [0, 1, 2, 3, 4, 5]],
+		]],
 		["HEROES", [
 			["range_delta", "Hero range", "Added to every hero's printed range. Lowered, it never drops below 2.", [-2, -1, 0, 1, 2]],
 			["core_slots", "Cores per hero", "How many cores from the decks one hero can wear; 0 plays without cores. Spent cores have their own row under Stages & Cores.", [0, 1, 2, 3, 4, 5]],
@@ -53,7 +62,7 @@ const COLUMNS: Array = [
 	[
 		["STAGES & CORES", [
 			["manual_setup", "Placement", "Who puts the stages and cores on the map before the first turn.", [true, false]],
-			["stages_to_win", "Stages to win", "Stages a player must hold at once to win.", [2, 3, 4]],
+			["stages_to_win", "Stages to win", "Classic: stages a player must hold at once to win.", [2, 3, 4]],
 			["stage_claim", "Stage claims", "Shared ring: each stage has one ring of places for both sides. The energy left at the end of the turn goes into the stage under your hero: it fills the empty places, then takes the other side's, and the whole ring claims the stage. Separate (the rule before 2026-11-10): each side fills its own and the first to the goal claims it. In both, the other side knocking your last hero off the stage costs you half your energy there. Stay (the first rule): two turns in a row on a stage, two heroes on it, or the battle there won.", [MatchSettings.CLAIM_RING, MatchSettings.CLAIM_ENERGY, MatchSettings.CLAIM_STAY]],
 			["core_rules", "Cores", "Spent: eight open cores lie on the table for everyone, +3000 Power, +3 DMG, +3 KB or +2 energy; a hero carries two and spends one when it needs it. From the decks (the rule before 2026-12-27): every player brings cores and a hero wears them.", [MatchSettings.CORES_SPENT, MatchSettings.CORES_WORN]],
 			["core_carry", "Cores carried", "Spent cores: how many one hero can carry; 0 plays without cores.", [0, 1, 2, 3]],
@@ -125,6 +134,10 @@ func applies(key: String) -> bool:
 			return not settings.spent_cores()
 		"core_carry", "core_bochet", "core_mines":
 			return settings.spent_cores()
+		"points_to_win", "ring_out_cards":
+			return settings.points()
+		"stages_to_win":
+			return not settings.points()
 	return true
 
 
@@ -149,6 +162,10 @@ static func value_text(key: String, v: Variant) -> String:
 		"timer_seconds":
 			var t: int = JsonUtil.as_int(v)
 			return "OFF" if t <= 0 else "%d S" % t
+		"win_rule":
+			return "POINTS" if str(v) == MatchSettings.WIN_POINTS else "CLASSIC"
+		"ring_out_cards":
+			return "NEVER" if JsonUtil.as_int(v) <= 0 else str(JsonUtil.as_int(v))
 		"stage_claim":
 			return "SEPARATE" if str(v) == MatchSettings.CLAIM_ENERGY else ("SHARED RING" if str(v) == MatchSettings.CLAIM_RING else "STAY")
 	return str(v)
@@ -535,12 +552,13 @@ func _fill_rules() -> void:
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 12)
 	_rules_body.add_child(grid)
-	for key: String in MAIN_RULES:
+	var main: Array[String] = main_rules()
+	for key: String in main:
 		grid.add_child(_rule_tile(key, JsonUtil.as_array(rows[key])))
 	var rest: Array[String] = []
 	var rest_changed: int = 0
 	for key: String in rows:
-		if MAIN_RULES.has(key) or not applies(key) or (HIDDEN_RULES.has(key) and settings.get(key) == standard_value(key)):
+		if main.has(key) or not applies(key) or (HIDDEN_RULES.has(key) and settings.get(key) == standard_value(key)):
 			continue
 		rest.append(key)
 		if settings.get(key) != standard_value(key):

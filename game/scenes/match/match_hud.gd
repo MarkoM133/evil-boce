@@ -499,6 +499,9 @@ var damage_cards: PackedInt32Array = PackedInt32Array()
 ## Which hit the picks belong to (slot, hitter, targets): a new hit starts with nothing picked,
 ## a band passing over the same hit keeps them.
 var _damage_key: String = ""
+## Points: the hand cards (by position) picked to stop a ring-out's point, and the ring-out they were picked for.
+var _ring_pick: PackedInt32Array = PackedInt32Array()
+var _ring_pick_key: String = ""
 ## The energy claim variant: the split being set in the End phase box (stage id -> energy), and
 ## the decision it belongs to.
 var energy_split: Dictionary = {}
@@ -4321,6 +4324,9 @@ func _refresh_dialog() -> void:
 	if str(d.get("type", "")) == RulesEngine.DECISION_STOP:
 		_stop_dialog(d, who)
 		return
+	if str(d.get("type", "")) == RulesEngine.DECISION_RING_OUT:
+		_ring_out_dialog(d, who)
+		return
 	if str(d.get("type", "")) != RulesEngine.DECISION_DAMAGE:
 		return
 	_damage_dialog(d, who)
@@ -5148,6 +5154,67 @@ func _stop_dialog(d: Dictionary, who: int) -> void:
 	if guard != null:
 		row.add_child(guard)
 		row.move_child(guard, 0)
+
+
+## Points: a hero of `who` was rung out. Its player picks the cards that stop the other side's point, or lets it go.
+func _ring_out_dialog(d: Dictionary, who: int) -> void:
+	_small_dialog(Palette.GOLD)
+	var need: int = JsonUtil.as_int(d.get("cards", 0))
+	var h: HeroState = state.hero(str(d.get("hero", "")))
+	var hand: PackedStringArray = state.player(who).hand
+	var key: String = "%s|%d|%d" % [str(d.get("hero", "")), state.turn, hand.size()]
+	if key != _ring_pick_key:
+		_ring_pick_key = key
+		_ring_pick = PackedInt32Array()
+	var their: int = JsonUtil.as_int(d.get("team", -1), -1)
+	var scorer: String = player_name(team_slot(their))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.custom_minimum_size.x = 420
+	_dialog_box.add_child(col)
+	col.add_child(UiTheme.label("RING-OUT" + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else ""), 13, Palette.GOLD))
+	col.add_child(UiTheme.label("%s IS OUT" % (hero_name(h).to_upper() if h != null else "?"), 28))
+	var can: bool = engine.ring_out_can_pay(state, d)
+	col.add_child(_damage_note(("Discard %d cards and %s gets no point." % [need, scorer]) if can
+		else ("It takes %d cards to stop the point. You have only %d." % [need, hand.size()]), 14, Palette.MUTED))
+	if can:
+		var flow := HFlowContainer.new()
+		col.add_child(flow)
+		for i: int in hand.size():
+			var b := Button.new()
+			b.text = _card_name(hand[i])
+			b.toggle_mode = true
+			b.button_pressed = _ring_pick.has(i)
+			b.focus_mode = Control.FOCUS_NONE
+			b.disabled = not _ring_pick.has(i) and _ring_pick.size() >= need
+			b.pressed.connect(func() -> void:
+				var at: int = _ring_pick.find(i)
+				if at >= 0:
+					_ring_pick.remove_at(at)
+				elif _ring_pick.size() < need:
+					_ring_pick.append(i)
+				refresh())
+			flow.add_child(b)
+	var pay: Button = _pay_button("DISCARD %d CARDS" % need, 50, 24, true, func() -> void:
+		var cards: Array = []
+		for i: int in _ring_pick:
+			if i >= 0 and i < hand.size():
+				cards.append(hand[i])
+		choose_pressed.emit(who, cards))
+	pay.disabled = not can or _ring_pick.size() != need
+	col.add_child(pay)
+	var last: bool = state.points_of(their) + MatchSettings.POINTS_RING_OUT >= state.settings.points_to_win
+	col.add_child(_pay_button("%s SCORES 1 POINT" % scorer.to_upper(), 40, 18, false, func() -> void: choose_pressed.emit(who, [])))
+	if last:
+		col.add_child(_damage_note("At %d points %s can win the match." % [state.settings.points_to_win, scorer], 13, Palette.ACCENT))
+
+
+## A player of `team` (the first one), for its name.
+func team_slot(team: int) -> int:
+	for p: PlayerState in state.players:
+		if p.team == team:
+			return p.slot
+	return -1
 
 
 const GRAVE_ROW: int = 8
@@ -7539,7 +7606,15 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			var steps: int = JsonUtil.as_int(e.get("steps", 0))
 			return dot + "%s is knocked back %d hex%s." % [_hero_b(hero), steps, "" if steps == 1 else "es"] if steps > 0 else ""
 		"ring_out":
-			return dot + "[color=#%s]RING-OUT[/color]: %s leaves the arena." % [Palette.GOLD.to_html(false), _hero_b(hero)]
+			return dot + "[color=#%s]RING-OUT[/color]: %s leaves the arena.%s" % [Palette.GOLD.to_html(false), _hero_b(hero),
+				" A miss: no point." if JsonUtil.as_bool(e.get("miss", false)) else ""]
+		"points":
+			var what: String = {"stage": "a stage claimed", "ko": "a KO", "ring_out": "a ring-out"}.get(str(e.get("by", "")), "")
+			return dot + "[color=#%s]+%d[/color] %s for %s: %d of %d." % [Palette.GOLD.to_html(false), JsonUtil.as_int(e.get("amount", 0)),
+				_who(team_slot(JsonUtil.as_int(e.get("team", -1), -1))), what, JsonUtil.as_int(e.get("total", 0)), state.settings.points_to_win]
+		"point_stopped":
+			return dot + "%s discards %d cards: no point for the ring-out of %s." % [_who(JsonUtil.as_int(e.get("player", -1), -1)),
+				JsonUtil.as_int(e.get("cards", 0)), _hero_b(str(e.get("hero", "")))]
 		"stage_revealed":
 			var sr: StageState = state.stage(str(e.get("stage", "")))
 			var card: CardDef = engine.catalog.get_card(sr.card_id) if sr != null else null
@@ -7810,7 +7885,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return ""
 		"match_end":
 			var w: int = JsonUtil.as_int(e.get("winner", -1), -1)
-			var reasons: Dictionary = {"ko": "all heroes KO", "stages": "three stages", "stages_energy": "three stages each, more energy in the stages", "deckout": "deck-out", "surrender": "surrender", "draw": "draw"}
+			var reasons: Dictionary = {"ko": "all heroes KO", "stages": "three stages", "stages_energy": "three stages each, more energy in the stages", "deckout": "deck-out", "surrender": "surrender", "draw": "draw", "points": "points"}
 			var why: String = str(reasons.get(str(e.get("result", "")), str(e.get("result", ""))))
 			return "[color=#%s]MATCH OVER[/color]: %s (%s)." % [Palette.GOLD.to_html(false), ("%s wins" % _who(w)) if w >= 0 else "draw", why]
 	return ""
@@ -8581,6 +8656,10 @@ func end_sentence() -> String:
 			if state.result == "stages_energy":
 				return "%sBoth sides reached their stages this turn; %s put more Energy into stages over the match and wins." % [first, w]
 			return "%s%s holds %s." % [first, w, " and ".join([", ".join(names.slice(0, names.size() - 1)), names[names.size() - 1]]) if names.size() > 1 else (names[0] if names.size() == 1 else "the stages")]
+		"points":
+			var other: int = engine.other_slot(state, winner)
+			return "%s has %d points to %s's %d. %s wins." % [w, state.points_of(state.team_of(winner)), player_name(other),
+				state.points_of(state.team_of(other)), w]
 		"surrender":
 			return "%s surrendered. %s wins." % [player_name(engine.other_slot(state, winner)), w]
 	return "%s wins." % w
