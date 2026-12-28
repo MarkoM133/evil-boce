@@ -94,7 +94,7 @@ const VERBS: Dictionary[String, Array] = {
 	"DRAIN_STAGE": [false, 1],  # DRAIN_STAGE <n>  (n of the opponents' Energy leaves the stage SELF stands on)
 	"REVEAL_STAGE": [false, 0], # REVEAL_STAGE  (a face-down stage of an opponent in SELF's range turns face up)
 	"CURSE_STAGE": [false, 0],  # CURSE_STAGE  (for the rest of the match no Battle Phase cards for opponents' heroes on the stage SELF stands on)
-	"NEGATE_LAST": [false, 0],  # NEGATE_LAST [{Tag}] [RANGE <n>]  (the last Battle Phase card an opponent played in this battle is undone)
+	"NEGATE_LAST": [false, 0],  # NEGATE_LAST [{Tag}] [RANGE <n>] [COSTS_UPTO <n>] [NEWEST] [TAKE]  (the last Battle Phase card an opponent played in this battle is undone; NEWEST: the last that fits; TAKE: SELF gets the Power of its stat box)
 	"REMOVE_ASSIST": [true, 0], # REMOVE_ASSIST OPP  (one of that player's Assists goes to their graveyard; the card's player picks)
 	"GAIN_ASSIST": [false, 0],  # GAIN_ASSIST  (the Assist the player removed this turn comes into play on their side)
 	"EQUIP_OTHER": [false, 0],  # EQUIP_OTHER [{Tag}]  (this Equipment goes on another friendly hero in SELF's range, one with the tag)

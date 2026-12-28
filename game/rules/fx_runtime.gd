@@ -613,7 +613,8 @@ func _hidden_stages(s: GameState, me: HeroState, player: int) -> Array:
 
 ## The last Battle Phase card an opponent played in the battle being fought, as the battle keeps it; {} when there
 ## is none, it was undone already, or it is not the kind the action asks for ({Tag}: a card with that tag;
-## RANGE n: played for a hero with n Range or more).
+## RANGE n: played for a hero with n Range or more; COSTS_UPTO n: printed cost). NEWEST: the last one that is of
+## that kind and still counts ("the last {X} card your Opponent played"), whatever was played after it.
 func _last_opp_card(s: GameState, ctx: Dictionary, args: PackedStringArray) -> Dictionary:
 	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
 		return {}
@@ -624,18 +625,29 @@ func _last_opp_card(s: GameState, ctx: Dictionary, args: PackedStringArray) -> D
 		var c: CardDef = engine.catalog.get_card(str(x.get("card", "")))
 		if s.team_of(JsonUtil.as_int(x.get("player", 0))) == team or c == null or c.type != "Action":
 			continue
-		if JsonUtil.as_bool(x.get("negated", false)):
+		if _undoable(s, x, c, args):
+			return x
+		if not args.has("NEWEST"):
 			return {}
-		for a: String in args:
-			if a.begins_with("{") and not c.has_trait(a.trim_prefix("{").trim_suffix("}")):
-				return {}
-		var at: int = args.find("RANGE")
-		if at >= 0 and at + 1 < args.size():
-			var for_hero: HeroState = s.hero(str(x.get("hero", "")))
-			if for_hero == null or engine.stat(s, for_hero, "rng") < args[at + 1].to_int():
-				return {}
-		return x
 	return {}
+
+
+## Is the played card `x` still counting, and the kind the words ask for?
+func _undoable(s: GameState, x: Dictionary, c: CardDef, args: PackedStringArray) -> bool:
+	if JsonUtil.as_bool(x.get("negated", false)):
+		return false
+	for a: String in args:
+		if a.begins_with("{") and not c.has_trait(a.trim_prefix("{").trim_suffix("}")):
+			return false
+	# Not _word_after: these words may come first.
+	var most: int = args.find("COSTS_UPTO")
+	if most >= 0 and most + 1 < args.size() and c.cost > args[most + 1].to_int():
+		return false
+	var least_range: int = args.find("RANGE")
+	if least_range >= 0 and least_range + 1 < args.size():
+		var for_hero: HeroState = s.hero(str(x.get("hero", "")))
+		return for_hero != null and engine.stat(s, for_hero, "rng") >= args[least_range + 1].to_int()
+	return true
 
 
 ## The Assist the player took off an opponent this turn and may still gain: {"card", "from"}.
@@ -1640,6 +1652,7 @@ func _cost_fits(s: GameState, slot: int, args: PackedStringArray, card: CardDef,
 	return true
 
 
+## The word after `word`, "" without it. The first word is an amount and is not looked at.
 static func _word_after(args: PackedStringArray, word: String) -> String:
 	var at: int = args.find(word, 1)
 	return args[at + 1] if at >= 1 and at + 1 < args.size() else ""
@@ -3150,6 +3163,10 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if undone.is_empty():
 				return "no card of the opponent to undo"
 			engine.undo_card(s, undone)
+			var power: int = engine.box_power(undone) if args.has("TAKE") else 0
+			if power != 0 and me != null:
+				me.add_bonus(me.phase_bonus, "pwr", power)
+				s.event("power_taken", {"card": undone.get("card", ""), "from": undone.get("hero", ""), "hero": me.id, "amount": power, "by": ctx.get("card", "")})
 		"REMOVE_ASSIST":
 			var victim: int = engine.other_slot(s, player)
 			var theirs: PackedStringArray = s.player(victim).assists

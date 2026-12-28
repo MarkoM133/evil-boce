@@ -59,6 +59,16 @@ const CARDS: Array = [
 	{"id": "TR-032", "name": "Small Haki", "type": "Combo", "ingredients": ["TA-049", "TA-041"], "extraCost": 0, "introducedIn": "TA", "comboKind": "solo", "text": "x", "fx": "BATTLE: BUFF SELF DMG 1"},
 	{"id": "TR-033", "name": "Dear Sword", "type": "Equipment", "color": "Red", "cost": 5, "traits": ["General", "Sword"]},
 	{"id": "TR-034", "name": "Mimicry", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: COPY_LAST"},
+	# Undoing a card.
+	{"id": "TR-040", "name": "Swallow", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEGATE_LAST COSTS_UPTO 3 TAKE"},
+	{"id": "TR-041", "name": "Send It Back", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEGATE_LAST {Haki} NEWEST TAKE"},
+	{"id": "TR-042", "name": "Hand Mirror", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE OPTIONAL: NEGATE_LAST {Haki} NEWEST TAKE; SACRIFICE"},
+	{"id": "TR-046", "name": "Close The Door", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEGATE_LAST RANGE 4"},
+	{"id": "TR-043", "name": "Haki Bolt", "type": "Action", "color": "Red", "cost": 2, "traits": ["General", "Haki"], "bonus": {"pwr": 4000}, "fx": "BATTLE: BUFF SELF PWR 3000"},
+	{"id": "TR-044", "name": "Dear Bolt", "type": "Action", "color": "Red", "cost": 4, "traits": ["General", "Haki"], "bonus": {"pwr": 5000}},
+	{"id": "TR-045", "name": "Haki Lens", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PLAYED IF TAG {Haki} PHASE BATTLE: BUFF CARD_HERO PWR 2000"},
 	{"id": "TR-016", "name": "Cadet", "type": "Hero", "color": "Blue", "wt": 2, "traits": ["Haki"], "stats": HERO},
 ]
 
@@ -659,6 +669,92 @@ func test_dig_show_any_shows_several_and_keeps_one() -> void:
 		assert_eq(Array(t.player(0).hand), shown)
 		assert_eq(t.player(0).deck.size(), 3 - shown.size())
 		assert_eq(t.hero(ECHO).hp, 10)
+
+
+# --- Undoing a card ---------------------------------------------------------------------------------
+
+func test_an_undone_card_gives_the_power_of_its_box_to_the_hero() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-040", ALPHA), "no card of the opponent to undo")
+	assert_eq(_play(s, 1, "TR-043", ECHO), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 9000)
+	assert_eq(_play(s, 0, "TR-040", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 2000)
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 6000, "the box, not what the text gave")
+	assert_eq(_events(s, "power_taken").size(), 1)
+	assert_eq(JsonUtil.as_int(_events(s, "power_taken")[0]["amount"]), 4000)
+	# Undone in turn, the thief gives it back to whoever undoes it; the box of the thief itself is empty.
+	assert_eq(_play(s, 1, "TR-040", ECHO), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 2000)
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 2000)
+	assert_eq(_events(s, "power_taken").size(), 1, "nothing in that box")
+
+
+func test_a_card_too_dear_is_not_undone() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 1, "TR-043", ECHO), "")
+	assert_eq(_play(s, 1, "TR-044", ECHO), "")
+	assert_eq(_play(s, 0, "TR-040", ALPHA), "no card of the opponent to undo", "only the last card is looked at")
+
+
+func test_a_card_for_a_hero_with_too_little_range_is_not_undone() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 1, "TR-043", ECHO), "")
+	assert_lt(engine.stat(s, s.hero(ECHO), "rng"), 4)
+	assert_eq(_play(s, 0, "TR-046", ALPHA), "no card of the opponent to undo")
+	s.hero(ECHO).add_bonus(s.hero(ECHO).phase_bonus, "rng", 4)
+	assert_eq(_play(s, 0, "TR-046", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 2000)
+	assert_eq(_events(s, "power_taken").size(), 0)
+
+
+func test_newest_finds_the_last_card_with_the_tag_under_others() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 1, "TR-043", ECHO), "")
+	assert_eq(_play(s, 1, "TR-044", ECHO), "")
+	assert_eq(_play(s, 1, "TA-040", ECHO), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 15000)
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 10000, "the newer of the two")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 7000)
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "", "then the one before it")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 3000)
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 11000)
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "no card of the opponent to undo")
+
+
+func test_what_a_card_in_play_added_is_not_the_cards_own_power() -> void:
+	var s: GameState = _state()
+	s.player(1).assists.append("TR-045")
+	_battle(s)
+	assert_eq(_play(s, 1, "TR-044", ECHO), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 9000, "2000 + 5000 + 2000")
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	assert_eq(_play(s, 0, "TR-041", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 2000)
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 7000)
+
+
+func test_an_equipment_that_undoes_a_card_goes_to_the_graveyard_for_it() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-042")
+	_battle(s)
+	var offered: Callable = func() -> bool: return engine.fx.usable_abilities(s, 0).any(func(x: Dictionary) -> bool: return x["card"] == "TR-042")
+	assert_eq(_play(s, 1, "TA-040", ECHO), "")
+	s.to_act = 0
+	assert_false(JsonUtil.as_bool(offered.call()), "no such card yet")
+	assert_eq(_play(s, 1, "TR-044", ECHO), "")
+	s.to_act = 0
+	assert_true(JsonUtil.as_bool(offered.call()))
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": ALPHA, "card": "TR-042", "index": 0})), "")
+	assert_eq(engine.stat(s, a, "pwr"), 7000)
+	assert_false(a.equipment.has("TR-042"))
+	assert_true(s.player(0).graveyard.has("TR-042"))
 
 
 func test_the_clock_and_the_bot_answer_the_new_questions() -> void:

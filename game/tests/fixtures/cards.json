@@ -1439,6 +1439,18 @@
       ],
       "text": "x",
       "fx": "BATTLE: COST_DISCARD 1; DISCARD_ANY; BUFF SELF PWR 2000 PER COUNT"
+    },
+    {
+      "id": "TG-010",
+      "name": "Send It Back",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "BATTLE: NEGATE_LAST {Haki} NEWEST TAKE"
     }
   ]
 }

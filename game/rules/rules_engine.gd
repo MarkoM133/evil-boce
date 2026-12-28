@@ -6126,6 +6126,12 @@ func undo_card(s: GameState, x: Dictionary) -> void:
 	s.event("card_undone", {"card": x.get("card", ""), "hero": x.get("hero", "")})
 
 
+## The Power a played card gave from its stat box alone ("Your Hero gets its Power bonus."): not what its text gave,
+## nor what a card in play added to it. `x` is its entry in the battle's list.
+static func box_power(x: Dictionary) -> int:
+	return JsonUtil.as_int(JsonUtil.as_dict(x.get("bonus", {})).get("pwr", 0)) - JsonUtil.as_int(JsonUtil.as_dict(x.get("added", {})).get("pwr", 0))
+
+
 ## The card's effect that carries the verb; null when none does.
 func _effect_with(card: CardDef, verb: String) -> FxEffect:
 	for e: FxEffect in card.effects:
@@ -6183,6 +6189,9 @@ func note_card_bonus(s: GameState, stat_key: String, amount: int) -> void:
 	var bonus: Dictionary = JsonUtil.as_dict(last.get("bonus", {}))
 	bonus[stat_key] = JsonUtil.as_int(bonus.get(stat_key, 0)) + amount
 	last["bonus"] = bonus
+	var added: Dictionary = JsonUtil.as_dict(last.get("added", {}))
+	added[stat_key] = JsonUtil.as_int(added.get(stat_key, 0)) + amount
+	last["added"] = added
 	played[played.size() - 1] = last
 	s.battles[s.battle_index]["played"] = played
 

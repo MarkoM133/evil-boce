@@ -579,6 +579,12 @@ back, the last starts again each turn):
 | `DIG <n> {Tag} SHOW_ANY` | "… You may reveal any number of {Tag} cards from them and add 1 of them to your hand.": `COUNT` is how many were shown. `DIG_TAKE` is the step the runtime writes for the one taken |
 | `SET_COST ME <n> COMBO PART {Tag}` | under `PASSIVE`: "Your combos with an {Tag} card cost n Energy.": combos with such a card among the ones they are made of; never dearer than printed |
 
+**Undoing a card:** `NEGATE_LAST` takes more words. `COSTS_UPTO <n>`: only when the last card's printed cost is n or less.
+`{Tag} NEWEST`: "the last {Tag} card your Opponent played": the newest one in this battle that has the tag and still
+counts, whatever was played after it (without `NEWEST` only the very last card is looked at). `TAKE`: "Your Hero gets its
+Power bonus.": the Power of the undone card's stat box goes to SELF until the end of the phase, not what the card's text
+gave (event `power_taken`). `BATTLE: NEGATE_LAST {Haki} NEWEST TAKE`
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

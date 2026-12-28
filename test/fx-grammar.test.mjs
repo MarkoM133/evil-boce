@@ -288,6 +288,8 @@ test('the words that came with DQ3 read (2026-12-28)', () => {
     'PREROLL: DRAW_PLAY {Sword} 1',
     'POSTROLL RANGE: DIG 5 {Sword} SHOW_ANY; DAMAGE OTHER 2 IF_COUNT 2',
     'PASSIVE: SET_COST ME 1 COMBO PART {Haki}',
+    'BATTLE: NEGATE_LAST COSTS_UPTO 3 TAKE',
+    'BATTLE OPTIONAL: NEGATE_LAST {Haki} NEWEST TAKE; SACRIFICE',
   ]) assert.equal(lineProblem(line), '', line);
   assert.match(lineProblem('BATTLE IF WEARING {Sword}: BUFF SELF DMG 2'), /IF needs one of/);
   assert.match(lineProblem('BATTLE: COST_DISCARD'), /needs 1 more argument/);
