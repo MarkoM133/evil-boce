@@ -35,8 +35,4 @@ Sve je odgovoreno (zadnje: Life Giver na mealu koji kuhar posluži, 3 DMG dobije
 
 ## Bodovi (pravila u engineu od 28. 12. 2026, `win_rule = "points"`)
 
-Sve dogovoreno 28. 12. je u GDD-u i u `rules.md`, "Points". Tri mjesta gdje pravilo ne kaže ništa, engine zasad radi ovako, čeka Markovu potvrdu:
-
-- **Promašaj vrijedi za bacanje, ne za cijeli turn.** Bačeni heroj koji kasnije isti turn izgubi bitku i knockback ga izbaci s mape je običan izbačaj: bod protivniku (može se poništiti kartama).
-- **Mina koja opali nakon što se bacanje smiri** (fizikalni knockback izvan samog bacanja) i izbaci bačenog heroja: običan izbačaj, ne promašaj.
-- **Heroj koji padne u End fazi** (vatra, odgođeni KO) vrati se u startnu zonu već u toj End fazi, pa se smije aktivirati idući turn.
+Sve je odgovoreno (zadnje: promašaj vrijedi samo za to bacanje, mina nakon bacanja je običan izbačaj, KO u End fazi vraća se u istoj End fazi; Marko 28. 12.). Odluke su u GDD-u i u `rules.md`, "Points".
