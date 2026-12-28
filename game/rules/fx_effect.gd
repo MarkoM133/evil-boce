@@ -155,10 +155,10 @@ const VERBS: Dictionary[String, Array] = {
 	"REMOVE_EQUIP": [true, 1],  # REMOVE_EQUIP <target> {Tag} [ALL]  (an Equipment with the tag comes off that hero; ALL: every one)
 	"UNEQUIP": [false, 2],      # UNEQUIP <hero id> {Tag}  (which Equipment of a REMOVE_EQUIP; written by the runtime)
 	"REVIVE": [false, 1],       # REVIVE <n>  (a KO'd hero of the player comes back in its start zone as the base hero with n HP)
-	"DIG": [false, 2],          # DIG <n> {Tag}  (look at the top n cards of the deck; one with the tag may go to the hand, the rest to the bottom in a random order)
+	"DIG": [false, 2],          # DIG <n> {Tag} [SHOW_ANY]  (look at the top n cards of the deck; one with the tag may go to the hand, the rest to the bottom in a random order; SHOW_ANY: any number of them may be shown, one of those goes to the hand, COUNT is how many)
 	"SCRY": [false, 0],         # SCRY  (the player looks at the top card of the deck and may put it on the bottom)
 	"SET_HP_LATER": [true, 1],  # SET_HP_LATER <target> <n>  (as the End phase starts those heroes are at n HP)
-	"SET_COST": [true, 1],      # SET_COST <ME|OPP> <n> [filters] [LATER] [IF_KO]  (the next card it fits costs n: this turn, or LATER next turn; IF_KO: only if the player KO'd an opponent's hero this turn)
+	"SET_COST": [true, 1],      # SET_COST <ME|OPP> <n> [filters] [LATER] [IF_KO]  (passive: while the card is in play, COMBO PART {Tag}: combos with such a card in them; else the next card it fits costs n: this turn, or LATER next turn; IF_KO: only if the player KO'd an opponent's hero this turn)
 	"TALLY": [false, 1],        # TALLY <n>  (counts on the card whose line it is; the actions after it run on the n-th time only)
 	"LOCK_STAGE": [false, 1],   # LOCK_STAGE <turns>  (heroes on the stage SELF stands on can't Roll, be in a battle or put Energy into it)
 	"MOVE_STAGE": [false, 1],   # MOVE_STAGE <reach>  (the stage SELF stands on moves up to that many hexes, with all that stands on it)
@@ -184,6 +184,13 @@ const VERBS: Dictionary[String, Array] = {
 	"EXTRA_BALL": [false, 1],   # EXTRA_BALL <wt>  (ROLL line, after the hero's roll: the player throws one more ball of that weight from the hero's space; it hits heroes like any ball, takes no cores and leaves the map when it stops)
 	"SALVO": [false, 0],        # SALVO  (on a token card: any number of it may be played as one play)
 	"KEEP_TOKENS": [false, 2],  # KEEP_TOKENS {Token name} <n>  (passive: the player's tokens called that stay at the end of the turn, n at most)
+	# DQ3 (2026-12-28), see docs/fx-keywords.md:
+	"COST_DISCARD": [false, 1], # COST_DISCARD <n> [PHASE <P>]  (an additional cost: the player discards n cards, of that phase, of their choice; not played without them)
+	"DISCARD_ANY": [false, 0],  # DISCARD_ANY [{Tag}]  (the player discards 0 or more cards, with the tag; COUNT is how many)
+	"PAY_UPTO": [false, 1],     # PAY_UPTO <n>  (the player pays 0 to n Energy; COUNT is how much)
+	"SHUFFLE_THIS": [false, 0], # SHUFFLE_THIS  (the card just played is shuffled into its player's deck, not left in the graveyard)
+	"DRAW_PLAY": [false, 2],    # DRAW_PLAY {Tag} <n>  (draw 1 card; one with the tag may be played for n this turn)
+	"DIG_TAKE": [false, 0],     # DIG_TAKE  (which of the cards shown by a DIG … SHOW_ANY goes to the hand; written by the runtime)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]

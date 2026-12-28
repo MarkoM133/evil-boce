@@ -39,6 +39,26 @@ const CARDS: Array = [
 	{"id": "TR-014", "name": "Lone Star", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "PASSIVE: BUFF ALL_FRIENDLY PWR 2000 WITH {Haki} ALONE"},
 	{"id": "TR-015", "name": "Blood Price", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: COST_DAMAGE 3; DRAW ME 1"},
+	# Discarding, paying, drawing, searching.
+	{"id": "TR-020", "name": "Dear Blow", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "bonus": {"pwr": 5000}, "fx": "BATTLE: COST_DISCARD 1"},
+	{"id": "TR-021", "name": "Dearest Blow", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE: COST_DISCARD 2 PHASE BATTLE; BUFF SELF DMG 1"},
+	{"id": "TR-022", "name": "Burn It All", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: DISCARD_ANY; BUFF SELF PWR 2000 PER COUNT"},
+	{"id": "TR-023", "name": "Burn Some", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: DISCARD_ANY {Sword}; BUFF SELF PWR 3000 PER COUNT"},
+	{"id": "TR-024", "name": "Meter", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "POSTROLL ONCE OPTIONAL: PAY_UPTO 4; BUFF EQUIPPED PWR 1000 TURN PER COUNT; BUFF EQUIPPED RNG 1 TURN IF_COUNT 4"},
+	{"id": "TR-025", "name": "Battle Meter", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE: PAY_UPTO 8; BUFF EQUIPPED PWR 1000 PER COUNT"},
+	{"id": "TR-026", "name": "Old Page", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: SET_COST ME 1 COMBO PART {Haki}"},
+	{"id": "TR-027", "name": "Come Again", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: HEAL SELF 3; SHUFFLE_THIS"},
+	{"id": "TR-028", "name": "Lucky Draw", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: DRAW_PLAY {Sword} 1"},
+	{"id": "TR-029", "name": "Show And Tell", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "POSTROLL RANGE: DIG 5 {Sword} SHOW_ANY; DAMAGE OTHER 2 IF_COUNT 2"},
+	{"id": "TR-030", "name": "Big Haki", "type": "Combo", "ingredients": ["TA-049", "TA-040"], "extraCost": 3, "introducedIn": "TA", "comboKind": "solo", "text": "x", "fx": "BATTLE: BUFF SELF DMG 1"},
+	{"id": "TR-031", "name": "Big Plain", "type": "Combo", "ingredients": ["TA-040", "TA-041"], "extraCost": 3, "introducedIn": "TA", "comboKind": "solo", "text": "x", "fx": "BATTLE: BUFF SELF DMG 1"},
+	{"id": "TR-032", "name": "Small Haki", "type": "Combo", "ingredients": ["TA-049", "TA-041"], "extraCost": 0, "introducedIn": "TA", "comboKind": "solo", "text": "x", "fx": "BATTLE: BUFF SELF DMG 1"},
+	{"id": "TR-033", "name": "Dear Sword", "type": "Equipment", "color": "Red", "cost": 5, "traits": ["General", "Sword"]},
+	{"id": "TR-034", "name": "Mimicry", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: COPY_LAST"},
 	{"id": "TR-016", "name": "Cadet", "type": "Hero", "color": "Blue", "wt": 2, "traits": ["Haki"], "stats": HERO},
 ]
 
@@ -442,6 +462,222 @@ func test_alone_is_the_only_hero_of_its_side_in_the_battle() -> void:
 	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 2000)
 	_battle(s, PackedStringArray([FOXTROT]))
 	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 4000, "the opponent's heroes do not matter")
+
+
+# --- Discarding and paying --------------------------------------------------------------------------
+
+func _hand(s: GameState, slot: int, cards: Array) -> void:
+	s.player(slot).hand = PackedStringArray(cards)
+
+
+func test_a_discard_as_a_price_is_picked_by_its_player_and_the_card_itself_does_not_count() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_hand(s, 0, [])
+	assert_string_contains(_play(s, 0, "TR-020", ALPHA), "needs 1 card to discard")
+	assert_eq(s.player(0).energy, 10, "nothing was paid")
+	_hand(s, 0, ["TR-020"])
+	assert_eq(_play(s, 0, "TR-020", ALPHA), "", "the other copy pays")
+	assert_eq(s.player(0).hand.size(), 0)
+	assert_eq(Array(s.player(0).graveyard), ["TR-020", "TR-020"])
+	_hand(s, 0, ["TA-040", "TA-041"])
+	assert_eq(_play(s, 0, "TR-020", ALPHA), "")
+	assert_eq([_ask(s)["kind"], _ask(s)["min"], _ask(s)["max"]], ["cards", 1, 1])
+	assert_ne(_choose(s, 0, []), "")
+	assert_ne(_choose(s, 0, ["TA-040", "TA-041"]), "")
+	assert_ne(_choose(s, 0, ["TA-012"]), "", "not in the hand")
+	assert_ne(_choose(s, 0, "TA-040"), "", "a list, not a card")
+	assert_eq(_choose(s, 0, ["TA-041"]), "")
+	assert_eq(Array(s.player(0).hand), ["TA-040"])
+
+
+func test_a_price_in_cards_of_a_phase_takes_only_those() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_hand(s, 0, ["TR-020", "TR-027"])
+	assert_string_contains(_play(s, 0, "TR-021", ALPHA), "Battle Phase cards")
+	_hand(s, 0, ["TR-020", "TR-027", "TR-022"])
+	assert_eq(_play(s, 0, "TR-021", ALPHA), "", "exactly two: nothing to pick")
+	assert_true(s.pending.is_empty())
+	assert_eq(Array(s.player(0).hand), ["TR-027"])
+	assert_eq(engine.stat(s, s.hero(ALPHA), "dmg"), 4)
+
+
+func test_discard_any_counts_what_went() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_hand(s, 0, ["TA-040", "TA-040", "TA-024"])
+	assert_eq(_play(s, 0, "TR-022", ALPHA), "")
+	assert_ne(_choose(s, 0, ["TA-024", "TA-024"]), "", "only one of those")
+	# Through a save in the middle of the question.
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	assert_eq(_choose(s, 0, ["TA-040", "TA-040"]), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 6000)
+	assert_eq(Array(s.player(0).hand), ["TA-024"])
+	_hand(s, 0, ["TA-040", "TA-024"])
+	assert_eq(_play(s, 0, "TR-023", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["TA-024"], "only cards with the tag")
+	assert_eq(_choose(s, 0, []), "", "none is an answer")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 6000)
+	_hand(s, 0, ["TA-040"])
+	assert_eq(_play(s, 0, "TR-023", ALPHA), "", "with none to give it is played all the same")
+	assert_true(s.pending.is_empty())
+
+
+func test_the_opponent_learns_nothing_of_a_pick_of_cards() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_hand(s, 0, ["TA-040", "TA-024", "TA-024"])
+	assert_eq(_play(s, 0, "TR-023", ALPHA), "")
+	var theirs: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 1, catalog)["pending"])[0])
+	assert_eq(JsonUtil.as_array(theirs["options"]), [], "not even how many")
+	assert_false(theirs.has("max"))
+	assert_false(JSON.stringify(theirs).contains("TA-024"))
+	var own: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["pending"])[0])
+	assert_eq(JsonUtil.as_array(own["options"]).size(), 2)
+
+
+func test_pay_upto_takes_what_its_player_says() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-024")
+	var use: Move = Move.make(Move.USE_ABILITY, 0, {"hero": ALPHA, "card": "TR-024", "index": 0})
+	s.player(0).energy = 0
+	var offered: Callable = func() -> bool: return engine.fx.usable_abilities(s, 0).any(func(x: Dictionary) -> bool: return x["card"] == "TR-024")
+	assert_false(JsonUtil.as_bool(offered.call()), "nothing to pay with: not offered")
+	s.player(0).energy = 3
+	assert_true(JsonUtil.as_bool(offered.call()))
+	assert_eq(engine.apply(s, use), "")
+	assert_eq([_ask(s)["kind"], _ask(s)["options"]], ["number", [0, 1, 2, 3]])
+	assert_ne(_choose(s, 0, 4), "")
+	assert_eq(_choose(s, 0, 2), "")
+	assert_eq(s.player(0).energy, 1)
+	assert_eq(engine.stat(s, a, "pwr"), 4000)
+	assert_eq(engine.stat(s, a, "rng"), 3)
+	var t: GameState = _state()
+	t.hero(ALPHA).equipment.append("TR-024")
+	assert_eq(engine.apply(t, use), "")
+	assert_eq(_choose(t, 0, 4), "")
+	assert_eq(engine.stat(t, t.hero(ALPHA), "rng"), 4, "all four")
+
+
+func test_pay_upto_at_the_start_of_the_battle_phase_asks_only_a_hero_that_fights() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment.append("TR-025")
+	_battle(s)
+	assert_eq(str(_ask(s)["kind"]), "number")
+	assert_eq(_choose(s, 0, 5), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 7000)
+	var t: GameState = _state()
+	_put(t, CHARLIE, 2, 2)
+	t.hero(CHARLIE).equipment.append("TR-025")
+	_battle(t)
+	assert_true(t.pending.is_empty())
+
+
+func test_a_copied_card_asks_no_price_in_cards() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_hand(s, 1, ["TA-040", "TA-041"])
+	assert_eq(_play(s, 1, "TR-021", ECHO), "needs 2 Battle Phase cards to discard")
+	_hand(s, 1, ["TR-020", "TR-020"])
+	assert_eq(_play(s, 1, "TR-021", ECHO), "")
+	_hand(s, 0, [])
+	assert_eq(_play(s, 0, "TR-034", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "dmg"), 4)
+
+
+func test_combos_with_a_card_of_the_tag_cost_what_the_line_says() -> void:
+	var s: GameState = _state()
+	assert_eq(engine.combo_cost(s, 0, catalog.get_card("TR-030")), 3)
+	s.hero(BRAVO).equipment.append("TR-026")
+	assert_eq(engine.combo_cost(s, 0, catalog.get_card("TR-030")), 1)
+	assert_eq(engine.combo_cost(s, 0, catalog.get_card("TR-031")), 3, "neither of its cards has the tag")
+	assert_eq(engine.combo_cost(s, 0, catalog.get_card("TR-032")), 0, "never dearer")
+	assert_eq(engine.combo_cost(s, 1, catalog.get_card("TR-030")), 3, "the player's own only")
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TA-049"), s.hero(ALPHA)), catalog.get_card("TA-049").cost, "cards cost what they did")
+
+
+func test_shuffle_this_puts_the_card_back_into_the_deck() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.hero(ALPHA).hp = 5
+	var deck: int = s.player(0).deck.size()
+	assert_eq(_play(s, 0, "TR-027", ALPHA), "")
+	assert_eq(s.hero(ALPHA).hp, 8)
+	assert_false(s.player(0).graveyard.has("TR-027"))
+	assert_eq(s.player(0).deck.size(), deck + 1)
+	assert_true(s.player(0).deck.has("TR-027"))
+
+
+func test_draw_play_lets_a_drawn_card_with_the_tag_cost_less_this_turn() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.player(0).deck.insert(0, "TR-033")
+	assert_eq(_play(s, 0, "TR-028", ALPHA), "")
+	assert_eq(s.player(0).hand[-1], "TR-033")
+	var a: HeroState = s.hero(ALPHA)
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TR-033"), a), 1)
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TA-013"), a), 5, "that card only")
+	# The opponent is not told what was drawn, not even that it fits.
+	assert_eq(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 1, catalog)["turn_mods"]).size(), 0)
+	assert_eq(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["turn_mods"]).size(), 1)
+	assert_false(JSON.stringify(NetProtocol.redact(s.to_dict(), 1, catalog)).contains("TR-033"))
+	var left: int = s.player(0).energy
+	assert_eq(_play(s, 0, "TR-033", ALPHA), "")
+	assert_eq(s.player(0).energy, left - 1)
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TR-033"), s.hero(ALPHA)), 5, "once")
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	t.player(0).deck.insert(0, "TA-013")
+	assert_eq(_play(t, 0, "TR-028", ALPHA), "")
+	assert_eq(t.turn_mods.size(), 0, "drawn, and that is all")
+
+
+func test_dig_show_any_shows_several_and_keeps_one() -> void:
+	var s: GameState = _state()
+	_near(s, ECHO, ALPHA, 0)
+	s.player(0).deck = PackedStringArray(["TA-024", "TA-040", "TR-033", "TA-041", "TA-024", "TX-011"])
+	_hand(s, 0, [])
+	assert_eq(_play(s, 0, "TR-029", ALPHA), "")
+	assert_eq([_ask(s)["kind"], _ask(s)["options"], _ask(s)["fits"]], ["cards", ["TA-024", "TR-033", "TA-024"], [0, 2, 4]])
+	assert_false(JSON.stringify(NetProtocol.redact(s.to_dict(), 1, catalog)["pending"]).contains("TR-033"), "only its player looks")
+	assert_eq(_choose(s, 0, ["TA-024", "TR-033"]), "")
+	assert_eq(_events(s, "card_shown").size(), 2)
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["TA-024", "TR-033"])
+	assert_eq(_choose(s, 0, "TR-033"), "")
+	assert_eq(Array(s.player(0).hand), ["TR-033"])
+	assert_eq(s.player(0).deck.size(), 5)
+	assert_eq(s.player(0).deck[0], "TX-011", "the rest went to the bottom")
+	assert_eq(s.hero(ECHO).hp, 8, "two shown: the DMG")
+	# One shown: taken, and no DMG. None: nothing.
+	for shown: Array in [["TA-024"], []]:
+		var t: GameState = _state()
+		_near(t, ECHO, ALPHA, 0)
+		t.player(0).deck = PackedStringArray(["TA-024", "TA-040", "TX-011"])
+		_hand(t, 0, [])
+		assert_eq(_play(t, 0, "TR-029", ALPHA), "")
+		assert_eq(_choose(t, 0, shown), "")
+		assert_true(t.pending.is_empty())
+		assert_eq(Array(t.player(0).hand), shown)
+		assert_eq(t.player(0).deck.size(), 3 - shown.size())
+		assert_eq(t.hero(ECHO).hp, 10)
+
+
+func test_the_clock_and_the_bot_answer_the_new_questions() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for card: String in ["TR-020", "TR-022"]:
+		var s: GameState = _state()
+		_battle(s)
+		_hand(s, 0, ["TA-040", "TA-041", "TA-049"])
+		assert_eq(_play(s, 0, card, ALPHA), "")
+		var least: int = _ask(s)["min"]
+		var late: Move = MatchClock.timeout_move(engine, s, 0, rng)
+		assert_not_null(late)
+		var bot_state: GameState = GameState.from_dict(s.to_dict())
+		assert_eq(engine.apply(s, late), "")
+		assert_eq(s.player(0).hand.size(), 3 - least, "no more cards than it takes")
+		for level: Bot.Level in [Bot.Level.EASY, Bot.Level.HARD]:
+			var copy: GameState = GameState.from_dict(bot_state.to_dict())
+			assert_eq(engine.apply(copy, Bot.new(1, level).next_move(engine, copy, 0, {} as Dictionary[String, Vector2], PhysicsTuning.new())), "")
 
 
 func test_a_state_without_the_counts_reads_as_before() -> void:

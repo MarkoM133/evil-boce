@@ -567,11 +567,24 @@ back, the last starts again each turn):
 **Narrowing a group:** `ALONE` (only a hero that is the only one of its side in the battle being fought):
 `PASSIVE: BUFF ALL_FRIENDLY PWR 2000 WITH {X} ALONE`.
 
+**Discarding, paying, drawing**
+
+| verb | effect |
+|---|---|
+| `COST_DISCARD <n> [PHASE <P>]` | "As an additional cost, discard n (Battle Phase) cards.": without that many (the card itself does not count) it is not played; with more its player picks. Whoever copies the card (`COPY_LAST`) pays nothing. Cards discarded as a price never count as DMG |
+| `DISCARD_ANY [{Tag}]` | the player discards 0 or more cards from the hand, only ones with the tag when it names one. `COUNT` is how many: `BATTLE: DISCARD_ANY; BUFF SELF PWR 2000 PER COUNT` |
+| `PAY_UPTO <n>` | the player pays 0 to n Energy, no more than it has. `COUNT` is how much (`PER COUNT`, `IF_COUNT 4`). As an ability it is not offered without Energy; on a `BATTLE` line of a card in play it asks only a hero that is in a battle |
+| `SHUFFLE_THIS` | "Then shuffle this card into your deck.": the card just played leaves the graveyard for the deck |
+| `DRAW_PLAY {Tag} <n>` | "Draw 1 card. If it is a {Tag} card, you may play it for n Energy this turn.": only its player learns whether it fits (the mark is a `secret` turn mod, `NetProtocol.redact`) |
+| `DIG <n> {Tag} SHOW_ANY` | "… You may reveal any number of {Tag} cards from them and add 1 of them to your hand.": `COUNT` is how many were shown. `DIG_TAKE` is the step the runtime writes for the one taken |
+| `SET_COST ME <n> COMBO PART {Tag}` | under `PASSIVE`: "Your combos with an {Tag} card cost n Energy.": combos with such a card among the ones they are made of; never dearer than printed |
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":
-"hero"|"hex"|"core"|"card"|"option", "options": [...], "prompt", "resume": {...}}` onto
-`state.pending` and waits for `choose {"value": ...}` from that player (an index for `option`).
+"hero"|"hex"|"core"|"card"|"cards"|"number"|"option", "options": [...], "prompt", "resume": {...}}` onto
+`state.pending` and waits for `choose {"value": ...}` from that player (an index for `option`; a list for
+`cards`, from `min` to `max` of the options, and the others in the match are not told how many; a number for `number`).
 The effect continues from where it stopped; the state can be saved in between.
 
 ## What the parser reads today

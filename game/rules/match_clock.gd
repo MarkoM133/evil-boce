@@ -169,8 +169,15 @@ static func _decide(engine: RulesEngine, s: GameState, slot: int, rng: RandomNum
 			return Move.make(Move.CHOOSE, slot, {"value": cores[rng.randi_range(0, cores.size() - 1)]})
 		FxRuntime.DECISION_CHOOSE:
 			var options: Array = JsonUtil.as_array(d.get("options", []))
-			if str(d.get("kind", "")) == "option":
+			if str(d.get("kind", "")) == "option" or str(d.get("kind", "")) == "number":
 				return Move.make(Move.CHOOSE, slot, {"value": 0})
+			if str(d.get("kind", "")) == "cards":
+				# As few cards as it takes: a price is paid with random ones.
+				var hand: Array = options.duplicate()
+				var give: Array = []
+				for _i: int in JsonUtil.as_int(d.get("min", 0)):
+					give.append(hand.pop_at(rng.randi_range(0, hand.size() - 1)))
+				return Move.make(Move.CHOOSE, slot, {"value": give})
 			if options.is_empty():
 				return null
 			return Move.make(Move.CHOOSE, slot, {"value": options[rng.randi_range(0, options.size() - 1)]})

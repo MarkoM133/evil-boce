@@ -1,0 +1,34 @@
+{
+  "name": "fx COST_DISCARD and DISCARD_ANY (2026-12-28): a card asks for a card from the hand as its price, then for any number more, and counts those",
+  "steps": [
+    {"setup": {"seed": 1}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8],
+      "heroes.p1:TB-001.zone": "map", "heroes.p1:TB-001.hex": [5, 8],
+      "players.p0.hand": ["TG-009"],
+      "players.p0.energy": 5,
+      "initiative": 0
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-001", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {"phase": "battle"}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-009", "hero": "p0:TA-001"}, "error": "needs 1 card to discard"},
+    {"set": {"players.p0.hand": ["TG-009", "TX-010", "TX-010", "TX-011", "TA-040"]}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-009", "hero": "p0:TA-001"}},
+    {"expect": {"pending.0.kind": "cards", "pending.0.min": 1, "pending.0.max": 1}},
+    {"move": {"type": "choose", "player": 0, "value": ["TX-011"]}},
+    {"expect": {"pending.0.min": 0, "pending.0.max": 3}},
+    {"move": {"type": "choose", "player": 0, "value": ["TX-010", "TX-010", "TX-010"]}, "error": "not one of the cards offered"},
+    {"move": {"type": "choose", "player": 0, "value": ["TX-010", "TX-010"]}},
+    {"expect": {
+      "players.p0.hand": ["TA-040"],
+      "players.p0.graveyard": ["TG-009", "TX-011", "TX-010", "TX-010"],
+      "heroes.p0:TA-001.phase_bonus.pwr": 4000,
+      "pending": []
+    }}
+  ]
+}

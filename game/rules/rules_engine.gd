@@ -3491,6 +3491,21 @@ func hand_damage(s: GameState, p: PlayerState, cards: PackedStringArray, by: Str
 	s.event("hand_damage", info)
 
 
+## Cards of the hand go to the graveyard: discarded by an effect or as a price (`why`).
+func discard_cards(s: GameState, slot: int, cards: PackedStringArray, why: String = "") -> void:
+	var p: PlayerState = s.player(slot)
+	for cid: String in cards:
+		var at: int = p.hand.find(cid)
+		if at < 0:
+			continue
+		p.hand.remove_at(at)
+		p.graveyard.append(cid)
+		var info: Dictionary = {"player": slot, "card": cid}
+		if not why.is_empty():
+			info["why"] = why
+		s.event("discard", info)
+
+
 func knock_out(s: GameState, h: HeroState) -> void:
 	# "When a Hero on this Stage is KO'd, their player draws 2 cards" (KO_DRAW on the stage's card).
 	var ko_draw: int = stage_word(s, h, "KO_DRAW") if h.is_on_map() else 0
@@ -6557,9 +6572,17 @@ func _prune_table_combos(s: GameState) -> void:
 
 ## The extra energy a combo costs this player now ("Your combos cost 2 Energy less").
 func combo_cost(s: GameState, slot: int, combo: CardDef) -> int:
-	var mod: int = fx.cost_mod(s, s.player(slot), combo, null)
+	var mod: int = 0
+	var set_to: int = -1
+	for u: Dictionary in fx.cost_uses(s, s.player(slot), combo, null):
+		if not u.has("set"):
+			mod += JsonUtil.as_int(u.get("amount", 0))
+		elif not u.has("mod"):
+			# "Your combos with an {X} card cost 1 Energy" (a card in play): that price when it is the lower one.
+			set_to = JsonUtil.as_int(u["set"]) if set_to < 0 else mini(set_to, JsonUtil.as_int(u["set"]))
 	# Like a card (Marko 2026-11-22): a discount never brings a combo that costs something under 1.
-	return maxi(combo.extra_cost + mod, 0 if combo.extra_cost <= 0 else 1)
+	var cost: int = maxi(combo.extra_cost + mod, 0 if combo.extra_cost <= 0 else 1)
+	return mini(cost, set_to) if set_to >= 0 else cost
 
 
 ## Does a combo's effect speak of "your Hero" (then it runs for each hero of the combo), or of targets of its own?
@@ -6574,7 +6597,7 @@ func _for_each_hero(e: FxEffect) -> bool:
 
 ## Why the first effect an Action runs as it is played cannot start ("" when it can).
 func _play_blocker(s: GameState, slot: int, target: HeroState, card: CardDef) -> String:
-	var ctx: Dictionary = {"player": slot, "hero": target.id if target != null else "", "card": card.id, "stage": ""}
+	var ctx: Dictionary = {"player": slot, "hero": target.id if target != null else "", "card": card.id, "stage": "", "in_hand": s.player(slot).hand.has(card.id)}
 	for e: FxEffect in card.effects:
 		if e.when == "PASSIVE" or e.when == "REVEAL" or e.when == "PLAYED" or e.waits_for_battle():
 			continue
@@ -6591,7 +6614,7 @@ func _play_blocker(s: GameState, slot: int, target: HeroState, card: CardDef) ->
 ## Is the effect nothing but what the card asks of its player before it does anything?
 func _only_costs(e: FxEffect) -> bool:
 	for a: Dictionary in e.actions:
-		if not ["REQUIRE", "COST_DAMAGE", "DEACTIVATE_CORE", "PAY", "OWN_COST"].has(str(a["verb"])):
+		if not ["REQUIRE", "COST_DAMAGE", "COST_DISCARD", "DEACTIVATE_CORE", "PAY", "OWN_COST"].has(str(a["verb"])):
 			return false
 	return not e.actions.is_empty()
 

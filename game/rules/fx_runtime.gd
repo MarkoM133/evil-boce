@@ -18,6 +18,9 @@ var engine: RulesEngine
 var _pwr_guard: bool = false
 ## Set by an action that handed the rest of its effect on to an effect of its own (_hand_on): run() stops there.
 var _handed_on: bool = false
+## The effects of an opponent's card run for the player who copied it (COPY_LAST): what the card asks as a price is not
+## asked again.
+var _copying: bool = false
 
 
 func _init(engine_: RulesEngine) -> void:
@@ -276,6 +279,8 @@ func _comes_to_nothing(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 	var me: HeroState = s.hero(str(ctx.get("hero", "")))
 	var upto: bool = str(a["verb"]) == "DEACTIVATE_CORE" and args.has("UPTO")
 	if upto and (me == null or me.cores.is_empty()):
+		return true
+	if str(a["verb"]) == "PAY_UPTO" and s.player(JsonUtil.as_int(ctx.get("player", 0))).energy <= 0:
 		return true
 	if only_a_discount(e) and not _saves_on_hand(s, ctx, e):
 		return true
@@ -1526,7 +1531,7 @@ func cost_uses(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 		var ctx: Dictionary = _ctx_of(src)
 		for index: int in src_card.effects.size():
 			var e: FxEffect = src_card.effects[index]
-			if e.when != "PASSIVE" or not e.has_verb("COST"):
+			if e.when != "PASSIVE" or not (e.has_verb("COST") or e.has_verb("SET_COST")):
 				continue
 			# "Once Per Turn" on a cost line: one card a turn gets it (the first it fits while its condition holds).
 			var owner: HeroState = src["hero"]
@@ -1536,11 +1541,11 @@ func cost_uses(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 			if not cond_ok(s, ctx, e):
 				continue
 			for a: Dictionary in e.actions:
-				if str(a["verb"]) != "COST":
+				if str(a["verb"]) != "COST" and str(a["verb"]) != "SET_COST":
 					continue
 				var args: PackedStringArray = a["args"]
 				var on: StageState = src["stage"]
-				var use: Dictionary = {"amount": args[0].to_int()}
+				var use: Dictionary = {"set" if str(a["verb"]) == "SET_COST" else "amount": args[0].to_int()}
 				if e.once:
 					use["once"] = key
 				if args.has("FIRST"):
@@ -1557,6 +1562,9 @@ func cost_uses(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 					out.append(use)
 	for m: Dictionary in s.turn_mods:
 		if JsonUtil.as_int(m.get("player", -1)) != p.slot or not ["cost", "set_cost"].has(str(m.get("kind", ""))):
+			continue
+		# For the one card just drawn (DRAW_PLAY).
+		if m.has("only") and str(m["only"]) != card.id:
 			continue
 		var m_args: PackedStringArray = JsonUtil.as_strings(m.get("args", []))
 		if not _cost_fits(s, p.slot, m_args, card, hero, null):
@@ -1597,7 +1605,8 @@ func set_cost(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nul
 ## Is a cost change with these words for this card, played now by `slot` for `hero`? On top of what the card
 ## itself says (_cost_filter_ok): FOR {Name} (cards played for a hero called that or carrying the tag), IN <PHASE>
 ## (only while the game is in that phase), FIRST (no earlier card this turn fitted the same words and saved Energy
-## by them; `key` names the line asking, for the cards it took nothing off). `owner`: the hero whose card the line
+## by them; `key` names the line asking, for the cards it took nothing off), PART {Tag} (a combo with a card that has
+## the tag among those it is made of). `owner`: the hero whose card the line
 ## is on, for FOR_SELF.
 func _cost_fits(s: GameState, slot: int, args: PackedStringArray, card: CardDef, hero: HeroState, owner: HeroState, key: String = "") -> bool:
 	if not _cost_filter_ok(args, card, owner != null and owner == hero):
@@ -1607,6 +1616,11 @@ func _cost_fits(s: GameState, slot: int, args: PackedStringArray, card: CardDef,
 		return false
 	var in_phase: String = _word_after(args, "IN")
 	if not in_phase.is_empty() and s.phase.to_upper() != in_phase:
+		return false
+	var part: String = _word_after(args, "PART")
+	if not part.is_empty() and not Array(card.ingredients).any(func(id: String) -> bool:
+			var made_of: CardDef = engine.catalog.get_card(id)
+			return made_of != null and made_of.has_trait(part.trim_prefix("{").trim_suffix("}"))):
 		return false
 	if args.has("FIRST"):
 		for x: Dictionary in s.turn_plays:
@@ -1645,7 +1659,7 @@ static func _cost_filter_ok(args: PackedStringArray, card: CardDef, for_source: 
 			continue
 		# FOR {Name} and IN <PHASE> are about the hero and the moment, not the card (_cost_fits); NOT {Tag}: a card
 		# without the tag ("cards that are not {Mage} cards").
-		if f == "FOR" or f == "IN":
+		if f == "FOR" or f == "IN" or f == "PART":
 			i += 1
 			continue
 		if f == "NOT":
@@ -1980,7 +1994,22 @@ func resume(s: GameState, decision: Dictionary, value: Variant) -> String:
 		return "cannot resume effect"
 	var options: Array = JsonUtil.as_array(decision.get("options", []))
 	var picked: Variant = null
-	if str(decision.get("kind", "")) == "option":
+	if str(decision.get("kind", "")) == "cards":
+		# Several cards at once: a list, each card as often as it is offered.
+		if not (value is Array or value is PackedStringArray):
+			return "pick a list of cards"
+		var several: PackedStringArray = JsonUtil.as_strings(value)
+		var left: Array = options.duplicate()
+		for cid: String in several:
+			if not left.has(cid):
+				return "%s is not one of the cards offered" % cid
+			left.erase(cid)
+		var least: int = JsonUtil.as_int(decision.get("min", 0))
+		var most: int = JsonUtil.as_int(decision.get("max", options.size()))
+		if several.size() < least or several.size() > most:
+			return "pick %s" % (str(least) + " cards" if least == most else "%d to %d cards" % [least, most])
+		picked = Array(several)
+	elif str(decision.get("kind", "")) == "option":
 		# Branches are answered by index.
 		var i: int = JsonUtil.as_int(value, -1)
 		if i >= 0 and i < options.size():
@@ -2011,6 +2040,31 @@ static func _same_option(a: Variant, b: Variant) -> bool:
 	if (a is int or a is float) and (b is int or b is float):
 		return is_equal_approx(JsonUtil.as_float(a), JsonUtil.as_float(b))
 	return str(a) == str(b)
+
+
+## Cards of the player's hand a cost may be paid with ("discard 3 Battle Phase cards"): `f` is the action's words. As a
+## play is checked the card itself is still in the hand (`in_hand`) and is not one of them.
+func _cost_cards(s: GameState, ctx: Dictionary, f: PackedStringArray) -> Array:
+	var out: Array = Array(s.player(JsonUtil.as_int(ctx.get("player", 0))).hand)
+	if JsonUtil.as_bool(ctx.get("in_hand", false)):
+		out.erase(str(ctx.get("card", "")))
+	var of_phase: String = _word_after(f, "PHASE")
+	return out.filter(func(cid: String) -> bool:
+		var c: CardDef = engine.catalog.get_card(cid)
+		return of_phase.is_empty() or (c != null and _cost_filter_ok(PackedStringArray(["", of_phase]), c)))
+
+
+## Cards of the player's hand a DISCARD_ANY may take.
+func _any_cards(s: GameState, player: int, args: PackedStringArray) -> Array:
+	var hand: Array = Array(s.player(player).hand)
+	return _with_tag(hand, args[0]) if not args.is_empty() and args[0].begins_with("{") else hand
+
+
+## The most a PAY_UPTO can take now: nothing for a hero that is in no battle, whose Battle Phase line would do nothing.
+func _most_paid(s: GameState, me: HeroState, player: int, e: FxEffect, args: PackedStringArray) -> int:
+	if e.when == "BATTLE" and me != null and not engine.in_a_battle(s, me):
+		return 0
+	return mini(args[0].to_int(), s.player(player).energy)
 
 
 ## The choice action `a` still needs: {} when none, {"error": ...} when it cannot be done,
@@ -2257,6 +2311,31 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		"PAY":
 			if s.player(player).energy < args[0].to_int():
 				return {"error": "not enough energy (%d, costs %s)" % [s.player(player).energy, args[0]]}
+		"COST_DISCARD":
+			var price: int = args[0].to_int()
+			if _copying:
+				return {}
+			var payable: Array = _cost_cards(s, ctx, args)
+			if payable.size() < price:
+				var what: String = _word_after(args, "PHASE")
+				return {"error": "needs %d%s card%s to discard" % [price, "" if what.is_empty() else " %s Phase" % what.capitalize(), "" if price == 1 else "s"]}
+			if payable.size() == price:
+				return {}
+			return {"player": player, "kind": "cards", "options": payable, "min": price, "max": price, "why": "cost", "prompt": "Discard %d card%s" % [price, "" if price == 1 else "s"]}
+		"DISCARD_ANY":
+			var loose: Array = _any_cards(s, player, args)
+			if loose.is_empty():
+				return {}
+			return {"player": player, "kind": "cards", "options": loose, "min": 0, "max": loose.size(), "why": "any", "prompt": "Discard any number of cards"}
+		"PAY_UPTO":
+			var most_paid: int = _most_paid(s, me, player, e, args)
+			if most_paid <= 0:
+				return {}
+			return {"player": player, "kind": "number", "options": range(most_paid + 1), "prompt": "Pay up to %d Energy" % most_paid}
+		"DIG_TAKE":
+			var shown: Array = JsonUtil.as_array(ctx.get("shown", []))
+			if shown.size() > 1:
+				return {"player": player, "kind": "card", "options": shown, "prompt": "Which card goes to your hand"}
 		"PAY_HP":
 			# Somebody has to be able to spare it.
 			var can_pay: bool = false
@@ -2304,6 +2383,9 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 				if not _with_tag([seen[i]], args[1]).is_empty():
 					take.append("Take %s" % _card_title(str(seen[i])))
 					fits.append(i)
+			if args.has("SHOW_ANY"):
+				return {"player": player, "kind": "cards", "options": fits.map(func(i: int) -> Variant: return seen[i]), "min": 0, "max": fits.size(), "why": "show",
+					"private": true, "cards": seen, "fits": fits, "tag": args[1].trim_prefix("{").trim_suffix("}"), "prompt": "Show any number of %s cards" % args[1]}
 			return {"player": player, "kind": "option", "options": take, "private": true, "cards": seen, "fits": fits, "tag": args[1].trim_prefix("{").trim_suffix("}"),
 				"prompt": "The top %d: %s" % [seen.size(), ", ".join(seen.map(func(cid: Variant) -> Variant: return _card_title(str(cid))))]}
 		"SCRY":
@@ -2605,6 +2687,15 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var pl: PlayerState = s.player(player)
 			var seen: Array = _top_cards(s, player, args[0].to_int())
 			var fit: Array = _with_tag(seen, args[1])
+			# SHOW_ANY: the cards shown are open to everyone, then one of them goes to the hand (DIG_TAKE).
+			if args.has("SHOW_ANY"):
+				ctx["shown"] = JsonUtil.as_array(answer) if answer != null else []
+				ctx["dug"] = seen.size()
+				ctx["count"] = JsonUtil.as_array(ctx["shown"]).size()
+				for cid: Variant in JsonUtil.as_array(ctx["shown"]):
+					s.event("card_shown", {"player": player, "card": cid, "cost": engine.catalog.get_card(str(cid)).cost, "found": true})
+				var take_one: Array[Dictionary] = [{"verb": "DIG_TAKE", "target": "", "args": PackedStringArray()}]
+				return _hand_on(s, ctx, e, a, take_one)
 			var took: int = JsonUtil.as_int(answer, 0) - 1
 			for _n: int in seen.size():
 				pl.deck.remove_at(0)
@@ -2617,6 +2708,59 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			engine.shuffle(s, rest)
 			pl.deck.append_array(rest)
 			s.event("dug", {"player": player, "seen": seen.size() + (1 if took >= 0 and took < fit.size() else 0), "took": took >= 0 and took < fit.size(), "card": ctx.get("card", "")})
+			return ""
+		"DIG_TAKE":
+			var dig_p: PlayerState = s.player(player)
+			var under: Array = _top_cards(s, player, JsonUtil.as_int(ctx.get("dug", 0)))
+			for _n: int in under.size():
+				dig_p.deck.remove_at(0)
+			var open: Array = JsonUtil.as_array(ctx.get("shown", []))
+			var kept: String = str(answer) if answer != null else (str(open[0]) if not open.is_empty() else "")
+			if under.has(kept):
+				under.erase(kept)
+				dig_p.hand.append(kept)
+			var others: PackedStringArray = PackedStringArray(under)
+			engine.shuffle(s, others)
+			dig_p.deck.append_array(others)
+			ctx.erase("shown")
+			s.event("dug", {"player": player, "seen": JsonUtil.as_int(ctx.get("dug", 0)), "took": not kept.is_empty(), "card": ctx.get("card", "")})
+			ctx.erase("dug")
+			return ""
+		"COST_DISCARD":
+			if _copying:
+				return ""
+			var paid_with: Array = JsonUtil.as_array(answer) if answer != null else _cost_cards(s, ctx, args)
+			engine.discard_cards(s, player, PackedStringArray(paid_with), "cost")
+			return ""
+		"DISCARD_ANY":
+			var thrown: PackedStringArray = JsonUtil.as_strings(answer) if answer != null else PackedStringArray()
+			engine.discard_cards(s, player, thrown, "any")
+			ctx["count"] = thrown.size()
+			return ""
+		"PAY_UPTO":
+			var spent: int = clampi(JsonUtil.as_int(answer, 0) if answer != null else 0, 0, s.player(player).energy)
+			ctx["count"] = spent
+			if spent > 0:
+				s.player(player).energy -= spent
+				s.event("paid", {"player": player, "energy": spent, "card": ctx.get("card", "")})
+			return ""
+		"SHUFFLE_THIS":
+			var own: PlayerState = s.player(player)
+			var lies: int = own.graveyard.rfind(str(ctx.get("card", "")))
+			if lies >= 0 and not _copying:
+				own.graveyard.remove_at(lies)
+				own.deck.append(str(ctx.get("card", "")))
+				engine.shuffle(s, own.deck)
+				s.event("card_shuffled", {"player": player, "card": ctx.get("card", "")})
+			return ""
+		"DRAW_PLAY":
+			var drawer: PlayerState = s.player(player)
+			var had: int = drawer.hand.size()
+			engine.draw(s, drawer, 1)
+			if drawer.hand.size() > had and not _with_tag([drawer.hand[-1]], args[0]).is_empty():
+				# What was drawn is its player's secret until it is played: the mark is hidden from the others.
+				s.turn_mods.append({"kind": "set_cost", "player": player, "set": args[1].to_int(), "args": [args[1]], "only": drawer.hand[-1], "secret": true,
+					"card": ctx.get("card", "")})
 			return ""
 		"SCRY":
 			var sp: PlayerState = s.player(player)
@@ -2635,6 +2779,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			return ""
 		"SET_COST":
 			var payer_slot: int = player if target == "ME" else engine.other_slot(s, player)
+			if e.when == "PASSIVE":
+				return ""
 			var set_mod: Dictionary = {"kind": "set_cost", "player": payer_slot, "set": args[0].to_int(), "args": Array(args), "card": ctx.get("card", "")}
 			if args.has("LATER"):
 				# Next turn's first card that fits; IF_KO: only if its player KO'd an opponent's hero this turn (asked as
@@ -2801,7 +2947,9 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				return "no card of the opponent to copy"
 			s.event("card_copied", {"card": theirs.id, "hero": me.id if me != null else "", "player": player})
 			# Only what the card does: no cost, no stat box, and its colour and first tag are not asked.
+			_copying = true
 			engine._run_play_effects(s, player, me, theirs, JsonUtil.as_int(ctx.get("battle", s.battle_index), -1))
+			_copying = false
 			return ""
 		"CLEANSE":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
@@ -3494,9 +3642,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var cid: String = str(answer) if answer != null else p.hand[0]
 			if not p.hand.has(cid):
 				return "card not in hand"
-			p.hand.remove_at(p.hand.find(cid))
-			p.graveyard.append(cid)
-			s.event("discard", {"player": p.slot, "card": cid})
+			engine.discard_cards(s, p.slot, PackedStringArray([cid]))
 		"TOKEN":
 			var who: int = player if target == "ME" else engine.other_slot(s, player)
 			return engine.make_token(s, who, args[0], args[1].to_int() if args.size() > 1 else 1)

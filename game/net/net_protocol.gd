@@ -134,6 +134,13 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and str(dec.get("kind", "")) == "card":
 			dec["options"] = _blank(JsonUtil.as_array(dec.get("options", [])).size())
 			pending[i] = dec
+		# Several cards of the hand (a price, "discard any number"): not even how many could go.
+		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and str(dec.get("kind", "")) == "cards":
+			dec["options"] = []
+			dec["prompt"] = "Choosing cards"
+			dec.erase("min")
+			dec.erase("max")
+			pending[i] = dec
 		# A look at cards of the deck (DIG, SCRY) is for the player who looks: the others learn only that it waits.
 		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and JsonUtil.as_bool(dec.get("private", false)):
 			dec["options"] = _blank(JsonUtil.as_array(dec.get("options", [])).size())
@@ -149,6 +156,10 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 			dec["abilities"] = []
 			pending[i] = dec
 	d["pending"] = pending
+	# What only its player knows (the card just drawn that may be played for less).
+	d["turn_mods"] = JsonUtil.as_array(d.get("turn_mods", [])).filter(func(m: Variant) -> bool:
+		var mod: Dictionary = JsonUtil.as_dict(m)
+		return not JsonUtil.as_bool(mod.get("secret", false)) or JsonUtil.as_int(mod.get("player", -1), -1) == slot)
 	return d
 
 

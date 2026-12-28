@@ -1427,6 +1427,18 @@
       ],
       "text": "x",
       "fx": "BATTLE: BUFF SELF PWR 1000 PER LOST 2"
+    },
+    {
+      "id": "TG-009",
+      "name": "Burn It All",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "BATTLE: COST_DISCARD 1; DISCARD_ANY; BUFF SELF PWR 2000 PER COUNT"
     }
   ]
 }

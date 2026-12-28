@@ -280,6 +280,16 @@ test('the words that came with DQ3 read (2026-12-28)', () => {
     'BATTLE IF LOSE: CHOOSE ME [SACRIFICE; DRAW ME 1 PER TAKEN_TURN] [NOOP]',
     'BATTLE: BUFF SELF PWR 3000 PER ALLY_IN_BATTLE',
     'PASSIVE: BUFF ALL_FRIENDLY PWR 2000 WITH {Haki} ALONE',
+    'BATTLE: COST_DISCARD 3 PHASE BATTLE; BUFF SELF DMG 1',
+    'BATTLE: DISCARD_ANY; BUFF SELF PWR 2000 PER COUNT',
+    'BATTLE: DISCARD_ANY {Sword}; BUFF SELF PWR 3000 PER COUNT',
+    'POSTROLL ONCE OPTIONAL: PAY_UPTO 4; BUFF EQUIPPED PWR 1000 TURN PER COUNT; BUFF EQUIPPED RNG 1 TURN IF_COUNT 4',
+    'PREROLL: HEAL SELF 3; SHUFFLE_THIS',
+    'PREROLL: DRAW_PLAY {Sword} 1',
+    'POSTROLL RANGE: DIG 5 {Sword} SHOW_ANY; DAMAGE OTHER 2 IF_COUNT 2',
+    'PASSIVE: SET_COST ME 1 COMBO PART {Haki}',
   ]) assert.equal(lineProblem(line), '', line);
   assert.match(lineProblem('BATTLE IF WEARING {Sword}: BUFF SELF DMG 2'), /IF needs one of/);
+  assert.match(lineProblem('BATTLE: COST_DISCARD'), /needs 1 more argument/);
+  assert.match(lineProblem('PREROLL: DRAW_PLAY {Sword}'), /needs 2 more/);
 });

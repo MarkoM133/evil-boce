@@ -239,7 +239,7 @@ func _try_through(engine: RulesEngine, s: GameState, m: Move, slot: int) -> Game
 		var d: Dictionary = trial.pending[0]
 		if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE:
 			break
-		var options: Array = JsonUtil.as_array(d.get("options", []))
+		var options: Array = _answers(engine, s, d)
 		if options.is_empty():
 			break
 		var by_index: bool = str(d.get("kind", "")) == "option"
@@ -262,6 +262,20 @@ func _try_through(engine: RulesEngine, s: GameState, m: Move, slot: int) -> Game
 		if not engine.apply(trial, Move.make(Move.CHOOSE, slot, {"value": value})).is_empty():
 			break
 	return trial
+
+
+## The answers worth trying: the options, and for several cards at once the cheapest ones, as few as it takes first,
+## then one more each time.
+func _answers(engine: RulesEngine, _s: GameState, d: Dictionary) -> Array:
+	var options: Array = JsonUtil.as_array(d.get("options", []))
+	if str(d.get("kind", "")) != "cards":
+		return options
+	var by_worth: Array = options.duplicate()
+	by_worth.sort_custom(func(a: Variant, b: Variant) -> bool: return _worth(engine, str(a)) < _worth(engine, str(b)))
+	var out: Array = []
+	for n: int in range(JsonUtil.as_int(d.get("min", 0)), JsonUtil.as_int(d.get("max", options.size())) + 1):
+		out.append(by_worth.slice(0, n))
+	return out
 
 
 # =====================================================================================
@@ -429,7 +443,7 @@ func _decide(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Mov
 				if engine.core_return_error(s, c, a).is_empty():
 					return Move.make(Move.RETURN_CORE, slot, {"core": c.id, "hex": Hex.to_json(a)})
 		FxRuntime.DECISION_CHOOSE:
-			var options: Array = JsonUtil.as_array(d.get("options", []))
+			var options: Array = _answers(engine, s, d)
 			if options.is_empty():
 				return null
 			if d.has("hit"):
