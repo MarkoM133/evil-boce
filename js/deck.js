@@ -231,8 +231,23 @@ export function tagWarnings(db) {
 // general, i s koliko parova suigrača ima pun deck od 40.
 export function coverage(db) {
   const heroes = heroCards(db);
-  return heroes.map(h => {
-    const own = deckPool(db, [h.id], heroEvolutions(db, [h.id])).filter(c => c.color === h.color || isColorless(c));
+  // Every rule of the deck asks for one hero that may take the card, so the pool of three heroes is what any of them may
+  // take alone: worked out once for each hero, not for each three (that froze the page for minutes).
+  const pools = heroes.map(h => new Set(deckPool(db, [h.id], heroEvolutions(db, [h.id]))));
+  const pairs = ((heroes.length - 1) * (heroes.length - 2)) / 2;
+  const full = heroes.map(() => 0);
+  for (let i = 0; i < heroes.length; i++) {
+    for (let j = i + 1; j < heroes.length; j++) {
+      const two = new Set([...pools[i], ...pools[j]]);
+      const both = poolCapacity([...two]);
+      for (let k = j + 1; k < heroes.length; k++) {
+        if (both < DECK_SIZE && both + poolCapacity([...pools[k]].filter(c => !two.has(c))) < DECK_SIZE) continue;
+        for (const x of [i, j, k]) full[x]++;
+      }
+    }
+  }
+  return heroes.map((h, at) => {
+    const own = [...pools[at]].filter(c => c.color === h.color || isColorless(c));
     const kinds = { signature: 0, trait: 0, general: 0, evolution: 0 };
     for (const c of own) {
       if (c.type === 'Evolution') { kinds.evolution++; continue; }
@@ -242,16 +257,6 @@ export function coverage(db) {
       else if (k.kind === TRAIT || k.kind === MIXED) kinds.trait++;
       else kinds.general++;
     }
-    let pairs = 0;
-    let full = 0;
-    const others = heroes.filter(x => x !== h);
-    for (let i = 0; i < others.length; i++) {
-      for (let j = i + 1; j < others.length; j++) {
-        const ids = [h.id, others[i].id, others[j].id];
-        pairs++;
-        if (poolCapacity(deckPool(db, ids, heroEvolutions(db, ids))) >= DECK_SIZE) full++;
-      }
-    }
-    return { id: h.id, name: h.name, color: h.color, cards: own.length, copies: poolCapacity(own), ...kinds, pairs, full };
+    return { id: h.id, name: h.name, color: h.color, cards: own.length, copies: poolCapacity(own), ...kinds, pairs, full: full[at] };
   });
 }

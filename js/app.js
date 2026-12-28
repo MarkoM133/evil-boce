@@ -60,7 +60,7 @@ function h(tag, props = {}, ...kids) {
     else if (k in el && k !== 'list') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
   return el;
 }
 
@@ -68,7 +68,7 @@ const $ = sel => document.querySelector(sel);
 
 // replaceChildren bez praznih mjesta (null bi se ispisao kao tekst "null").
 function fill(el, ...kids) {
-  el.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  el.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
 }
 
 function toast(msg, kind = 'ok', ms = kind === 'error' ? 9000 : 4500) {
@@ -1194,7 +1194,7 @@ function renderCombos() {
   };
   return h('section', { class: 'panel combos' },
     h('div', { class: 'combos-head' }, h('h2', {}, 'Combos'), pick),
-    h('p', { class: 'muted' }, deck ? 'The combos ' + deck.name + ' can make: all its cards are in the deck.' : 'Every combo. A combo comes on top of its cards when they are played in the same battle, for extra energy: a team combo takes two heroes with one card each, a solo combo one hero with two or three cards; a table combo is fired from cards that lie on the table.'),
+    h('p', { class: 'muted' }, deck ? 'The combos ' + deck.name + ' can make: all its cards are in the deck.' : 'Every combo. A combo comes on top of its cards when they are played in the same battle, for extra energy: a team combo takes two heroes with one card each, a solo combo one hero with two or three cards; a table combo is fired from cards in play.'),
     shown.length ? h('div', { class: 'combo-list' }, shown.map(row))
       : h('p', { class: 'muted' }, deck ? 'This deck has no combo: none has all its cards in it.' : 'No combos yet. They are made in Card editor › Sets › Combos and come here after Publish.'));
 }
