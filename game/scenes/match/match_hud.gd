@@ -500,8 +500,10 @@ var damage_cards: PackedInt32Array = PackedInt32Array()
 ## a band passing over the same hit keeps them.
 var _damage_key: String = ""
 ## Points: the hand cards (by position) picked to stop a ring-out's point, and the ring-out they were picked for.
-var _ring_pick: PackedInt32Array = PackedInt32Array()
-var _ring_pick_key: String = ""
+## Points: how many of a team's points its counter shows (those scored under a band wait until it is through), and
+## the ones that came last: {team: {from, at (ms)}}, they pop in.
+var _points_told: Dictionary[int, int] = {}
+var _points_pop: Dictionary[int, Dictionary] = {}
 ## The split being set in the End phase box (stage id -> energy), and
 ## the decision it belongs to.
 var energy_split: Dictionary = {}
@@ -1580,6 +1582,131 @@ func _waiting_for() -> int:
 	return -1
 
 
+# --- the points (B2, Marko 2026-12-28; the record is docs/private/mockups/bodovi/odabrano.md) ---------------------------
+
+const SCORE_NAME_WIDTH: float = 160.0
+const SCORE_POP: float = 0.45
+const SCORE_INK := Color("15120c")
+const SCORE_EMPTY := Color("3f3a33")
+
+
+## The points of `team`, in the order they came.
+func _team_points(team: int) -> Array[Dictionary]:
+	return state.points.filter(func(p: Dictionary) -> bool: return JsonUtil.as_int(p.get("team", -1), -1) == team)
+
+
+static func _sum_points(list: Array[Dictionary]) -> int:
+	var n: int = 0
+	for p: Dictionary in list:
+		n += JsonUtil.as_int(p.get("amount", 0))
+	return n
+
+
+## What one of them was for, in words.
+func _point_words(p: Dictionary) -> String:
+	var what: String = "a point"
+	match str(p.get("by", "")):
+		"stage":
+			var st: StageState = state.stage(str(p.get("stage", "")))
+			what = "%s claimed" % _card_name(st.card_id if st != null else "")
+		"ko":
+			what = "%s knocked out" % _hero_label(str(p.get("hero", "")))
+		"ring_out":
+			what = "%s off the map" % _hero_label(str(p.get("hero", "")))
+	return "+%d  %s, turn %d" % [JsonUtil.as_int(p.get("amount", 0)), what, JsonUtil.as_int(p.get("turn", 0))]
+
+
+## By the name: the sum, then what it is made of. The name gives way when it is a wide one (all of it on hover).
+func _score_head(head: HBoxContainer, slot: int) -> void:
+	var team: int = state.team_of(slot)
+	var full: String = player_name(slot).to_upper()
+	var said: String = full
+	var chip: UiShape = UiShape.chip(said, Palette.team(team), Palette.FG, 19, 30.0)
+	while chip.custom_minimum_size.x > SCORE_NAME_WIDTH and said.length() > 1:
+		said = said.left(-1).strip_edges()
+		chip.free()
+		chip = UiShape.chip(said + "…", Palette.team(team), Palette.FG, 19, 30.0)
+	if said != full:
+		chip.tooltip_text = player_name(slot)
+		chip.mouse_filter = Control.MOUSE_FILTER_PASS
+	head.add_child(chip)
+	var list: Array[Dictionary] = _team_points(team)
+	# A point scored under a band shows when the band is through, and pops in then.
+	var told: int = _points_told.get(team, list.size())
+	if told < list.size() and not _banner_busy:
+		_points_pop[team] = {"from": told, "at": Time.get_ticks_msec()}
+	if told > list.size() or not _banner_busy:
+		told = list.size()
+	_points_told[team] = told
+	list = list.slice(0, told)
+	var num: Label = UiTheme.label(str(_sum_points(list)), 36, Palette.GOLD)
+	# In a box of the row's own height, so the big number does not push the heroes down.
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(28, 30)
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.tooltip_text = "First to %d points. A claimed stage gives %d, a KO %d, a ring-out %d." % [state.settings.points_to_win,
+		MatchSettings.POINTS_STAGE, MatchSettings.POINTS_KO, MatchSettings.POINTS_RING_OUT]
+	num.size = Vector2(44, 44)
+	num.position = Vector2(-8, -7)
+	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(num)
+	head.add_child(box)
+	var pop: Dictionary = _points_pop.get(team, {})
+	var since: float = (Time.get_ticks_msec() - JsonUtil.as_int(pop.get("at", 0))) / 1000.0 / GameSettings.anim_scale() if not pop.is_empty() else SCORE_POP
+	head.add_child(_score_row(list, ROSTER_WIDTH - 2.0 - chip.custom_minimum_size.x - 28.0 - 16.0, 26.0,
+		JsonUtil.as_int(pop.get("from", 0)) if since < SCORE_POP else -1, since))
+
+
+## The points as blocks, each as long as it is worth, then the empty places up to the goal, in `room` px (a place is
+## `most` px at most). The blocks from `fresh` on pop in, `since` seconds after they came.
+func _score_row(list: Array[Dictionary], room: float, most: float, fresh: int = -1, since: float = 0.0) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sum: int = _sum_points(list)
+	var places: int = maxi(state.settings.points_to_win, sum)
+	var unit: float = minf(floorf(room / places), most)
+	for i: int in list.size():
+		var b: Control = _score_block(list[i], unit, 22.0)
+		b.tooltip_text = _point_words(list[i])
+		b.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(b)
+		if fresh >= 0 and i >= fresh:
+			b.pivot_offset = b.custom_minimum_size * 0.5
+			b.z_index = 1
+			b.scale = Vector2.ONE * lerpf(1.9, 1.0, since / SCORE_POP)
+			var t: Tween = b.create_tween()
+			t.tween_property(b, "scale", Vector2.ONE, (SCORE_POP - since) * GameSettings.anim_scale()).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	for i: int in places - sum:
+		var e: UiShape = UiShape.make(UiShape.Kind.SLANT, SCORE_EMPTY, Vector2(unit - 2.0, 22))
+		e.cut = minf(7.0, unit * 0.35)
+		row.add_child(e)
+	return row
+
+
+## One of them: STAGE, KO, or an arrow for a ring-out, on gold.
+func _score_block(p: Dictionary, unit: float, high: float) -> UiShape:
+	var by: String = str(p.get("by", ""))
+	var wide: float = JsonUtil.as_int(p.get("amount", 1)) * unit - 2.0
+	var text: String = {"stage": "STAGE", "ko": "KO"}.get(by, "")
+	var big: int = roundi(high * 0.73)
+	if not text.is_empty():
+		big = mini(big, floori(big * (wide - 8.0) / Film.wide(text, big)))
+	var b: UiShape = UiShape.make(UiShape.Kind.SLANT, Palette.GOLD, Vector2(wide, high), text, maxi(big, 8), SCORE_INK)
+	b.cut = minf(high * 0.32, unit * 0.35)
+	if by == "ring_out":
+		var size_ := Vector2(high * 0.41, high * 0.55)
+		var up: UiShape = UiShape.make(UiShape.Kind.CHEVRON, SCORE_INK, size_)
+		up.cut = high * 0.23
+		up.position = (Vector2(wide, high) - size_) * 0.5
+		up.size = size_
+		b.add_child(up)
+	return b
+
+
 # --- rosters --------------------------------------------------------------------------
 
 func _fill_roster(col: VBoxContainer, slot: int) -> void:
@@ -1590,22 +1717,24 @@ func _fill_roster(col: VBoxContainer, slot: int) -> void:
 	head.add_theme_constant_override("separation", 8)
 	head.layout_direction = Control.LAYOUT_DIRECTION_RTL if right else Control.LAYOUT_DIRECTION_LTR
 	col.add_child(head)
-	var name_chip: UiShape = UiShape.chip(player_name(slot).to_upper(), Palette.team(state.team_of(slot)), Palette.FG, 19, 30.0)
-	head.add_child(name_chip)
-	# Energy is in the bottom left corner (_refresh_energy); the stage stars sit by the name.
-	var claimed: int = engine.claimed_count(state, slot)
-	var stars := HBoxContainer.new()
-	stars.add_theme_constant_override("separation", 2)
-	stars.tooltip_text = "Stages claimed: %d of %d" % [claimed, state.settings.stages_to_win]
-	stars.mouse_filter = Control.MOUSE_FILTER_PASS
-	for i: int in state.settings.stages_to_win:
-		var star: UiShape = UiShape.make(UiShape.Kind.STAR, Palette.GOLD if i < claimed else Color(0, 0, 0, 0), Vector2(20, 20))
-		if i >= claimed:
-			star.outline = Palette.DIM
-			star.outline_width = 1.5
-		star.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		stars.add_child(star)
-	head.add_child(stars)
+	# Energy is in the bottom left corner (_refresh_energy); the points sit by the name, in a classic match the stars.
+	if state.settings.points():
+		_score_head(head, slot)
+	else:
+		head.add_child(UiShape.chip(player_name(slot).to_upper(), Palette.team(state.team_of(slot)), Palette.FG, 19, 30.0))
+		var claimed: int = engine.claimed_count(state, slot)
+		var stars := HBoxContainer.new()
+		stars.add_theme_constant_override("separation", 2)
+		stars.tooltip_text = "Stages claimed: %d of %d" % [claimed, state.settings.stages_to_win]
+		stars.mouse_filter = Control.MOUSE_FILTER_PASS
+		for i: int in state.settings.stages_to_win:
+			var star: UiShape = UiShape.make(UiShape.Kind.STAR, Palette.GOLD if i < claimed else Color(0, 0, 0, 0), Vector2(20, 20))
+			if i >= claimed:
+				star.outline = Palette.DIM
+				star.outline_width = 1.5
+			star.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			stars.add_child(star)
+		head.add_child(stars)
 
 	var align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
 	for h: HeroState in state.heroes_of(slot):
@@ -3923,7 +4052,9 @@ func _hand_card(slot: int, cid: String, playable: bool, my_round: bool, why: Str
 			face.add_child(halo)
 			face.move_child(cost_node, -1)
 		# Above the card: the bottom of the hand is off the screen.
-		var chip: UiShape = UiShape.chip("1 DMG" if hurt_it else "PICK", Palette.ACCENT if hurt_it else Palette.GOLD, Palette.FG if hurt_it else Color.BLACK, 14, 24.0, 8.0)
+		var hit_it: bool = hurt_it and str(state.pending[0].get("type", "")) != RulesEngine.DECISION_RING_OUT
+		var chip: UiShape = UiShape.chip("1 DMG" if hit_it else ("DISCARD" if hurt_it else "PICK"), Palette.ACCENT if hit_it else Palette.GOLD,
+			Palette.FG if hit_it else Color.BLACK, 14, 24.0, 8.0)
 		chip.position = Vector2(CARD_SIZE.x * 0.5 - chip.custom_minimum_size.x * 0.5, pic.position.y - 30.0)
 		face.add_child(chip)
 	if many > 1:
@@ -4932,6 +5063,9 @@ func damage_spare() -> int:
 	if state == null or state.pending.is_empty():
 		return 0
 	var d: Dictionary = state.pending[0]
+	# Points: the cards that stop a ring-out's point, all of them or none.
+	if str(d.get("type", "")) == RulesEngine.DECISION_RING_OUT:
+		return JsonUtil.as_int(d.get("cards", 0)) if engine.ring_out_can_pay(state, d) else 0
 	if str(d.get("type", "")) != RulesEngine.DECISION_DAMAGE:
 		return 0
 	var amount: int = JsonUtil.as_int(d.get("amount", 0))
@@ -5005,8 +5139,13 @@ func _refresh_choice() -> void:
 		elif local_slots.has(who) and str(d.get("type", "")) == RulesEngine.DECISION_DAMAGE:
 			hurt = JsonUtil.as_strings(d.get("targets", []))
 			slot = who
+		elif local_slots.has(who) and str(d.get("type", "")) == RulesEngine.DECISION_RING_OUT:
+			hurt = PackedStringArray([str(d.get("hero", ""))])
+			slot = who
 	var key: String = ""
-	if not state.pending.is_empty() and str(state.pending[0].get("type", "")) == RulesEngine.DECISION_DAMAGE:
+	if not state.pending.is_empty() and str(state.pending[0].get("type", "")) == RulesEngine.DECISION_RING_OUT:
+		key = "point|%s|%s|%d" % [str(state.pending[0].get("player", "")), str(state.pending[0].get("hero", "")), state.turn]
+	elif not state.pending.is_empty() and str(state.pending[0].get("type", "")) == RulesEngine.DECISION_DAMAGE:
 		var d0: Dictionary = state.pending[0]
 		key = "%s|%s|%s" % [str(d0.get("player", "")), str(d0.get("winner", "")), ",".join(JsonUtil.as_strings(d0.get("targets", [])))]
 	if key != _damage_key:
@@ -5142,16 +5281,13 @@ func _stop_dialog(d: Dictionary, who: int) -> void:
 		row.move_child(guard, 0)
 
 
-## Points: a hero of `who` was rung out. Its player picks the cards that stop the other side's point, or lets it go.
+## Points: a hero of `who` was rung out. Its player clicks the cards that stop the other side's point in the hand, or
+## lets it go. The plain window: Evil Bochet's hand (RingHand) asks it, unless the announcements are off.
 func _ring_out_dialog(d: Dictionary, who: int) -> void:
 	_small_dialog(Palette.GOLD)
 	var need: int = JsonUtil.as_int(d.get("cards", 0))
 	var h: HeroState = state.hero(str(d.get("hero", "")))
 	var hand: PackedStringArray = state.player(who).hand
-	var key: String = "%s|%d|%d" % [str(d.get("hero", "")), state.turn, hand.size()]
-	if key != _ring_pick_key:
-		_ring_pick_key = key
-		_ring_pick = PackedInt32Array()
 	var their: int = JsonUtil.as_int(d.get("team", -1), -1)
 	var scorer: String = player_name(team_slot(their))
 	var col := VBoxContainer.new()
@@ -5161,38 +5297,25 @@ func _ring_out_dialog(d: Dictionary, who: int) -> void:
 	col.add_child(UiTheme.label("RING-OUT" + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else ""), 13, Palette.GOLD))
 	col.add_child(UiTheme.label("%s IS OUT" % (hero_name(h).to_upper() if h != null else "?"), 28))
 	var can: bool = engine.ring_out_can_pay(state, d)
-	col.add_child(_damage_note(("Discard %d cards and %s gets no point." % [need, scorer]) if can
+	col.add_child(_damage_note(("Click %s in your hand and %s gets no point (%d of %d)." % ["a card" if need == 1 else "%d cards" % need, scorer, damage_cards.size(), need]) if can
 		else ("It takes %d cards to stop the point. You have only %d." % [need, hand.size()]), 14, Palette.MUTED))
-	if can:
-		var flow := HFlowContainer.new()
-		col.add_child(flow)
-		for i: int in hand.size():
-			var b := Button.new()
-			b.text = _card_name(hand[i])
-			b.toggle_mode = true
-			b.button_pressed = _ring_pick.has(i)
-			b.focus_mode = Control.FOCUS_NONE
-			b.disabled = not _ring_pick.has(i) and _ring_pick.size() >= need
-			b.pressed.connect(func() -> void:
-				var at: int = _ring_pick.find(i)
-				if at >= 0:
-					_ring_pick.remove_at(at)
-				elif _ring_pick.size() < need:
-					_ring_pick.append(i)
-				refresh())
-			flow.add_child(b)
-	var pay: Button = _pay_button("DISCARD %d CARDS" % need, 50, 24, true, func() -> void:
+	var pay: Button = _pay_button("DISCARD A CARD" if need == 1 else "DISCARD %d CARDS" % need, 50, 24, true, func() -> void:
 		var cards: Array = []
-		for i: int in _ring_pick:
+		for i: int in damage_cards:
 			if i >= 0 and i < hand.size():
 				cards.append(hand[i])
 		choose_pressed.emit(who, cards))
-	pay.disabled = not can or _ring_pick.size() != need
+	pay.disabled = not can or damage_cards.size() != need
 	col.add_child(pay)
-	var last: bool = state.points_of(their) + MatchSettings.POINTS_RING_OUT >= state.settings.points_to_win
 	col.add_child(_pay_button("%s SCORES 1 POINT" % scorer.to_upper(), 40, 18, false, func() -> void: choose_pressed.emit(who, [])))
-	if last:
-		col.add_child(_damage_note("At %d points %s can win the match." % [state.settings.points_to_win, scorer], 13, Palette.ACCENT))
+	if point_ends_match(their):
+		col.add_child(_damage_note("This ends the match.", 13, Palette.ACCENT))
+
+
+## A ring-out's point for `team` would win it the match now.
+func point_ends_match(team: int) -> bool:
+	var then: int = state.points_of(team) + MatchSettings.POINTS_RING_OUT
+	return then >= state.settings.points_to_win and state.players.all(func(p: PlayerState) -> bool: return p.team == team or state.points_of(p.team) < then)
 
 
 ## A player of `team` (the first one), for its name.
@@ -6454,7 +6577,14 @@ func _core_fell(core: String) -> void:
 func ring_asked() -> String:
 	if state == null or state.pending.is_empty() or state.is_over() or not JsonUtil.as_bool(state.pending[0].get("ring_out", false)):
 		return ""
-	return JsonUtil.as_strings(state.pending[0].get("targets", [""]))[0]
+	return _rung_in(state.pending[0])
+
+
+## The hero a ring-out's decision is about: its cost (a miss, a classic match) or its point.
+static func _rung_in(d: Dictionary) -> String:
+	if str(d.get("type", "")) == RulesEngine.DECISION_RING_OUT:
+		return str(d.get("hero", ""))
+	return JsonUtil.as_strings(d.get("targets", [""]))[0]
 
 
 func _ring_asks() -> bool:
@@ -6476,7 +6606,11 @@ func _note_rings(heard: Array[Dictionary]) -> void:
 					continue
 				var mod: int = engine.fx.damage_mod(state, h)
 				var man: Dictionary = {"hero": h.id, "owner": h.owner, "hp": h.hp, "top": engine.max_hp(state, h),
-					"amount": maxi(RulesEngine.RING_OUT_DAMAGE + mod, RulesEngine.MIN_HIT if mod < 0 else 0), "how": "", "card": "", "auto": false}
+					"amount": maxi(RulesEngine.RING_OUT_DAMAGE + mod, RulesEngine.MIN_HIT if mod < 0 else 0), "how": "", "card": "", "auto": false,
+					"miss": JsonUtil.as_bool(e.get("miss", false)), "by_team": JsonUtil.as_int(state.ring_out_by.get(h.id, -1), -1)}
+				# Points: not a cost but a point, which `need` cards stop.
+				man["point"] = state.settings.points() and not JsonUtil.as_bool(man["miss"])
+				man["need"] = state.settings.ring_out_cards
 				_rung.append(man)
 				_unpaid.append(man)
 			"damage":
@@ -6494,13 +6628,22 @@ func _note_rings(heard: Array[Dictionary]) -> void:
 					for man: Dictionary in _unpaid:
 						if JsonUtil.as_int(man["owner"]) == JsonUtil.as_int(e.get("player", -1), -1):
 							man["how"] = "card"
+							man["cards"] = JsonUtil.as_strings(e.get("cards", [""]))
 							man["card"] = JsonUtil.as_strings(e.get("cards", [""]))[0]
+							_unpaid.erase(man)
+							break
+			"points":
+				if str(e.get("by", "")) == "ring_out":
+					for man: Dictionary in _unpaid:
+						if str(man["hero"]) == str(e.get("hero", "")):
+							man["how"] = "point"
+							man["amount"] = JsonUtil.as_int(e.get("amount", 0))
 							_unpaid.erase(man)
 							break
 	var asked := PackedStringArray()
 	for d: Dictionary in state.pending:
 		if JsonUtil.as_bool(d.get("ring_out", false)):
-			asked.append_array(JsonUtil.as_strings(d.get("targets", [])))
+			asked.append(_rung_in(d))
 	for man: Dictionary in _rung.duplicate():
 		if _unpaid.has(man) and not asked.has(str(man["hero"])):
 			_unpaid.erase(man)
@@ -6542,9 +6685,16 @@ func _ring_show(b: Dictionary) -> void:
 	_band = show
 	_band_tween = null
 	show.asking.connect(refresh)
-	show.paid.connect(func(hero: String, card: int) -> void:
+	show.paid.connect(func(hero: String, cards: PackedInt32Array, point: bool) -> void:
 		var hand: PackedStringArray = state.player(show.slot).hand
-		damage_pressed.emit(show.slot, hero, [hand[card]] if card >= 0 and card < hand.size() else []))
+		var ids: Array = []
+		for i: int in cards:
+			if i >= 0 and i < hand.size():
+				ids.append(hand[i])
+		if point:
+			choose_pressed.emit(show.slot, ids)
+		else:
+			damage_pressed.emit(show.slot, hero, ids))
 	show.over.connect(func(left: Array) -> void:
 		show.queue_free()
 		_corner.modulate.a = 1.0
@@ -7599,8 +7749,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + "[color=#%s]+%d[/color] %s for %s: %d of %d." % [Palette.GOLD.to_html(false), JsonUtil.as_int(e.get("amount", 0)),
 				_who(team_slot(JsonUtil.as_int(e.get("team", -1), -1))), what, JsonUtil.as_int(e.get("total", 0)), state.settings.points_to_win]
 		"point_stopped":
-			return dot + "%s discards %d cards: no point for the ring-out of %s." % [_who(JsonUtil.as_int(e.get("player", -1), -1)),
-				JsonUtil.as_int(e.get("cards", 0)), _hero_b(str(e.get("hero", "")))]
+			return dot + "%s discards %d card%s: no point for the ring-out of %s." % [_who(JsonUtil.as_int(e.get("player", -1), -1)),
+				JsonUtil.as_int(e.get("cards", 0)), "" if JsonUtil.as_int(e.get("cards", 0)) == 1 else "s", _hero_b(str(e.get("hero", "")))]
 		"stage_revealed":
 			var sr: StageState = state.stage(str(e.get("stage", "")))
 			var card: CardDef = engine.catalog.get_card(sr.card_id) if sr != null else null
@@ -8120,6 +8270,8 @@ func _end_anim(redraw: bool) -> void:
 			t = _end_anim_energy(box)
 		"surrender":
 			t = _end_anim_give_up(box, state.winner)
+		"points":
+			t = _end_anim_points(box, state.winner)
 	if t == null:
 		return
 	_end_anim_tween = t
@@ -8131,7 +8283,7 @@ func _end_anim(redraw: bool) -> void:
 ## Which moment tells the end (item 31), or "" for words: the result, the winner (-1 a draw), and whether
 ## the energy put into stages decided it (a tie_broken event).
 static func end_moment_kind(result: String, winner: int, energy_count: bool) -> String:
-	if winner >= 0 and (result == "stages" or result == "ko" or result == "surrender"):
+	if winner >= 0 and (result == "stages" or result == "ko" or result == "surrender" or result == "points"):
 		return result
 	if result == "stages_energy" or (result == "draw" and energy_count):
 		return "energy"
@@ -8271,6 +8423,83 @@ func _end_anim_stages(box: Control, winner: int) -> Tween:
 		t.parallel().tween_property(others[i], "modulate:a", 1.0, 0.2).set_delay(0.07 * i)
 	for nm: Label in names:
 		t.parallel().tween_property(nm, "modulate:a", 1.0, 0.2).set_delay(0.3)
+	return t
+
+
+## Points, told as S1 tells the stages: what gave the last points first, big; then it is the last block in the row of all
+## the winner's points, the others coming in from the left ("9 POINTS · TURN n").
+func _end_anim_points(box: Control, winner: int) -> Tween:
+	var team: int = state.team_of(winner)
+	var list: Array[Dictionary] = _team_points(team)
+	var n: int = list.size()
+	if n == 0:
+		return null
+	var last: Dictionary = list[n - 1]
+	var sum: int = _sum_points(list)
+	var big := Vector2(312, 105)
+	var y: float = 36.0
+	var pic: HeroSlice = null
+	var h: HeroState = state.hero(str(last.get("hero", "")))
+	var st: StageState = state.stage(str(last.get("stage", "")))
+	if st != null:
+		pic = _end_stage_pic(st, big, team)
+	elif h != null:
+		big = Vector2(210, 104)
+		pic = _end_face(h, big)
+	else:
+		return null
+	pic.position = Vector2(450.0 - big.x * 0.5, y)
+	pic.scale = Vector2.ONE * 1.7
+	pic.modulate.a = 0.0
+	box.add_child(pic)
+	# A face is not written over: its name is in the line above.
+	var what: String = "STAGE CLAIMED"
+	if st == null:
+		what = "%s %s" % [hero_name(h).to_upper(), "KNOCKED OUT" if str(last.get("by", "")) == "ko" else "OFF THE MAP"]
+	var head: Label = _end_label(box, "%s  ·  +%d  ·  TURN %d" % [what, JsonUtil.as_int(last.get("amount", 0)), state.turn], 17, Palette.GOLD, 2.0)
+	head.modulate.a = 0.0
+	var big_name: Label = _end_label(box, _card_name(st.card_id).to_upper() if st != null else "", 30, Palette.FG, y + big.y - 46.0)
+	big_name.add_theme_color_override("font_outline_color", Color.BLACK)
+	big_name.add_theme_constant_override("outline_size", 9)
+	big_name.modulate.a = 0.0
+	var high: float = 56.0
+	var unit: float = minf(76.0, 860.0 / sum)
+	var x: float = 450.0 - unit * sum * 0.5
+	var row_y: float = y + 24.0
+	var blocks: Array[UiShape] = []
+	var xs := PackedFloat32Array()
+	for p: Dictionary in list:
+		var b: UiShape = _score_block(p, unit, high)
+		b.size = b.custom_minimum_size
+		b.pivot_offset = b.size * 0.5
+		b.position = Vector2(x - 260.0, row_y)
+		b.modulate.a = 0.0
+		box.add_child(b)
+		blocks.append(b)
+		xs.append(x)
+		x += unit * JsonUtil.as_int(p.get("amount", 0))
+	blocks[n - 1].position.x = xs[n - 1]
+	blocks[n - 1].scale = Vector2.ONE * 1.6
+	var t: Tween = box.create_tween()
+	t.tween_interval(0.5)
+	t.tween_property(pic, "modulate:a", 1.0, 0.06)
+	t.parallel().tween_property(pic, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_callback(_end_impact.bind(box))
+	t.tween_property(pic, "scale", Vector2.ONE * 1.05, 0.05)
+	t.parallel().tween_property(head, "modulate:a", 1.0, 0.12)
+	t.parallel().tween_property(big_name, "modulate:a", 1.0, 0.12)
+	t.tween_property(pic, "scale", Vector2.ONE, 0.08)
+	t.tween_interval(1.3)
+	t.tween_property(big_name, "modulate:a", 0.0, 0.12)
+	t.parallel().tween_property(pic, "modulate:a", 0.0, 0.18)
+	t.tween_callback(func() -> void: head.text = "%d POINTS  ·  TURN %d" % [sum, state.turn])
+	t.tween_interval(0.02)
+	for i: int in n - 1:
+		t.parallel().tween_property(blocks[i], "position:x", xs[i], 0.32).set_delay(0.07 * i).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		t.parallel().tween_property(blocks[i], "modulate:a", 1.0, 0.2).set_delay(0.07 * i)
+	t.tween_property(blocks[n - 1], "modulate:a", 1.0, 0.06)
+	t.parallel().tween_property(blocks[n - 1], "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_callback(_end_impact.bind(box))
 	return t
 
 
@@ -8660,7 +8889,7 @@ func _last_event(type: String, hero: String = "") -> Dictionary:
 	return {}
 
 
-## Both sides, the viewer's first: name, stars for the stages claimed, each hero with its HP
+## Both sides, the viewer's first: name, the points (classic: stars for the stages claimed), each hero with its HP
 ## bar (KO grey); the winner's panel gold edged, the loser's dim.
 func _end_sides() -> Control:
 	var sides := HBoxContainer.new()
@@ -8691,18 +8920,26 @@ func _end_sides() -> Control:
 		head.add_theme_constant_override("separation", 10)
 		col.add_child(head)
 		head.add_child(UiTheme.label(player_name(slot).to_upper(), 24, team_col.lightened(0.2)))
-		var stars := HBoxContainer.new()
-		stars.add_theme_constant_override("separation", 2)
-		stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		stars.tooltip_text = "Stages claimed"
-		var claimed: int = engine.claimed_count(state, slot)
-		for i: int in state.settings.stages_to_win:
-			var star: UiShape = UiShape.make(UiShape.Kind.STAR, Palette.GOLD if i < claimed else Color(0, 0, 0, 0), Vector2(18, 18))
-			if i >= claimed:
-				star.outline = Palette.DIM
-				star.outline_width = 1.5
-			stars.add_child(star)
-		head.add_child(stars)
+		if state.settings.points():
+			var made: Array[Dictionary] = _team_points(state.team_of(slot))
+			var gap := Control.new()
+			gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			head.add_child(gap)
+			head.add_child(UiTheme.label(str(_sum_points(made)), 32, Palette.GOLD))
+			col.add_child(_score_row(made, 364.0, 40.0))
+		else:
+			var stars := HBoxContainer.new()
+			stars.add_theme_constant_override("separation", 2)
+			stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			stars.tooltip_text = "Stages claimed"
+			var claimed: int = engine.claimed_count(state, slot)
+			for i: int in state.settings.stages_to_win:
+				var star: UiShape = UiShape.make(UiShape.Kind.STAR, Palette.GOLD if i < claimed else Color(0, 0, 0, 0), Vector2(18, 18))
+				if i >= claimed:
+					star.outline = Palette.DIM
+					star.outline_width = 1.5
+				stars.add_child(star)
+			head.add_child(stars)
 		for h: HeroState in state.heroes_of(slot):
 			var card: CardDef = engine.stat_card(h)
 			var row := HBoxContainer.new()
@@ -8741,7 +8978,7 @@ func _end_sides() -> Control:
 	return sides
 
 
-## How the match went: each team's total HP by turn as a line in its colour, a star on the turn
+## How the match went: each team's points (classic: its total HP) by turn as a line in its colour, a star on the turn
 ## it claimed a stage (end_summary.curve, MatchRecord.turn_curve).
 func _end_curve() -> Control:
 	var box := PanelContainer.new()
@@ -8755,29 +8992,39 @@ func _end_curve() -> Control:
 	head.add_theme_constant_override("separation", 16)
 	col.add_child(head)
 	head.add_child(UiTheme.label("HOW IT WENT", 12, Palette.GOLD))
-	head.add_child(UiTheme.label("TEAM HP BY TURN  ·  ★ STAGE CLAIMED", 11, Palette.MUTED))
+	var on_points: bool = state.settings.points()
+	head.add_child(UiTheme.label("%s BY TURN  ·  ★ STAGE CLAIMED" % ("POINTS" if on_points else "TEAM HP"), 11, Palette.MUTED))
 	var plot := Control.new()
 	plot.custom_minimum_size = Vector2(0, 92)
 	var curve: Array = JsonUtil.as_array(end_summary.get("curve", []))
+	# A match on points is told by the points each side had as each turn ended.
+	var made: Dictionary[int, Array] = {0: _team_points(0), 1: _team_points(1)}
+	var value: Callable = func(i: int, t: int) -> float:
+		var at: Dictionary = JsonUtil.as_dict(curve[i])
+		if not on_points:
+			return JsonUtil.as_float(JsonUtil.by_slot(JsonUtil.as_dict(at.get("hp", {})), t, 0))
+		var had: int = 0
+		for p: Dictionary in made[t]:
+			if JsonUtil.as_int(p.get("turn", 0)) <= JsonUtil.as_int(at.get("turn", i + 1)):
+				had += JsonUtil.as_int(p.get("amount", 0))
+		return had
 	plot.draw.connect(func() -> void:
 		var w: float = plot.size.x
 		var h: float = plot.size.y
 		var n: int = curve.size()
 		if n < 1:
 			return
-		var top: float = 1.0
-		for pv: Variant in curve:
-			var hp: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(pv).get("hp", {}))
-			for k: Variant in hp:
-				top = maxf(top, JsonUtil.as_float(hp[k]))
+		var top: float = float(state.settings.points_to_win) if on_points else 1.0
+		for i: int in n:
+			for t: int in 2:
+				top = maxf(top, JsonUtil.as_float(value.call(i, t)))
 		var xs: PackedFloat32Array = PackedFloat32Array()
 		for i: int in n:
 			xs.append((i * w / (n - 1)) if n > 1 else w * 0.5)
 		for t: int in 2:
 			var pts := PackedVector2Array()
 			for i: int in n:
-				var hp: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(curve[i]).get("hp", {}))
-				var v: float = JsonUtil.as_float(JsonUtil.by_slot(hp, t, 0))
+				var v: float = JsonUtil.as_float(value.call(i, t))
 				pts.append(Vector2(xs[i], h - 8.0 - (h - 16.0) * v / top))
 			if pts.size() > 1:
 				plot.draw_polyline(pts, Palette.team(t), 3.0, true)

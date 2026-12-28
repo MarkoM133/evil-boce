@@ -305,3 +305,15 @@ func test_a_match_played_with_an_old_stage_rule_is_watched_not_played_on() -> vo
 		assert_not_null(rec.record.state_at(0), "it is still read")
 	rec.record.settings.erase("stage_claim")
 	assert_ne(rec.record.play_on_error(), "", "no rule named: Stay")
+
+
+## A match on points: the summary says how many each player had.
+func test_summary_counts_points() -> void:
+	var rec: MatchRecorder = _start()
+	_play_to_select(rec)
+	rec.state.event("points", {"team": 1, "amount": 3, "by": "stage", "total": 3})
+	rec.state.event("points", {"team": 1, "amount": 1, "by": "ring_out", "total": 4})
+	assert_eq(rec.apply(Move.make(Move.SURRENDER, 1)), "")
+	var players: Array = rec.record.summary()["players"]
+	assert_eq(JsonUtil.as_int(JsonUtil.as_dict(players[0])["points"]), 0)
+	assert_eq(JsonUtil.as_int(JsonUtil.as_dict(players[1])["points"]), 4)

@@ -123,6 +123,7 @@ func summary() -> Dictionary:
 	var kos: Dictionary = {}
 	var ring_outs: Dictionary = {}
 	var claims: Dictionary = {}
+	var points: Dictionary[int, int] = {}
 	var battles: int = 0
 	for e: Variant in log:
 		var ev: Dictionary = JsonUtil.as_dict(e)
@@ -140,6 +141,9 @@ func summary() -> Dictionary:
 			"stage_claimed":
 				var who: String = "p%d" % JsonUtil.as_int(ev.get("player", 0))
 				claims[who] = JsonUtil.as_int(claims.get(who, 0)) + 1
+			"points":
+				var team: int = JsonUtil.as_int(ev.get("team", 0))
+				points[team] = JsonUtil.as_int(points.get(team, 0)) + JsonUtil.as_int(ev.get("amount", 0))
 			"battle":
 				battles += 1
 	var slots: Array = []
@@ -155,6 +159,7 @@ func summary() -> Dictionary:
 			"kos_suffered": JsonUtil.as_int(kos.get(key, 0)),
 			"ring_outs_suffered": JsonUtil.as_int(ring_outs.get(key, 0)),
 			"stages_claimed": JsonUtil.as_int(claims.get(key, 0)),
+			"points": JsonUtil.as_int(points.get(JsonUtil.as_int(p.get("team", p.get("slot", 0))), 0)),
 		})
 	return {
 		"curve": curve,

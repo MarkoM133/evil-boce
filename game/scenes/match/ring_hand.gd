@@ -5,12 +5,17 @@ extends Panel
 ## Their player pays for one after the other, 1 DMG or a card from the hand; the fist closes over the last one and
 ## goes down. The other side sees the same without the buttons.
 ##
+## In a match on points (R2, Marko 2026-12-28; docs/private/mockups/bodovi/odabrano.md) the other side scores for him,
+## or his player discards the cards that stop it: they lie in the button as they are picked. A hero his own player
+## threw off the map is a MISS, paid as above.
+##
 ## It lies under the hand of cards, which stays bright: a card to discard is clicked there. It runs on its own clock.
 
 ## The one in front may be paid for now: the hand of cards can be clicked.
 signal asking
-## Paid by the player here: with nothing (the hero takes it), or with the card at this place in the hand.
-signal paid(hero: String, card_index: int)
+## Answered by the player here, with the cards at these places in the hand; none: the hero takes the DMG, or (`point`)
+## the other side scores.
+signal paid(hero: String, cards: PackedInt32Array, point: bool)
 ## The hand is gone. `left`: the ones it could not settle, because something else is to be answered first.
 signal over(left: Array)
 
@@ -22,6 +27,8 @@ const ASKS: float = 0.55
 const SEEN: float = 1.5
 const SEEN_AUTO: float = 0.3
 const CARD_FLIES: float = 0.34
+## Of several cards each flies this much after the one before.
+const CARD_NEXT: float = 0.09
 const NEXT: float = 0.72
 ## After the last hit: the fingers fold, he drops as they do, the fist goes down.
 const FOLDS: float = 0.24
@@ -30,10 +37,14 @@ const DROPS_LATE: float = 0.13
 const DOWN: float = 0.979
 const GONE: float = 0.66
 const BUTTONS: Array[Rect2] = [Rect2(260, 520, 330, 84), Rect2(1010, 520, 330, 84)]
+## A point: the picked cards have to be told apart in the button.
+const POINT_BUTTONS: Array[Rect2] = [Rect2(190, 508, 400, 116), Rect2(1010, 508, 400, 116)]
+const CARD_SHAPE: float = 0.717
 
 var hud: MatchHud
 var slot: int = -1
-## [{hero, owner, hp, top, amount, how: "" waiting | "dmg" | "card", card, auto}]: the HUD fills in `how` as the log says it.
+## [{hero, owner, hp, top, amount, how: "" waiting | "dmg" | "card" | "point", card, cards, auto, miss, by_team, point,
+## need}]: the HUD fills in `how` as the log says it. `point`: a point is at stake, `need` cards stop it.
 var men: Array[Dictionary] = []
 var clock: float = 0.0
 
@@ -53,7 +64,8 @@ var _bodies: Array[Control] = []
 var _homes: Array[Vector2] = []
 var _chips: Array[Control] = []
 var _hits: Array[Label] = []
-var _flies: Array[TextureRect] = []
+## The cards that pay for each (Array[TextureRect]).
+var _flies: Array[Array] = []
 ## Where each stands in the hand now: where, how big, how turned, how bright.
 var _at: Array[Vector2] = []
 var _sizes: Array[float] = []
@@ -73,8 +85,8 @@ var _t_in: Array[float] = []
 var _t_pay: Array[float] = []
 var _t_hit: Array[float] = []
 var _asked: int = -1
-var _named: int = -1
-var _card_from := Vector2(784, 815)
+var _named: String = ""
+var _card_from: PackedVector2Array = PackedVector2Array([Vector2(784, 815)])
 var _leaving: float = NEVER
 var _done: bool = false
 
@@ -166,12 +178,19 @@ func _take(i: int) -> void:
 		c.draw_colored_polygon(PackedVector2Array([Vector2(15, 0), Vector2(79, 0), Vector2(69, 30), Vector2(5, 30)]), Color("1a1816") if hp > 1 else Color("b3150c"))
 		c.draw_string(UiTheme.display_heavy(), Vector2(6, 23), "%d HP" % hp, HORIZONTAL_ALIGNMENT_CENTER, 72, 21, Palette.FG))
 	chip.visible = false
+	if _point(i):
+		# His HP is not what is at stake.
+		chip.modulate.a = 0.0
 	_chips.append(chip)
 	var hit: Label = Film.words(_page, "", 130, Color("ff2a1f"), Vector2(MID + 142.0, 484), false)
 	hit.add_theme_color_override("font_outline_color", Color.WHITE)
 	hit.add_theme_constant_override("outline_size", 16)
 	hit.visible = false
 	_hits.append(hit)
+	_flies.append([])
+
+
+func _fly() -> TextureRect:
 	var fly := TextureRect.new()
 	fly.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	fly.stretch_mode = TextureRect.STRETCH_SCALE
@@ -181,7 +200,7 @@ func _take(i: int) -> void:
 	fly.pivot_offset = fly.size * 0.5
 	fly.visible = false
 	_page.add_child(fly)
-	_flies.append(fly)
+	return fly
 
 
 # --- whose turn it is -------------------------------------------------------------------------------------------
@@ -201,6 +220,25 @@ func _now() -> int:
 
 func _how(i: int) -> String:
 	return str(men[i]["how"])
+
+
+## A point is at stake for him, not a cost.
+func _point(i: int) -> bool:
+	return JsonUtil.as_bool(men[i].get("point", false))
+
+
+func _rect(i: int, b: int) -> Rect2:
+	return POINT_BUTTONS[b] if _point(i) else BUTTONS[b]
+
+
+## The cards given up for him.
+func _cards(i: int) -> PackedStringArray:
+	return JsonUtil.as_strings(men[i].get("cards", [men[i]["card"]]))
+
+
+## As many cards are picked in the hand as it takes.
+func _enough() -> bool:
+	return hud.damage_cards.size() == (JsonUtil.as_int(men[_now()].get("need", 1)) if _point(_now()) else 1)
 
 
 ## The rules wait for him, before anything else.
@@ -244,7 +282,7 @@ func step(delta: float) -> void:
 		if clock < _t_pay[i]:
 			break
 		if _t_hit[i] == NEVER:
-			_t_hit[i] = _t_pay[i] + (CARD_FLIES if _how(i) == "card" else 0.0)
+			_t_hit[i] = _t_pay[i] + (CARD_FLIES + CARD_NEXT * (_cards(i).size() - 1) if _how(i) == "card" else 0.0)
 			if i + 1 < n:
 				_t_in[i + 1] = _t_hit[i] + NEXT
 	if n > 1 and _t_hit[n - 2] < NEVER and _t_in[n - 1] == NEVER:
@@ -276,8 +314,9 @@ func _draw_step(now: int, delta: float) -> void:
 	var gone: float = Film.ease01(w, DOWN + 0.35, 0.28)
 	_dim.modulate.a = in_ * (1.0 - gone)
 	_night.modulate.a = 0.62 * in_ * (1.0 - gone)
-	if _named != now:
-		_named = now
+	var told: String = "%d|%s" % [now, _how(now) if _point(now) and t >= _t_pay[now] else ""]
+	if _named != told:
+		_named = told
 		_say(now)
 	var pay: float = t - _t_pay[now]
 	var auto: bool = JsonUtil.as_bool(men[now]["auto"])
@@ -322,13 +361,17 @@ func _draw_step(now: int, delta: float) -> void:
 			a = Film.ease01(t, 0.36, 0.1) if now == 0 else Film.ease01(t, _t_in[now] - 0.3, 0.2)
 			if pay > 0.0:
 				a = 1.0 - Film.ease01(pay, 0.34 if (b == 1) == (_how(now) == "card") else 0.08, 0.16)
-		var want: float = 1.0 if _over_button == b and asks() and (b == 0 or hud.damage_cards.size() == 1) else 0.0
+		if key.size != _rect(now, b).size:
+			key.position = _rect(now, b).position
+			key.size = _rect(now, b).size
+			key.pivot_offset = key.size * 0.5
+		var want: float = 1.0 if _over_button == b and asks() and (b == 0 or _enough()) else 0.0
 		_hot[b] = move_toward(_hot[b], want, delta / 0.1)
 		key.visible = a > 0.0
 		key.modulate.a = a
 		key.scale = Vector2.ONE * maxf(0.01, Film.out_back(Film.ease01(t, 0.36 + b * 0.07, 0.2))) * (1.0 + 0.05 * _hot[b])
 		key.mouse_filter = Control.MOUSE_FILTER_STOP if asks() else Control.MOUSE_FILTER_IGNORE
-		key.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if b == 0 or hud.damage_cards.size() == 1 else Control.CURSOR_ARROW
+		key.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if b == 0 or _enough() else Control.CURSOR_ARROW
 		key.queue_redraw()
 	for i: int in 2:
 		var l: Label = [_title, _sub][i]
@@ -392,32 +435,39 @@ func _draw_men(y: float, jolt: Vector2, delta: float) -> void:
 			body.visible = shut < 1.0
 		body.position = _homes[i] + _at[i] + Vector2(0, y + drop) + jolt
 		var chip: Control = _chips[i]
-		chip.visible = q > 0
+		chip.visible = q > 0 and not _point(i)
 		chip.modulate.a = Film.ease01(clock, 0.5, 0.2)
 		chip.position = Vector2(MID + _at[i].x * (1.7 if _pic else 1.12) - 41.0, (392.0 if _pic else 640.0) + y) + jolt
 		var hit: Label = _hits[i]
-		hit.visible = _how(i) == "dmg" and hit_now and wi < 0.95
+		hit.visible = (_how(i) == "dmg" or _how(i) == "point") and hit_now and wi < 0.95
 		if hit.visible:
-			hit.text = "-%d" % JsonUtil.as_int(men[i]["amount"])
+			hit.text = ("+%d" if _how(i) == "point" else "-%d") % JsonUtil.as_int(men[i]["amount"])
+			if _how(i) == "point":
+				hit.add_theme_color_override("font_color", Palette.team(1 - clampi(hud.state.team_of(slot), 0, 1)))
 			hit.scale = Vector2.ONE * lerpf(2.0, 1.0, Film.out_back(Film.ease01(wi, 0.0, 0.16)))
 			hit.position = Vector2(MID + 142.0 + _at[i].x, 484.0 - 50.0 * Film.ease01(wi, 0.1, 0.8)) - hit.size * 0.5
 			hit.modulate.a = 1.0 - Film.ease01(wi, 0.55, 0.3)
-		_draw_card(i, clock - _t_pay[i], wi, last, y, drop, shut)
+		if _how(i) == "card":
+			var cards: PackedStringArray = _cards(i)
+			for k: int in cards.size():
+				if _flies[i].size() <= k:
+					var made: TextureRect = _fly()
+					made.texture = hud.db.thumb(cards[k]) if hud.db != null else null
+					_flies[i].append(made)
+				_draw_card(i, k, cards.size(), clock - _t_pay[i] - CARD_NEXT * k, wi, last, y, drop, shut)
 
 
-## The card that pays for him: on its way to him, and down with him.
-func _draw_card(i: int, since: float, wi: float, last: bool, y: float, drop: float, shut: float) -> void:
-	var fly: TextureRect = _flies[i]
-	fly.visible = _how(i) == "card" and since >= 0.0 and (shut < 1.0 if last else wi < 0.52)
+## A card that pays for him (the `k`th of `many`): on its way to him, and down with him.
+func _draw_card(i: int, k: int, many: int, since: float, wi: float, last: bool, y: float, drop: float, shut: float) -> void:
+	var fly: TextureRect = _flies[i][k]
+	fly.visible = since >= 0.0 and (shut < 1.0 if last else wi < 0.52)
 	if not fly.visible:
 		return
-	if fly.texture == null and hud.db != null:
-		fly.texture = hud.db.thumb(str(men[i]["card"]))
 	var g: float = Film.ease01(since, 0.0, CARD_FLIES)
-	var from: Vector2 = _card_from if _own else Vector2(Film.PAGE.x - 150.0 if _flip else 150.0, 250.0)
-	var to := Vector2(MID + _at[i].x + 30.0, 590.0 + y)
+	var from: Vector2 = _card_from[mini(k, _card_from.size() - 1)] if _own else Vector2(Film.PAGE.x - 150.0 if _flip else 150.0, 250.0)
+	var to := Vector2(MID + _at[i].x + 30.0 + (k - (many - 1) * 0.5) * 64.0, 590.0 + y)
 	fly.position = from.lerp(to, Film.smooth(g)) + Vector2(0, drop * (0.76 if last else 1.0) - sin(g * PI) * 120.0) - fly.size * 0.5
-	fly.rotation_degrees = -380.0 * g
+	fly.rotation_degrees = -380.0 * g + (k - (many - 1) * 0.5) * 12.0 * g
 	fly.scale = Vector2.ONE * lerpf(1.0 if _own else 0.4, 0.8, g)
 	fly.modulate.a = 1.0 if last else 1.0 - Film.ease01(wi, 0.4, 0.12)
 	if wi > 0.0 and fly.get_parent() != _pile:
@@ -427,7 +477,20 @@ func _draw_card(i: int, since: float, wi: float, last: bool, y: float, drop: flo
 
 func _say(i: int) -> void:
 	var who: String = hud.hero_name(hud.state.hero(str(men[i]["hero"]))).to_upper()
-	var text: String = "PAY EVIL BOCHET FOR %s" % who if _own else "%s PAYS FOR %s" % [hud.player_name(slot).to_upper(), who]
+	var me: String = hud.player_name(slot).to_upper()
+	var foe: String = hud.player_name(_foe()).to_upper()
+	var miss: bool = JsonUtil.as_bool(men[i].get("miss", false))
+	_title.text = "MISS" if miss else "RING-OUT"
+	var text: String = "PAY EVIL BOCHET FOR %s" % who if _own else "%s PAYS FOR %s" % [me, who]
+	if miss:
+		text = "%s THREW %s OFF THE MAP   ·   NO POINT FOR %s" % ["YOU" if _own else me, who, foe]
+	elif _point(i) and _named.ends_with("|point"):
+		text = "%s SCORES %d" % [foe, JsonUtil.as_int(men[i]["amount"])]
+	elif _point(i) and _named.ends_with("|card"):
+		text = "NO POINT FOR %s" % foe
+	elif _point(i):
+		var by: int = JsonUtil.as_int(men[i].get("by_team", -1), -1)
+		text = "%s KNOCKED %s OFF THE MAP" % [foe, who] if by >= 0 and by != hud.state.team_of(slot) else "%s IS OFF THE MAP" % who
 	if men.size() > 1:
 		text += "   ·   %d OF %d" % [i + 1, men.size()]
 	_sub.text = text
@@ -600,19 +663,105 @@ func _button(b: int) -> Control:
 	return n
 
 
-## TAKE 1 DMG (0) or DISCARD A CARD (1), which needs its card clicked in the hand first.
+## The player on the other side, who scores.
+func _foe() -> int:
+	return hud.engine.other_slot(hud.state, slot)
+
+
+## TAKE 1 DMG or <THEY> SCORES 1 (0), or DISCARD (1), which needs its cards clicked in the hand first.
 func press(b: int) -> void:
-	if not asks() or b == 1 and hud.damage_cards.size() != 1:
+	if not asks() or b == 1 and not _enough():
 		return
-	var card: int = hud.damage_cards[0] if b == 1 else -1
-	if card >= 0:
-		var at: Vector2 = hud.hand_card_at(card)
-		if at.is_finite():
-			_card_from = _page.get_global_transform().affine_inverse() * at
-	paid.emit(str(men[_now()]["hero"]), card)
+	var cards: PackedInt32Array = hud.damage_cards.duplicate() if b == 1 else PackedInt32Array()
+	if not cards.is_empty():
+		_card_from.clear()
+		for card: int in cards:
+			var at: Vector2 = hud.hand_card_at(card)
+			_card_from.append(_page.get_global_transform().affine_inverse() * at if at.is_finite() else Vector2(784, 815))
+	paid.emit(str(men[_now()]["hero"]), cards, _point(_now()))
+
+
+## The two buttons of a point (R2): <THEY> SCORES 1 over their points, the new one red; DISCARD with a place for each
+## card, gold once they are all in it. With too few cards in the hand it is grey and says so.
+func _draw_point_button(c: Control, b: int) -> void:
+	var i: int = _now()
+	var man: Dictionary = men[i]
+	var font: Font = UiTheme.display_heavy()
+	var w: float = POINT_BUTTONS[b].size.x
+	var h: float = POINT_BUTTONS[b].size.y
+	var cut: float = h * 0.42
+	var need: int = JsonUtil.as_int(man.get("need", 0))
+	var hand: PackedStringArray = hud.state.player(slot).hand
+	var waiting: bool = _how(i).is_empty()
+	if waiting:
+		man["short"] = hand.size() if hand.size() < need else -1
+	var short: int = JsonUtil.as_int(man.get("short", -1), -1)
+	var dead: bool = b == 1 and short >= 0
+	# What lies in the button: the cards picked now, then the ones that were given up.
+	var picked := PackedStringArray()
+	if waiting:
+		for k: int in hud.damage_cards:
+			if k < hand.size():
+				picked.append(hand[k])
+	elif _how(i) == "card":
+		picked = _cards(i)
+	var full: bool = b == 1 and not dead and picked.size() == need
+	var hot: float = maxf(_hot[b], 1.0 if full else 0.0)
+	c.draw_colored_polygon(PackedVector2Array([Vector2(cut - 9, -8), Vector2(w + 13, -8), Vector2(w - cut + 9, h + 8), Vector2(-13, h + 8)]), Color.BLACK)
+	var pts := PackedVector2Array([Vector2(cut, 0), Vector2(w, 0), Vector2(w - cut, h), Vector2(0, h)])
+	c.draw_colored_polygon(pts, Color("1a1816").lerp(Palette.GOLD, hot))
+	var rim: PackedVector2Array = pts.duplicate()
+	rim.append(pts[0])
+	c.draw_polyline(rim, Color("5a554c") if dead else Palette.GOLD, 3.0, true)
+	var ink: Color = Color("8d877c") if dead else Palette.FG.lerp(Color.BLACK, hot)
+	if b == 0:
+		var said: String = "%s SCORES 1" % hud.player_name(_foe()).to_upper()
+		c.draw_string(font, Vector2(cut * 0.5, h * 0.5 + 2), said, HORIZONTAL_ALIGNMENT_CENTER, w - cut, Film.fit(said, 38, w - cut * 1.8), ink)
+		var team: int = hud.state.team_of(_foe())
+		if waiting and hud.point_ends_match(team) or JsonUtil.as_bool(man.get("ends", false)):
+			man["ends"] = true
+			c.draw_string(font, Vector2(cut * 0.5 - 8, h - 18), "THIS ENDS THE MATCH", HORIZONTAL_ALIGNMENT_CENTER, w - cut, 24, Color("ff4a3a").lerp(Color("8a0f08"), hot))
+			return
+		var goal: int = hud.state.settings.points_to_win
+		var has: int = hud.state.points_of(team) - (1 if _how(i) == "point" else 0)
+		var pw: float = minf(24.0, (w - cut * 2.2) / goal - 3.0)
+		var x0: float = w * 0.5 - goal * (pw + 3.0) * 0.5 - 8.0
+		for k: int in goal:
+			var col: Color = Color("3a352f").lerp(Color("8a641a"), hot)
+			if k < has:
+				col = Palette.GOLD.lerp(Color("1a1816"), hot)
+			elif k == has:
+				col = Palette.ACCENT_HOVER.lerp(Color("5a1010"), 0.5 + 0.5 * sin(clock * 9.0))
+			var x: float = x0 + k * (pw + 3.0)
+			c.draw_colored_polygon(PackedVector2Array([Vector2(x + 6, h - 34), Vector2(x + pw + 6, h - 34), Vector2(x + pw, h - 18), Vector2(x, h - 18)]), col)
+		return
+	if dead:
+		c.draw_string(font, Vector2(cut * 0.5, h * 0.5 + 2), "DISCARD A CARD" if need == 1 else "DISCARD %d CARDS" % need, HORIZONTAL_ALIGNMENT_CENTER, w - cut, 36, ink)
+		c.draw_string(font, Vector2(cut * 0.5 - 8, h - 18), "you have none" if short == 0 else "you have only %d" % short, HORIZONTAL_ALIGNMENT_CENTER, w - cut, 23, Color("a9a49c"))
+		return
+	# The places end where the button's lean does; the word has the rest.
+	var gap: float = 7.0
+	var right: float = w - cut - 2.0
+	var tw: float = minf((h - 20.0) * CARD_SHAPE, (right - 148.0 - gap * (need - 1)) / need)
+	var th: float = tw / CARD_SHAPE
+	var left: float = right - tw * need - gap * (need - 1)
+	c.draw_string(font, Vector2(cut * 0.5 + 4.0, h * 0.5 + 12), "DISCARD", HORIZONTAL_ALIGNMENT_CENTER, left - cut * 0.5 - 4.0, 31, ink)
+	for k: int in need:
+		var r := Rect2(left + k * (tw + gap), (h - th) * 0.5, tw, th)
+		var tex: Texture2D = hud.db.thumb(picked[k]) if k < picked.size() and hud.db != null else null
+		if tex != null:
+			c.draw_rect(r.grow(2.0), Color.BLACK)
+			c.draw_texture_rect(tex, r, false)
+			continue
+		c.draw_rect(r, Color("0d0c0b"))
+		c.draw_rect(r, Color("8d877c"), false, 2.0)
+		c.draw_string(font, Vector2(r.position.x, r.get_center().y + 12.0), str(k + 1), HORIZONTAL_ALIGNMENT_CENTER, tw, 34 if tw > 40.0 else 24, Color("8d877c"))
 
 
 func _draw_button(c: Control, b: int) -> void:
+	if _point(_now()):
+		_draw_point_button(c, b)
+		return
 	var font: Font = UiTheme.display_heavy()
 	var hot: float = _hot[b]
 	var w: float = BUTTONS[b].size.x

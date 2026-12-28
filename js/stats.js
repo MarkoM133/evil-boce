@@ -3,7 +3,7 @@
 // po igraču heroji, stageovi, KO-ovi, ring-outovi, claimovi, i koliko je puta odigrana koja karta.
 // Ovdje se ti sažeci samo zbrajaju; ništa se ne piše.
 
-export const RESULTS = { ko: 'All heroes KO', stages: 'Stages claimed', deckout: 'Deck-out', surrender: 'Surrender', draw: 'Draw' };
+export const RESULTS = { ko: 'All heroes KO', stages: 'Stages claimed', points: 'Points', deckout: 'Deck-out', surrender: 'Surrender', draw: 'Draw' };
 
 // Sažeci koji prolaze filter: bez partija protiv bota ako withBots = false, samo jedna verzija
 // baze karata ako je cardsVersion zadan (0 = sve).

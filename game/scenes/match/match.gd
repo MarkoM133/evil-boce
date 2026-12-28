@@ -1438,7 +1438,9 @@ func _update_presence() -> void:
 		line = "Match over"
 	elif state.turn > 0:
 		var me: int = hud.local_slots[0] if not hud.local_slots.is_empty() else 0
-		line = "Turn %d  ·  stages %d–%d" % [state.turn, engine.claimed_count(state, me), engine.claimed_count(state, engine.other_slot(state, me))]
+		var foe: int = engine.other_slot(state, me)
+		line = "Turn %d  ·  points %d–%d" % [state.turn, state.points_of(state.team_of(me)), state.points_of(state.team_of(foe))] if state.settings.points() \
+			else "Turn %d  ·  stages %d–%d" % [state.turn, engine.claimed_count(state, me), engine.claimed_count(state, foe)]
 	DiscordPresence.show("%s  ·  %s" % [mode, who], line, _presence_since)
 
 
@@ -7575,6 +7577,173 @@ func demo_companion_eat_side() -> void:
 	_comp_bodies[c.id].global_position = _bochet.to_global(Vector3(_bochet._ext.x + 0.6, 0.3, 6.0))
 	cam.reset_view()
 	_companion_off(c.id)
+
+
+## Screenshot helper (after demo_battle): a card asks player 1 to choose one of two things.
+func demo_choose_option() -> void:
+	var mine: Array[HeroState] = state.heroes_of(0)
+	var theirs: Array[HeroState] = state.heroes_of(1)
+	state.pending = [{"type": FxRuntime.DECISION_CHOOSE, "player": 0, "kind": "option", "prompt": "Choose one",
+		"options": ["Your opponent gains 2 Energy. You lose 2 Energy", "Their Hero heals 3 HP. Your Hero in Range takes 3 DMG"],
+		"effects": [{"rows": [{"player": 0, "what": "ENERGY", "from": 5, "to": 3}, {"player": 1, "what": "ENERGY", "from": 3, "to": 5}]},
+			{"rows": [{"hero": mine[0].id, "what": "HP", "from": 8, "to": 5}, {"hero": theirs[0].id, "what": "HP", "from": 5, "to": 8}]}],
+		"resume": {"ctx": {"card": "OP1-028"}}}]
+	hud.local_slots = PackedInt32Array([0])
+	hud.refresh()
+
+
+## Screenshot helper (after demo_battle): a won battle, asked before the hit whether equipped cards go for more DMG.
+func demo_choose_melt() -> void:
+	var worn: PackedStringArray = []
+	for c: CardDef in engine.catalog.of_type("Equipment"):
+		if c.has_trait("Weapon") and worn.size() < 3:
+			worn.append(c.id)
+	var me: HeroState = state.heroes_of(0)[0]
+	me.equipment = worn
+	var e: FxEffect = FxEffect.parse_line("BATTLE: MELT {Weapon} {Orichalcum}; BUFF SELF DMG 2 PER COUNT")
+	state.pending.clear()
+	engine.fx.run(state, {"player": 0, "hero": me.id, "card": "DQ2-057", "stage": "", "first": true}, e)
+	hud.local_slots = PackedInt32Array([0])
+	hud.refresh()
+
+
+## Screenshot helpers (after demo_battle): the combo window; then COMBO is pressed, as the engine
+## tells it (`demo_combo_other`: seen by the player who did not choose it).
+func demo_combo_offer() -> void:
+	var combo: CardDef = engine.catalog.of_type("Combo")[0]
+	state.pending = [{"type": RulesEngine.DECISION_COMBO, "player": 0, "card": combo.ingredients[1], "hero": "", "cost": 2,
+		"combos": [{"id": combo.id, "extra": combo.extra_cost, "with": combo.ingredients[0]}]}]
+	hud.local_slots = PackedInt32Array([0])
+	hud.refresh()
+
+
+## The same window for a solo combo of three cards: a real combo with one more Action beside it.
+func demo_combo_three() -> void:
+	var combo: CardDef = engine.catalog.of_type("Combo")[0]
+	var cards: Array = Array(combo.ingredients)
+	for c: CardDef in engine.catalog.of_type("Action"):
+		if cards.size() < 3 and not cards.has(c.id):
+			cards.append(c.id)
+	state.pending = [{"type": RulesEngine.DECISION_COMBO, "player": 0, "card": cards[2], "hero": "", "cost": 0,
+		"combos": [{"id": combo.id, "extra": 0, "with": cards[0], "cards": cards}]}]
+	hud.local_slots = PackedInt32Array([0])
+	hud.refresh()
+
+
+func demo_combo_three_played() -> void:
+	hud.combo_take_off()
+	var d: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(state.pending[0].get("combos", []))[0])
+	state.pending.clear()
+	state.event("combo", {"combo": d["id"], "cards": d["cards"], "heroes": ["", "", ""], "player": 0, "extra": 0})
+	hud.refresh()
+
+
+func demo_combo_played() -> void:
+	hud.combo_take_off()
+	demo_combo_other()
+
+
+func demo_combo_other() -> void:
+	var combo: CardDef = engine.catalog.of_type("Combo")[0]
+	state.pending.clear()
+	state.event("combo", {"combo": combo.id, "cards": Array(combo.ingredients), "heroes": ["", ""], "player": 0, "extra": combo.extra_cost})
+	hud.refresh()
+
+
+## tools/try_kaido.gd: Kaido on the map about to be thrown by hand, a core four hexes up the table and a
+## wall right behind it; every other hero back in its start zone.
+func demo_try_kaido() -> void:
+	if _runner.is_running() or _launching:
+		return
+	_demo = true
+	var kaido: HeroState = null
+	for h: HeroState in state.heroes:
+		h.zone = HeroState.ZONE_STRIP
+		h.cores = PackedStringArray()
+		if h.card_id == "OP1-005" and h.owner == 0:
+			kaido = h
+	kaido.zone = HeroState.ZONE_MAP
+	kaido.hex = Hex.offset_to_axial(11, 15)
+	for c: CoreState in state.cores:
+		c.place = CoreState.UNPLACED
+	var core: CoreState = state.cores[0]
+	core.place = CoreState.ON_FIELD
+	core.hex = Hex.offset_to_axial(11, 11)
+	var wall := WallState.new()
+	wall.id = "try"
+	wall.hexes = [Hex.offset_to_axial(10, 9), Hex.offset_to_axial(11, 9), Hex.offset_to_axial(12, 9)]
+	state.walls = [wall]
+	state.pending.clear()
+	state.pending_knockbacks.clear()
+	state.battles.clear()
+	state.turn = maxi(state.turn, 3)
+	state.phase = GameState.PHASE_ROLL
+	state.active = {0: kaido.id}
+	state.choices = {0: true}
+	state.aims = {}
+	state.awaiting_roll = false
+	state.rolled = false
+	state.pending_rolls = PackedStringArray()
+	state.to_act = 0
+	_picked.clear()
+	_pick_order.clear()
+	hud.local_slots = PackedInt32Array([0])
+	_sync()
+	hud.refresh()
+
+
+## tools/try_kaido.gd --check: throws him straight up the table.
+func demo_try_kaido_throw(power: float) -> void:
+	_apply(Move.make(Move.AIM, 0, {"dir": [0.0, -1.0], "power": power}))
+
+
+## Screenshot helper: the ring-out's cost (1 DMG, or a card from the hand) asked of player 1.
+func demo_ring_out_damage() -> void:
+	_demo = true
+	var h: HeroState = state.heroes_of(0)[0]
+	state.pending = [{"type": RulesEngine.DECISION_DAMAGE, "player": 0, "winner": "", "by": "ring_out",
+		"amount": RulesEngine.RING_OUT_DAMAGE, "targets": [h.id], "min_hero": 0, "ring_out": true}]
+	var p: PlayerState = state.player(0)
+	if p.hand.is_empty():
+		p.hand = p.deck.slice(0, 5)
+	state.turn = maxi(state.turn, 1)
+	state.phase = GameState.PHASE_ROLL
+	hud.local_slots = PackedInt32Array([0])
+	hud.refresh()
+
+
+## Screenshot helper: `many` heroes of `slot` ringed out at once, `hps` their HP; `cards` in that player's hand.
+func demo_rings(slot: int, many: int, hps: Array, cards: int) -> void:
+	_demo = true
+	bots.clear()
+	hud.local_slots = PackedInt32Array([0])
+	state.phase = GameState.PHASE_ROLL
+	state.rolled = true
+	state.turn = 4
+	state.pending.clear()
+	var p: PlayerState = state.player(slot)
+	p.hand.append_array(p.deck.slice(0, 5))
+	p.hand = p.hand.slice(0, cards)
+	for i: int in many:
+		var h: HeroState = state.heroes_of(slot)[i]
+		h.zone = HeroState.ZONE_MAP
+		h.hex = arena.hex_at(Vector3.ZERO) + Vector2i(i, i)
+		h.hp = JsonUtil.as_int(hps[i])
+	_sync()
+	for i: int in many:
+		engine.ring_out(state, state.heroes_of(slot)[i], "edge")
+	_sync()
+
+
+## Screenshot helper: `many` heroes of player 2 fall at once, two cores on each.
+func demo_ko_cores(many: int) -> void:
+	demo_fight(1, many, 0, false, 2)
+
+
+func demo_ko_cores_go(many: int) -> void:
+	for i: int in many:
+		engine.hero_damage(state, state.heroes_of(1)[i], 99, true)
+	_sync()
 
 
 ## Screenshot helper: player 1's heroes on two open stages with energy in them, a third stage contested, and the
