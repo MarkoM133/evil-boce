@@ -86,6 +86,14 @@ const CARDS: Array = [
 	{"id": "TR-062", "name": "Ashes", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: REBIRTH SELF"},
 	{"id": "TR-063", "name": "Empty Hands", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: STATUS SELF NO_KO TURN; HIT_BACK 2"},
 	{"id": "TR-064", "name": "Guardian", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: SAVE_KO ALL_FRIENDLY"},
+	# What stays on a hero.
+	{"id": "TR-070", "name": "Nap", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: SLEEP SELF DRAW 1 NOT_IN_START"},
+	{"id": "TR-071", "name": "Snooze", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: SLEEP FRIENDLY HEAL 2"},
+	{"id": "TR-072", "name": "Spite", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: MARK_HITTERS -2000 -2 2"},
+	{"id": "TR-073", "name": "Dare", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: GRUDGE ENEMY 6000"},
+	{"id": "TR-074", "name": "Legacy", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE: HAND_OVER {Bravo}; GAIN_TAG LAST {Royal} KEEP; STATUS LAST NO_DMG TURN; STATUS SELF DOOMED TURN"},
+	{"id": "TR-075", "name": "Alpha's Own", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["Alpha"], "bonus": {"pwr": 1000}},
 	{"id": "TR-016", "name": "Cadet", "type": "Hero", "color": "Blue", "wt": 2, "traits": ["Haki"], "stats": HERO},
 ]
 
@@ -1100,6 +1108,188 @@ func test_two_that_give_hits_back_do_not_go_on_for_ever() -> void:
 	# Its own side's hit is not the opponent's.
 	engine.hero_damage(s, s.hero(ALPHA), 1, false, BRAVO)
 	assert_true(s.triggers.is_empty())
+
+
+# --- What stays on a hero ----------------------------------------------------------------------------
+
+func test_a_sleeping_hero_draws_every_end_phase_until_it_wakes() -> void:
+	var s: GameState = _state()
+	assert_eq(_play(s, 0, "TR-070", ALPHA), "")
+	assert_eq(_play(s, 0, "TR-070", ALPHA), "")
+	assert_eq(s.lasting.size(), 1, "the same card twice counts once")
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	var had: int = s.player(0).hand.size()
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(s.player(0).hand.size(), had + 1, "this End phase too")
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(s.player(0).hand.size(), had + 2)
+	# Activated, it wakes.
+	s.phase = GameState.PHASE_START
+	s.active = {}
+	s.to_act = 0
+	assert_eq(engine._apply_start(s, Move.make(Move.SELECT, 0, {"hero": ALPHA, "roll": false})), "")
+	assert_true(s.lasting.is_empty())
+	assert_eq(_events(s, "awake").size(), 1)
+
+
+func test_a_battle_and_the_start_zone_wake_it() -> void:
+	var s: GameState = _state()
+	_put(s, BRAVO, 3, 12)
+	s.hero(BRAVO).hp = 5
+	assert_eq(_play(s, 0, "TR-071", ALPHA), "")
+	assert_eq(_play(s, 0, "TR-070", ALPHA), "")
+	assert_eq(s.lasting.size(), 2)
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(s.hero(BRAVO).hp, 7)
+	# In the start zone only the one that says so ends.
+	s.hero(BRAVO).zone = HeroState.ZONE_STRIP
+	s.hero(ALPHA).zone = HeroState.ZONE_STRIP
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(s.hero(BRAVO).hp, 9)
+	assert_eq(s.lasting.size(), 1)
+	_put(s, BRAVO, 8, 3)
+	engine._find_battles(s)
+	assert_true(s.lasting.is_empty(), "in a battle with Echo")
+
+
+func test_a_ko_ends_what_was_on_the_hero() -> void:
+	var s: GameState = _state()
+	assert_eq(_play(s, 0, "TR-070", ALPHA), "")
+	engine.hero_damage(s, s.hero(ALPHA), 50, false, ECHO)
+	assert_true(s.hero(ALPHA).is_ko())
+	assert_true(s.lasting.is_empty())
+
+
+func test_who_hurts_the_marked_hero_is_weaker_until_the_next_turn_ends() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	assert_eq(_play(s, 0, "TR-072", ALPHA), "")
+	var pwr: int = engine.stat(s, s.hero(ECHO), "pwr")
+	var dmg: int = engine.stat(s, s.hero(ECHO), "dmg")
+	engine.hero_damage(s, s.hero(ALPHA), 1, false, ECHO)
+	engine.hero_damage(s, s.hero(ALPHA), 1, false, ECHO)
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), maxi(pwr - 2000, 0), "once for the card")
+	assert_eq(engine.stat(s, s.hero(ECHO), "dmg"), maxi(dmg - 2, 0))
+	assert_eq(s.lasting.size(), 1, "Foxtrot dealt nothing")
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	s.turn += 1
+	engine._draw_phase(s)
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), maxi(pwr - 2000, 0), "the next turn")
+	s.turn += 1
+	engine._draw_phase(s)
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), pwr)
+
+
+func test_a_mark_is_a_bad_effect_and_marks_even_as_the_hero_falls() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-072", ALPHA), "")
+	engine.hero_damage(s, s.hero(ALPHA), 50, false, ECHO)
+	assert_true(s.hero(ALPHA).is_ko())
+	assert_eq(s.lasting.size(), 1)
+	assert_true(engine.cleanse(s, s.hero(ECHO)).has("mark"))
+	assert_true(s.lasting.is_empty())
+
+
+func test_a_named_hero_is_met_in_a_battle() -> void:
+	for met: bool in [true, false]:
+		var s: GameState = _state(GameState.PHASE_PREROLL)
+		assert_eq(s.hero(FOXTROT).zone, HeroState.ZONE_STRIP)
+		assert_eq(_play(s, 0, "TR-073", ALPHA), "")
+		assert_true(JsonUtil.as_array(_ask(s)["options"]).has(FOXTROT), "one in its start zone too")
+		assert_eq(_choose(s, 0, ECHO if met else FOXTROT), "")
+		var pwr: int = engine.stat(s, s.hero(ALPHA), "pwr")
+		_near(s, ECHO, ALPHA, 0)
+		engine._find_battles(s)
+		s.battle_index = -1
+		engine._set_phase(s, GameState.PHASE_BATTLE)
+		engine._next_battle(s)
+		assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), pwr + (6000 if met else 0))
+
+
+func test_a_hero_hands_over_all_it_has_and_falls() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment = PackedStringArray(["TR-075", "TR-060"])
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-074", ALPHA), "Bravo is not on the map")
+	_put(s, BRAVO, 3, 12)
+	var b: HeroState = s.hero(BRAVO)
+	var pwr: int = engine.stat(s, b, "pwr")
+	assert_eq(_play(s, 0, "TR-074", ALPHA), "")
+	assert_true(s.pending.is_empty())
+	assert_true(a.equipment.is_empty())
+	assert_eq(Array(b.equipment), ["TR-075", "TR-060"])
+	assert_eq(engine.stat(s, b, "pwr"), pwr + 1000, "a card only Alpha may wear works on it")
+	engine._drop_unfit_equipment(s, b)
+	assert_eq(b.equipment.size(), 2)
+	assert_true(engine.hero_has_tag(s, b, "Royal"))
+	var hp: int = b.hp
+	engine.hero_damage(s, b, 5, false, ECHO)
+	assert_eq(b.hp, hp)
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_true(s.hero(ALPHA).is_ko())
+	engine._draw_phase(s)
+	assert_true(engine.hero_has_tag(s, s.hero(BRAVO), "Royal"), "until it is KO'd")
+	engine.knock_out(s, s.hero(BRAVO))
+	assert_false(engine.hero_has_tag(s, s.hero(BRAVO), "Royal"))
+
+
+func test_with_too_much_handed_over_the_player_says_what_stays() -> void:
+	var s: GameState = _state()
+	_put(s, BRAVO, 3, 12)
+	var b: HeroState = s.hero(BRAVO)
+	s.hero(ALPHA).equipment = PackedStringArray(["TR-075", "TR-060"])
+	b.equipment = PackedStringArray(["TR-061", "TR-060", "TR-050"])
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-074", ALPHA), "")
+	assert_true(s.player(0).graveyard.has("TR-060"), "the one it had already")
+	assert_eq(str(_ask(s)["kind"]), "cards")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]).size(), 4)
+	assert_ne(_choose(s, 0, ["TR-075"]), "")
+	assert_eq(_choose(s, 0, ["TR-075", "TR-061", "TR-060"]), "")
+	assert_eq(Array(b.equipment), ["TR-061", "TR-060", "TR-075"])
+	assert_true(s.pending.is_empty())
+	assert_true(b.has_status("no_dmg"), "the rest of the card goes on")
+	assert_true(s.hero(ALPHA).has_status("doomed"))
+
+
+func test_cores_go_along_and_one_too_many_is_let_go() -> void:
+	var s: GameState = _state()
+	s.settings.core_rules = MatchSettings.CORES_SPENT
+	_put(s, BRAVO, 3, 12)
+	for i: int in 3:
+		var c := CoreState.new()
+		c.id = "field:%d" % (i + 90)
+		c.kind = "Power"
+		c.face_up = true
+		c.place = CoreState.ON_HERO
+		c.holder = BRAVO if i == 0 else ALPHA
+		s.cores.append(c)
+		s.hero(c.holder).cores.append(c.id)
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-074", ALPHA), "")
+	var b: HeroState = s.hero(BRAVO)
+	assert_eq(str(_ask(s)["kind"]), "core")
+	assert_eq(_choose(s, 0, "field:91"), "")
+	assert_eq(b.cores.size(), s.settings.core_cap())
+	assert_false(b.cores.has("field:91"))
+	assert_ne(s.core("field:91").holder, BRAVO)
+	for cid: String in b.cores:
+		assert_eq(s.core(cid).holder, BRAVO)
+	assert_true(b.has_status("no_dmg"))
+
+
+func test_an_undone_card_loses_what_still_waits() -> void:
+	for cid: String in ["TR-062", "TR-063", "TR-072"]:
+		var s: GameState = _state()
+		_battle(s)
+		assert_eq(_play(s, 0, cid, ALPHA), "")
+		assert_eq(s.turn_mods.size(), 1, cid)
+		var played: Array = JsonUtil.as_array(s.battles[s.battle_index]["played"])
+		engine.undo_card(s, JsonUtil.as_dict(played[0]))
+		assert_eq(s.turn_mods.size(), 0, cid)
 
 
 func test_the_clock_and_the_bot_answer_the_new_questions() -> void:

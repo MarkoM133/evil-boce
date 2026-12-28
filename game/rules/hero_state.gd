@@ -51,6 +51,10 @@ var locked_with: PackedStringArray = PackedStringArray()
 var dealt: int = 0
 var lost: int = 0
 var taken_turn: int = 0
+## Tags it got for as long as it is not KO'd (GAIN_TAG … KEEP), and Equipment handed to it (HAND_OVER), which it wears
+## whatever its card says.
+var kept_tags: PackedStringArray = PackedStringArray()
+var handed: PackedStringArray = PackedStringArray()
 
 
 func is_on_map() -> bool:
@@ -87,6 +91,10 @@ func to_dict() -> Dictionary:
 		d["lost"] = lost
 	if taken_turn != 0:
 		d["taken_turn"] = taken_turn
+	if not kept_tags.is_empty():
+		d["kept_tags"] = Array(kept_tags)
+	if not handed.is_empty():
+		d["handed"] = Array(handed)
 	return d
 
 
@@ -148,4 +156,6 @@ static func from_dict(d: Dictionary) -> HeroState:
 	h.dealt = JsonUtil.as_int(d.get("dealt", 0))
 	h.lost = JsonUtil.as_int(d.get("lost", 0))
 	h.taken_turn = JsonUtil.as_int(d.get("taken_turn", 0))
+	h.kept_tags = JsonUtil.as_strings(d.get("kept_tags", []))
+	h.handed = JsonUtil.as_strings(d.get("handed", []))
 	return h

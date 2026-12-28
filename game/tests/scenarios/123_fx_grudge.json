@@ -1,0 +1,18 @@
+{
+  "name": "fx GRUDGE (2026-12-29): a hero named in the Preroll gives the one that named it its Power as their battle starts",
+  "steps": [
+    {"setup":{"seed":1}},
+    {"move":{"type":"mulligan","player":0,"keep":true}},
+    {"move":{"type":"mulligan","player":1,"keep":true}},
+    {"set":{"heroes.p0:TA-001.zone":"map","heroes.p0:TA-001.hex":[4,8],"heroes.p1:TB-001.zone":"map","heroes.p1:TB-001.hex":[5,8],"players.p0.hand":["TG-014"],"players.p0.energy":5,"initiative":0}},
+    {"move":{"type":"select","player":0,"hero":"p0:TA-001","roll":false}},
+    {"move":{"type":"select","player":1,"hero":"p1:TB-001","roll":false}},
+    {"expect":{"phase":"preroll"}},
+    {"move":{"type":"play_card","player":0,"card":"TG-014","hero":"p0:TA-001"}},
+    {"move":{"type":"choose","player":0,"value":"p1:TB-001"}},
+    {"expect":{"heroes.p0:TA-001.phase_bonus":{}}},
+    {"pass_round":true},
+    {"pass_round":true},
+    {"expect":{"phase":"battle","heroes.p0:TA-001.phase_bonus.pwr":6000}}
+  ]
+}

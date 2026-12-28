@@ -608,6 +608,19 @@ last stand under way), the hero's own Equipment, an Assist, then a `WOULD_KO` ca
 | `REBIRTH SELF` | `BATTLE`: while its side lost this battle the hero stays at 1 HP instead of being KO'd (its hits and its knockback) and is healed to full as the End phase starts |
 | `HIT_BACK <n>` | `BATTLE`: an opponent's hero that deals SELF DMG in this battle takes n times as much, once the losers have flown. The whole hit that landed on the hero counts (not what was paid with cards), also what `NO_KO` kept from it. DMG given back is not given back again |
 
+**What stays on a hero** (`GameState.lasting`, `HeroState.kept_tags` / `handed`); a KO ends all of it.
+
+| verb | effect |
+|---|---|
+| `SLEEP <t> DRAW <n>` / `SLEEP <t> HEAL <n>` `[NOT_IN_START]` | its player draws n, or it heals n, as every End phase starts, this one too. "This effect ends if your Hero is activated, enters a Battle" and, with `NOT_IN_START`, "or is in the start zone". The same card twice on one hero counts once |
+| `MARK_HITTERS <pwr> <dmg> <turns>` | `BATTLE`: an opponent's hero that deals SELF DMG in this battle has that much less until the end of the turns-th turn (1 is this one). Once a card, at once, also when the hit KO's SELF. A bad effect: `CLEANSE` takes it off |
+| `GRUDGE ENEMY <n>` | names a hero of the opponent wherever it is (not one that is KO); SELF has +n Power in a battle with it this turn |
+| `HAND_OVER {Name}` | every Core and Equipment of SELF goes to that hero of the player, who has to be on the map (else the card is not played) and is `LAST` for the actions after. It wears them whatever its card says; over the limit the player says which Equipment stays (`KEEP_GEAR`) and which Core goes (`LET_CORE_GO`) |
+| `GAIN_TAG <t> {Tag} KEEP` | "gains {Tag} until he is KO'd" |
+| `STATUS <t> NO_DMG TURN` | "can't take DMG this turn": it is still knocked back |
+
+A card that is undone loses what still waits in its battle too: `REBIRTH`, `HIT_BACK`, `MARK_HITTERS`.
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

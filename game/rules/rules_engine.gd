@@ -620,6 +620,7 @@ func _apply_start(s: GameState, m: Move) -> String:
 				return out_err
 	s.active[m.player] = hid
 	if not hid.is_empty():
+		wake(s, s.hero(hid))
 		s.choices[m.player] = roll
 	return ""
 
@@ -1711,6 +1712,11 @@ func cleanse(s: GameState, h: HeroState) -> PackedStringArray:
 			continue
 		s.turn_mods.remove_at(i)
 		gone.append("half_speed")
+	for i: int in range(s.lasting.size() - 1, -1, -1):
+		var mark: Dictionary = s.lasting[i]
+		if str(mark.get("kind", "")) == "mark" and str(mark.get("hero", "")) == h.id and s.team_of(JsonUtil.as_int(mark.get("by", 0))) != mine:
+			s.lasting.remove_at(i)
+			gone.append("mark")
 	s.event("cleansed", {"hero": h.id, "gone": Array(gone)})
 	return gone
 
@@ -2632,6 +2638,7 @@ func _set_phase(s: GameState, phase: String) -> void:
 		_doom(s)
 		_end_hp(s)
 		_late_heals(s)
+		_sleepers(s)
 		_returns(s)
 	match phase:
 		GameState.PHASE_START, GameState.PHASE_PREROLL, GameState.PHASE_ROLL, GameState.PHASE_POSTROLL, \
@@ -2913,6 +2920,7 @@ func _find_battles(s: GameState) -> void:
 		for m: HeroState in members:
 			ids.append(m.id)
 			taken.append(m.id)
+			wake(s, m)
 		s.battles.append({"heroes": ids, "resolved": false, "winner_team": -1, "tie": false})
 	if not s.battles.is_empty():
 		s.event("battles", {"battles": s.battles.duplicate(true)})
@@ -2982,6 +2990,7 @@ func _next_battle(s: GameState) -> void:
 	if s.battle_index < s.battles.size():
 		_start_card_round(s)
 		_pair_bonus(s, s.battle_index)
+		_grudges(s, s.battle_index)
 		fx.fire_battle(s)
 
 
@@ -3311,9 +3320,11 @@ func _battle_tie(s: GameState, members: Array[HeroState]) -> void:
 func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = false, by: String = "", card: String = "", by_team: int = -1) -> void:
 	if h == null or h.is_ko() or amount <= 0:
 		return
-	if h.has_status("stone"):
-		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "stone"})
-		return
+	# "can't take DMG this turn" (NO_DMG); STONE says so too.
+	for name: String in ["stone", "no_dmg"]:
+		if h.has_status(name):
+			s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": name})
+			return
 	# "… can't take DMG or be knocked back by your Opponent outside of the Battle Phase" (WARDED, DQ2): only its
 	# own side's doing reaches it.
 	if warded_from(s, h, _team_behind(s, h, by, by_team)):
@@ -3360,6 +3371,7 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	info["hp"] = h.hp
 	s.event("damage", info)
 	_note_hit_back(s, h, amount, by)
+	_mark_hitter(s, h, by)
 	if h.hp <= 0 and _stays_up(s, h):
 		_count_damage(s, h, had - h.hp, by, by_team)
 		return
@@ -3467,6 +3479,130 @@ func _note_hit_back(s: GameState, h: HeroState, amount: int, by: String) -> void
 	for m: Dictionary in s.turn_mods:
 		if str(m.get("kind", "")) == "hit_back" and str(m.get("hero", "")) == h.id and JsonUtil.as_int(m.get("battle", -1), -1) == s.battle_index:
 			s.triggers.append({"when": "HIT_BACK", "by": by, "to": h.id, "amount": amount * JsonUtil.as_int(m.get("times", 1)), "card": m.get("card", "")})
+
+
+## MARK_HITTERS: "Opponent's Heroes that deal DMG to your Hero in this Battle get -2000 Power and -2 DMG until the end of
+## the next turn." Each of them once, at once, also when the hit KO's the hero that marks.
+func _mark_hitter(s: GameState, h: HeroState, by: String) -> void:
+	var hitter: HeroState = s.hero(by)
+	if hitter == null or s.same_team(hitter, h) or s.phase != GameState.PHASE_BATTLE:
+		return
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) != "mark_hitters" or str(m.get("hero", "")) != h.id or JsonUtil.as_int(m.get("battle", -1), -1) != s.battle_index:
+			continue
+		var marked: Array = JsonUtil.as_array(m.get("marked", []))
+		if marked.has(by):
+			continue
+		marked.append(by)
+		m["marked"] = marked
+		s.lasting.append({"kind": "mark", "hero": by, "by": m.get("player", h.owner), "card": m.get("card", ""), "pwr": m.get("pwr", 0),
+			"dmg": m.get("dmg", 0), "until": m.get("until", s.turn)})
+		s.event("marked", {"hero": by, "by": h.id, "pwr": m.get("pwr", 0), "dmg": m.get("dmg", 0), "card": m.get("card", "")})
+
+
+## SLEEP: something for the hero (or its player) in every End phase, until it wakes. The same card twice on one hero
+## counts once (Marko 2026-12-29).
+func fall_asleep(s: GameState, h: HeroState, what: Dictionary) -> void:
+	s.lasting = s.lasting.filter(func(m: Dictionary) -> bool:
+		return not (str(m.get("kind", "")) == "sleep" and str(m.get("hero", "")) == h.id and str(m.get("card", "")) == str(what.get("card", ""))))
+	var m: Dictionary = what.duplicate()
+	m["kind"] = "sleep"
+	m["hero"] = h.id
+	s.lasting.append(m)
+	s.event("asleep", {"hero": h.id, "card": what.get("card", ""), "what": what.get("what", ""), "amount": what.get("amount", 0)})
+
+
+## The hero wakes: activated, in a battle, KO'd. `start_only`: it is in its start zone, which ends only what says so.
+func wake(s: GameState, h: HeroState, start_only: bool = false) -> void:
+	for i: int in range(s.lasting.size() - 1, -1, -1):
+		var m: Dictionary = s.lasting[i]
+		if str(m.get("kind", "")) != "sleep" or str(m.get("hero", "")) != h.id or (start_only and not JsonUtil.as_bool(m.get("not_in_start", false))):
+			continue
+		s.lasting.remove_at(i)
+		s.event("awake", {"hero": h.id, "card": m.get("card", "")})
+
+
+## As the End phase starts: what the sleeping heroes get.
+func _sleepers(s: GameState) -> void:
+	for h: HeroState in s.heroes:
+		if h.zone == HeroState.ZONE_STRIP:
+			wake(s, h, true)
+	for m: Dictionary in s.lasting:
+		if str(m.get("kind", "")) != "sleep":
+			continue
+		var h: HeroState = s.hero(str(m.get("hero", "")))
+		var n: int = JsonUtil.as_int(m.get("amount", 0))
+		if str(m.get("what", "")) == "draw":
+			draw(s, s.player(h.owner), n)
+			s.event("sleep_draw", {"hero": h.id, "player": h.owner, "amount": n, "card": m.get("card", "")})
+		elif h.hp < max_hp(s, h):
+			heal(s, h, n)
+			s.event("heal", {"hero": h.id, "amount": n, "hp": h.hp, "card": m.get("card", "")})
+
+
+## HAND_OVER: "Move all Cores and Equipment from your Hero to X." X wears them whatever its card says (Marko
+## 2026-12-28). An Equipment it has already is not worn twice: the second one goes to the graveyard.
+func hand_over(s: GameState, from: HeroState, to: HeroState, card: String) -> void:
+	var gear: PackedStringArray = from.equipment
+	var cores: PackedStringArray = from.cores
+	from.equipment = PackedStringArray()
+	from.cores = PackedStringArray()
+	for cid: String in gear:
+		if to.equipment.has(cid):
+			s.player(from.owner).graveyard.append(cid)
+			continue
+		to.equipment.append(cid)
+		if not to.handed.has(cid):
+			to.handed.append(cid)
+	from.handed = PackedStringArray()
+	for cid: String in cores:
+		var c: CoreState = s.core(cid)
+		if c != null:
+			c.holder = to.id
+			to.cores.append(cid)
+	s.event("handed_over", {"from": from.id, "to": to.id, "equipment": Array(gear), "cores": Array(cores), "card": card})
+	for h: HeroState in [from, to]:
+		clamp_hp(s, h)
+		_resize(s, h)
+
+
+## One Core of the hero goes, as when it is KO'd: back on the table, or to its player with worn cores.
+func let_core_go(s: GameState, h: HeroState, cid: String) -> void:
+	var c: CoreState = s.core(cid)
+	if h == null or c == null or not h.cores.has(cid):
+		return
+	h.cores.remove_at(h.cores.find(cid))
+	if s.settings.spent_cores():
+		fling_core(s, c, "loose")
+	else:
+		c.place = CoreState.IN_INVENTORY
+		c.holder = ""
+		c.picked_by = ""
+		s.player(c.owner).inventory.append(c.id)
+
+
+## What marks on the hero add to a stat (MARK_HITTERS).
+func _mark_stat(s: GameState, h: HeroState, key: String) -> int:
+	var total: int = 0
+	for m: Dictionary in s.lasting:
+		if str(m.get("kind", "")) == "mark" and str(m.get("hero", "")) == h.id:
+			total += JsonUtil.as_int(m.get(key, 0)) if key == "pwr" or key == "dmg" else 0
+	return total
+
+
+## GRUDGE: as a battle starts with both heroes in it, the one that named the other gets its Power for that battle.
+func _grudges(s: GameState, index: int) -> void:
+	if index < 0 or index >= s.battles.size():
+		return
+	var ids: PackedStringArray = JsonUtil.as_strings(s.battles[index].get("heroes", []))
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) != "grudge" or JsonUtil.as_bool(m.get("used", false)) \
+				or not ids.has(str(m.get("hero", ""))) or not ids.has(str(m.get("against", ""))):
+			continue
+		m["used"] = true
+		var h: HeroState = s.hero(str(m["hero"]))
+		h.add_bonus(h.phase_bonus, "pwr", JsonUtil.as_int(m.get("pwr", 0)))
+		s.event("grudge_met", {"hero": h.id, "against": m["against"], "pwr": m.get("pwr", 0), "card": m.get("card", "")})
 
 
 ## DMG given back (`t`: a HIT_BACK of GameState.triggers). It is never given back in turn.
@@ -3687,6 +3823,9 @@ func knock_out(s: GameState, h: HeroState) -> void:
 				held.append(s.core(cid).kind)
 	_drop_cores(s, h)
 	h.statuses.clear()
+	h.kept_tags = PackedStringArray()
+	h.handed = PackedStringArray()
+	s.lasting = s.lasting.filter(func(m: Dictionary) -> bool: return not (["sleep", "mark"].has(str(m.get("kind", ""))) and str(m.get("hero", "")) == h.id))
 	h.stun_by = ""
 	h.tie_turns = 0
 	h.locked_with = PackedStringArray()
@@ -3745,6 +3884,7 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 		else:
 			p.graveyard.append(cid)
 	h.equipment = stays_on
+	h.handed = PackedStringArray(Array(h.handed).filter(func(cid: String) -> bool: return stays_on.has(cid)))
 	_resize(s, h)
 	_scatter_cores(s, h)
 	h.tie_turns = 0
@@ -5749,6 +5889,10 @@ func _expire_terrains(s: GameState) -> void:
 func _start_lasting(s: GameState) -> void:
 	for i: int in range(s.lasting.size() - 1, -1, -1):
 		var m: Dictionary = s.lasting[i]
+		if str(m.get("kind", "")) == "mark" and s.turn > JsonUtil.as_int(m.get("until", 0)):
+			s.lasting.remove_at(i)
+			s.event("mark_ended", {"hero": m.get("hero", ""), "card": m.get("card", "")})
+			continue
 		var turn: int = JsonUtil.as_int(m.get("turn", -1), -1)
 		if turn < 0:
 			continue
@@ -5904,7 +6048,7 @@ func stat_flat(s: GameState, h: HeroState, key: String) -> int:
 		var core: CardDef = catalog.get_card(c.card_id) if c != null else null
 		if core != null:
 			base += core.bonus.get(key, 0)
-	base += h.phase_bonus.get(key, 0) + h.turn_bonus.get(key, 0)
+	base += h.phase_bonus.get(key, 0) + h.turn_bonus.get(key, 0) + _mark_stat(s, h, key)
 	for b: Dictionary in s.stage_buffs:
 		if str(b.get("hero", "")) == h.id and str(b.get("stat", "")) == key and _stage_buff_holds(s, b):
 			base += JsonUtil.as_int(b.get("amount", 0))
@@ -6266,6 +6410,10 @@ static func _bonus_diff(now: Dictionary, was: Dictionary) -> Dictionary:
 	return out
 
 
+## Things a Battle Phase card waits for in its battle: gone when the card is undone.
+const WAITING_MODS: Array[String] = ["rebirth", "hit_back", "mark_hitters"]
+
+
 ## A card played in this battle is undone (Marko 2026-11-22): it loses the stats it gave and its effects that still
 ## wait ("If you win this Battle, …"); what already happened stays. `x` is its entry in the battle's list.
 func undo_card(s: GameState, x: Dictionary) -> void:
@@ -6282,6 +6430,11 @@ func undo_card(s: GameState, x: Dictionary) -> void:
 		var d: Dictionary = s.deferred[i]
 		if str(JsonUtil.as_dict(d.get("ctx", {})).get("card", "")) == str(x.get("card", "")) and str(d.get("hero", "")) == str(x.get("hero", "")):
 			s.deferred.remove_at(i)
+			break
+	for i: int in range(s.turn_mods.size() - 1, -1, -1):
+		var m: Dictionary = s.turn_mods[i]
+		if WAITING_MODS.has(str(m.get("kind", ""))) and str(m.get("card", "")) == str(x.get("card", "")) and str(m.get("hero", "")) == str(x.get("hero", "")):
+			s.turn_mods.remove_at(i)
 			break
 	x["negated"] = true
 	x["used"] = true
@@ -7102,7 +7255,7 @@ func remove_evolution(s: GameState, h: HeroState, rolled: bool = false) -> void:
 ## until the form is gone (Marko 2026-11-15): no stat bonus, no effect of its own. It still is equipped
 ## (the limit, and effects that count equipped cards).
 func equipment_works(h: HeroState, cid: String) -> bool:
-	if h.temp_evo.is_empty():
+	if h.temp_evo.is_empty() or h.handed.has(cid):
 		return true
 	var c: CardDef = catalog.get_card(cid)
 	if c == null:
@@ -7118,7 +7271,7 @@ func _drop_unfit_equipment(s: GameState, h: HeroState) -> void:
 		return
 	for cid: String in h.equipment.duplicate():
 		var c: CardDef = catalog.get_card(cid)
-		if c == null:
+		if c == null or h.handed.has(cid):
 			continue
 		var v: Dictionary = FirstTag.play_verdict(catalog, c, catalog.get_card(h.card_id), stat_card(h), gained_tags(s, h))
 		if not JsonUtil.as_bool(v["ok"]):
@@ -7131,6 +7284,8 @@ func remove_equipment(s: GameState, h: HeroState, cid: String) -> void:
 	if not h.equipment.has(cid):
 		return
 	h.equipment.remove_at(h.equipment.find(cid))
+	if h.handed.has(cid):
+		h.handed.remove_at(h.handed.find(cid))
 	s.player(h.owner).graveyard.append(cid)
 	clamp_hp(s, h)
 	s.event("equipment_removed", {"card": cid, "hero": h.id})
@@ -7442,6 +7597,7 @@ func has_status(s: GameState, h: HeroState, name: String) -> bool:
 ## in play and from this turn's effects. They count like tags it carries, for playing cards and for effects.
 func gained_tags(s: GameState, h: HeroState) -> PackedStringArray:
 	var out: PackedStringArray = fx.passive_tags(s, h)
+	out.append_array(h.kept_tags)
 	for m: Dictionary in s.turn_mods:
 		if str(m.get("kind", "")) == "tag" and str(m.get("hero", "")) == h.id:
 			out.append(str(m.get("tag", "")))

@@ -125,7 +125,9 @@ var points: Array[Dictionary] = []
 ## Counts kept on cards in play, by "slot|card id" (TALLY, DQ2: so many lost battles); gone with the card.
 var counters: Dictionary = {}
 ## Things that outlive the turn (DQ2): {"kind": "cost", "player", "amount" or "set", "args", "turn": the only turn it
-## counts in (-1: until used)} and {"kind": "battle_prize", "amount", "args"} (the winner of the next battle).
+## counts in (-1: until used)} and {"kind": "battle_prize", "amount", "args"} (the winner of the next battle). On a hero:
+## {"kind": "sleep", "hero", "card", "what": "draw" | "heal", "amount", "not_in_start"} and {"kind": "mark", "hero", "by": slot,
+## "card", "pwr", "dmg", "until": its last turn}.
 var lasting: Array[Dictionary] = []
 ## This turn's End phase already put the energy into the stages.
 var energy_banked: bool = false

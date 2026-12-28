@@ -1487,6 +1487,18 @@
       ],
       "text": "x",
       "fx": "PASSIVE: LAST_STAND 5 5"
+    },
+    {
+      "id": "TG-014",
+      "name": "Dare",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: GRUDGE ENEMY 6000"
     }
   ]
 }

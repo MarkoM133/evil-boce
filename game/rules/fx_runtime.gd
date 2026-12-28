@@ -382,6 +382,8 @@ func equipment_saves(s: GameState, h: HeroState) -> int:
 					return 0
 				if str(a["verb"]) == "SAVE_KO" and ["EQUIPPED", "SELF"].has(str(a["target"])):
 					h.equipment.remove_at(h.equipment.find(card.id))
+					if h.handed.has(card.id):
+						h.handed.remove_at(h.handed.find(card.id))
 					s.player(h.owner).graveyard.append(card.id)
 					s.event("equipment_removed", {"card": card.id, "hero": h.id, "why": "saved"})
 					engine._resize(s, h)
@@ -587,6 +589,14 @@ func passive_tags(s: GameState, h: HeroState) -> PackedStringArray:
 				if _passive_applies(s, src, str(a["target"]), h):
 					out.append(args[0].trim_prefix("{").trim_suffix("}"))
 	return out
+
+
+## The hero of the player on the map a HAND_OVER speaks of ({Name}), never SELF; null when it is not there.
+func _heir(s: GameState, me: HeroState, player: int, who: String) -> HeroState:
+	for h: HeroState in s.heroes_of(player):
+		if h != me and h.is_on_map() and engine.hero_is(s, h, who):
+			return h
+	return null
 
 
 ## Hexes a TELEPORT may put `who` on: any free hex up to n away from it, or (STAGE) a free hex of a placed stage
@@ -2505,6 +2515,19 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if loose.is_empty():
 				return {}
 			return {"player": player, "kind": "cards", "options": loose, "min": 0, "max": loose.size(), "why": "any", "prompt": "Discard any number of cards"}
+		"HAND_OVER":
+			if _heir(s, me, player, args[0]) == null:
+				return {"error": "%s is not on the map" % args[0].trim_prefix("{").trim_suffix("}")}
+		"KEEP_GEAR":
+			var wears: HeroState = s.hero(args[0])
+			var room: int = s.settings.equipment_limit
+			if wears != null and wears.equipment.size() > room:
+				return {"player": player, "kind": "cards", "options": Array(wears.equipment), "min": room, "max": room, "why": "keep",
+					"hero": wears.id, "prompt": "Which %d Equipment stay" % room}
+		"LET_CORE_GO":
+			var carries: HeroState = s.hero(args[0])
+			if carries != null and carries.cores.size() > s.settings.core_cap():
+				return {"player": player, "kind": "core", "options": Array(carries.cores), "why": "let_go", "hero": carries.id, "prompt": "Which Core does it let go"}
 		"PAY_UPTO":
 			var most_paid: int = _most_paid(s, me, player, e, args)
 			if most_paid <= 0:
@@ -2523,7 +2546,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if not can_pay:
 				return {"error": "no hero can pay %s HP" % args[0]}
 		"DAMAGE", "HEAL", "KNOCKBACK", "STATUS", "REMOVE_EVO", "BUFF", "DAMAGE_MOD", "KO", "GAIN_TAG", "RETURN_LATER", \
-				"INFECT", "SLOW", "KICK", "REWIND", "CLEANSE", "COPY_STATS", "REMOVE_EQUIP", "COPY_ABILITY", "SET_HP_LATER":
+				"INFECT", "SLOW", "KICK", "REWIND", "CLEANSE", "SLEEP", "GRUDGE", "COPY_STATS", "REMOVE_EQUIP", "COPY_ABILITY", "SET_HP_LATER":
 			if FxEffect.PICKED_TARGETS.has(target):
 				var options: Array = _hero_options(s, ctx, e, target, verb)
 				if options.is_empty():
@@ -3251,6 +3274,47 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				s.turn_mods.append({"kind": "rebirth", "hero": h.id, "battle": JsonUtil.as_int(ctx.get("battle", s.battle_index), -1), "card": ctx.get("card", "")})
 			return ""
+		"SLEEP":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				engine.fall_asleep(s, h, {"what": args[0].to_lower(), "amount": args[1].to_int(), "not_in_start": args.has("NOT_IN_START"),
+					"card": ctx.get("card", "")})
+			return ""
+		"MARK_HITTERS":
+			if me != null:
+				s.turn_mods.append({"kind": "mark_hitters", "hero": me.id, "player": player, "pwr": args[0].to_int(), "dmg": args[1].to_int(),
+					"until": s.turn + args[2].to_int() - 1, "battle": JsonUtil.as_int(ctx.get("battle", s.battle_index), -1), "card": ctx.get("card", "")})
+			return ""
+		"GRUDGE":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				if me != null:
+					s.turn_mods.append({"kind": "grudge", "hero": me.id, "against": h.id, "pwr": args[0].to_int(), "card": ctx.get("card", "")})
+					s.event("grudge", {"hero": me.id, "against": h.id, "card": ctx.get("card", "")})
+			return ""
+		"HAND_OVER":
+			var heir: HeroState = _heir(s, me, player, args[0])
+			if heir == null:
+				return "that hero is not on the map"
+			ctx["last"] = [heir.id]
+			engine.hand_over(s, me, heir, str(ctx.get("card", "")))
+			# Too many now: the player says what stays.
+			var sort_out: Array[Dictionary] = []
+			if heir.equipment.size() > s.settings.equipment_limit:
+				sort_out.append({"verb": "KEEP_GEAR", "target": "", "args": PackedStringArray([heir.id])})
+			for _n: int in maxi(heir.cores.size() - s.settings.core_cap(), 0):
+				sort_out.append({"verb": "LET_CORE_GO", "target": "", "args": PackedStringArray([heir.id])})
+			return "" if sort_out.is_empty() else _hand_on(s, ctx, e, a, sort_out)
+		"KEEP_GEAR":
+			var wearer: HeroState = s.hero(args[0])
+			if wearer != null and answer != null:
+				var stays_on: PackedStringArray = JsonUtil.as_strings(answer)
+				for cid: String in wearer.equipment.duplicate():
+					if not stays_on.has(cid):
+						engine.remove_equipment(s, wearer, cid)
+			return ""
+		"LET_CORE_GO":
+			if answer != null:
+				engine.let_core_go(s, s.hero(args[0]), str(answer))
+			return ""
 		"HIT_BACK":
 			if me != null:
 				s.turn_mods.append({"kind": "hit_back", "hero": me.id, "times": args[0].to_int(),
@@ -3414,7 +3478,11 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if e.when == "PASSIVE":
 				return ""
 			for h: HeroState in _targets(s, ctx, e, target, answer):
-				s.turn_mods.append({"kind": "tag", "hero": h.id, "tag": args[0].trim_prefix("{").trim_suffix("}")})
+				var tag_got: String = args[0].trim_prefix("{").trim_suffix("}")
+				if not args.has("KEEP"):
+					s.turn_mods.append({"kind": "tag", "hero": h.id, "tag": tag_got})
+				elif not h.kept_tags.has(tag_got):
+					h.kept_tags.append(tag_got)
 				s.event("tag_gained", {"hero": h.id, "tag": args[0], "card": ctx.get("card", "")})
 		"PAY":
 			var payer: PlayerState = s.player(player)
@@ -4150,7 +4218,8 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 	if e.when == "BATTLE" and s.phase == GameState.PHASE_BATTLE and s.battle_index >= 0 and s.battle_index < s.battles.size():
 		in_battle = JsonUtil.as_strings(s.battles[s.battle_index].get("heroes", []))
 	for h: HeroState in s.heroes:
-		if not h.is_on_map():
+		# A GRUDGE names a hero wherever it is.
+		if not h.is_on_map() and not (verb == "GRUDGE" and not h.is_ko()):
 			continue
 		# "a friendly Hero in Range" on a Battle Phase effect is any friendly hero the range reaches, in the battle
 		# or not (DQ2: a winner that heals a friendly hero in range).

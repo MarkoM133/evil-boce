@@ -59,6 +59,7 @@ export const VERBS = {
   // DQ3 (2026-12-28): game/docs/fx-keywords.md, "Words that came with DQ3".
   COST_DISCARD: [false, 1], DISCARD_ANY: [false, 0], PAY_UPTO: [false, 1], SHUFFLE_THIS: [false, 0], DRAW_PLAY: [false, 2], DIG_TAKE: [false, 0],
   LAST_STAND: [false, 2], REBIRTH: [true, 0], HIT_BACK: [false, 1],
+  SLEEP: [true, 2], MARK_HITTERS: [false, 3], GRUDGE: [true, 1], HAND_OVER: [false, 1], KEEP_GEAR: [false, 1], LET_CORE_GO: [false, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];
