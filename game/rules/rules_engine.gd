@@ -56,6 +56,8 @@ var _fired: Array[Dictionary] = []
 var _mine_hold: int = 0
 ## While true, DMG sets off no DEALT or HURT line (QUIET).
 var quiet: bool = false
+## While true, the DMG being dealt is one given back (HIT_BACK).
+var _returning: bool = false
 ## Meals their cook touched in the roll being applied: core id -> [the hero the table saw get it].
 var _served: Dictionary = {}
 ## The heroes thrown in the roll being applied. One of them that leaves the map before the roll is over missed: its
@@ -2568,6 +2570,8 @@ func _continue(s: GameState) -> void:
 						return
 				_finish_battle(s, s.battle_index)
 			GameState.PHASE_END:
+				if _next_blast(s):
+					continue
 				if not s.energy_banked:
 					_bank_energy(s)
 					if not s.pending.is_empty():
@@ -3323,6 +3327,10 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if has_status(s, h, "undead"):
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "undead"})
 		return
+	# Kept at 0 HP until the End phase (LAST_STAND): nothing more happens to it; healed above 0 it can be hit again.
+	if h.hp <= 0 and not last_stand(s, h).is_empty():
+		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "last_stand"})
+		return
 	# "Your Hero takes no DMG in this Battle" (Soft Body): while the battles are fought.
 	if h.has_status("soft_body") and s.phase == GameState.PHASE_BATTLE:
 		s.event("damage", {"hero": h.id, "amount": 0, "hp": h.hp, "blocked": "soft_body"})
@@ -3351,22 +3359,125 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	h.hp -= amount
 	info["hp"] = h.hp
 	s.event("damage", info)
-	if h.hp <= 0 and h.has_status("no_ko"):
-		# "Your Heroes in this Battle can't be KO'd this turn; they stay at 1 HP instead."
-		h.hp = 1
+	_note_hit_back(s, h, amount, by)
+	if h.hp <= 0 and _stays_up(s, h):
 		_count_damage(s, h, had - h.hp, by, by_team)
-		s.event("saved", {"hero": h.id, "by": "no_ko"})
-		return
-	if h.hp <= 0 and fx.save_from_ko(s, h):
-		# "The first time one of your Heroes would be KO'd, they stay at 1 HP instead."
-		h.hp = 1
-		_count_damage(s, h, had - h.hp, by, by_team)
-		s.event("saved", {"hero": h.id})
 		return
 	h.hp = maxi(h.hp, 0)
 	_count_damage(s, h, had - h.hp, by, by_team)
 	if h.hp <= 0:
 		settle_fall(s, h, by)
+
+
+## `h` is at 0 HP: does something keep it from being KO'd? Only one thing answers, in this order: what already holds this
+## turn, its own Equipment, an Assist (then, in settle_fall, a card from the hand). Its HP is set.
+func _stays_up(s: GameState, h: HeroState) -> bool:
+	var info: Dictionary = {"hero": h.id}
+	if h.has_status("no_ko"):
+		# "Your Heroes in this Battle can't be KO'd this turn; they stay at 1 HP instead."
+		h.hp = 1
+		info["by"] = "no_ko"
+	elif _reborn(s, h):
+		h.hp = 1
+		info["by"] = "rebirth"
+	elif not last_stand(s, h).is_empty():
+		h.hp = 0
+		info["by"] = "last_stand"
+	else:
+		var worn: int = fx.equipment_saves(s, h)
+		if worn >= 0:
+			h.hp = worn
+			info["by"] = "last_stand" if worn == 0 else "equipment"
+		elif fx.save_from_ko(s, h):
+			# "The first time one of your Heroes would be KO'd, they stay at 1 HP instead."
+			h.hp = 1
+		else:
+			return false
+	s.event("saved", info)
+	return true
+
+
+## REBIRTH: "If you lose this Battle and your Hero would be KO'd, they survive and heal to full HP at the end of the
+## turn." While that battle is the one being fought and its side lost it: every hit of it, its knockback too.
+func _reborn(s: GameState, h: HeroState) -> bool:
+	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
+		return false
+	var won: int = JsonUtil.as_int(s.battles[s.battle_index].get("winner_team", -1), -1)
+	if won < 0 or won == s.team_of(h.owner):
+		return false
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "rebirth" and str(m.get("hero", "")) == h.id and JsonUtil.as_int(m.get("battle", -1), -1) == s.battle_index:
+			if not JsonUtil.as_bool(m.get("used", false)):
+				m["used"] = true
+				s.turn_mods.append({"kind": "end_heal", "hero": h.id, "amount": 0, "full": true})
+			return true
+	return false
+
+
+## The LAST_STAND the hero is on ({"reach", "amount", "card"}), {} when it is on none.
+func last_stand(s: GameState, h: HeroState) -> Dictionary:
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "last_stand" and str(m.get("hero", "")) == h.id:
+			return m
+	return {}
+
+
+## The End phase: the next hero on its last stand goes off, the player with the initiative first. Every other hero up to
+## that many hexes away takes the DMG, friendly or not, as its doing; then it is KO'd (one that can't be KO'd this turn
+## stays at 1 HP). In its start zone it reaches nobody. False when none is left.
+func _next_blast(s: GameState) -> bool:
+	var at: int = -1
+	for i: int in s.turn_mods.size():
+		if str(s.turn_mods[i].get("kind", "")) != "last_stand":
+			continue
+		if at < 0 or _turn_rank(s, s.hero(str(s.turn_mods[i]["hero"])).owner) < _turn_rank(s, s.hero(str(s.turn_mods[at]["hero"])).owner):
+			at = i
+	if at < 0:
+		return false
+	var m: Dictionary = s.turn_mods[at]
+	s.turn_mods.remove_at(at)
+	var h: HeroState = s.hero(str(m["hero"]))
+	if h.is_ko():
+		return true
+	var near: Array[HeroState] = []
+	if h.is_on_map():
+		for o: HeroState in s.heroes:
+			if o != h and o.is_on_map() and not o.is_hidden() \
+					and Hex.distance(o.hex, h.hex) - (1 if o.big else 0) - (1 if h.big else 0) <= JsonUtil.as_int(m.get("reach", 0)):
+				near.append(o)
+	s.event("last_stand_blast", {"hero": h.id, "hex": Hex.to_json(h.hex) if h.is_on_map() else [], "reach": m.get("reach", 0),
+		"amount": m.get("amount", 0), "hit": near.map(func(o: HeroState) -> String: return o.id), "card": m.get("card", "")})
+	for o: HeroState in near:
+		hero_damage(s, o, JsonUtil.as_int(m.get("amount", 0)), false, h.id, str(m.get("card", "")))
+	if h.has_status("no_ko"):
+		h.hp = maxi(h.hp, 1)
+		s.event("saved", {"hero": h.id, "by": "no_ko"})
+		return true
+	h.hp = 0
+	fall(s, h, "")
+	return true
+
+
+## HIT_BACK: "If they take DMG in this Battle, the Opponent's Hero that dealt it takes double that DMG." The whole hit
+## counts, also what a hero that can't be KO'd did not lose. It goes back once the losers have flown.
+func _note_hit_back(s: GameState, h: HeroState, amount: int, by: String) -> void:
+	var source: HeroState = s.hero(by)
+	if _returning or source == null or s.same_team(source, h) or s.phase != GameState.PHASE_BATTLE:
+		return
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "hit_back" and str(m.get("hero", "")) == h.id and JsonUtil.as_int(m.get("battle", -1), -1) == s.battle_index:
+			s.triggers.append({"when": "HIT_BACK", "by": by, "to": h.id, "amount": amount * JsonUtil.as_int(m.get("times", 1)), "card": m.get("card", "")})
+
+
+## DMG given back (`t`: a HIT_BACK of GameState.triggers). It is never given back in turn.
+func return_hit(s: GameState, t: Dictionary) -> void:
+	var back: HeroState = s.hero(str(t.get("to", "")))
+	if back == null or back.is_ko():
+		return
+	s.event("hit_back", {"hero": t.get("by", ""), "by": back.id, "amount": t.get("amount", 0), "card": t.get("card", "")})
+	_returning = true
+	hero_damage(s, s.hero(str(t.get("by", ""))), JsonUtil.as_int(t.get("amount", 0)), false, back.id, str(t.get("card", "")))
+	_returning = false
 
 
 ## The match counts of a hit (2026-12-28): only the HP it really took off, so a hit for 5 on a hero with 2 HP is 2.
@@ -7370,8 +7481,11 @@ func _late_heals(s: GameState) -> void:
 		var h: HeroState = s.hero(str(m.get("hero", "")))
 		if h == null or h.is_ko():
 			continue
-		heal(s, h, JsonUtil.as_int(m.get("amount", 0)))
-		s.event("heal", {"hero": h.id, "amount": JsonUtil.as_int(m.get("amount", 0)), "hp": h.hp})
+		var amount: int = max_hp(s, h) - h.hp if JsonUtil.as_bool(m.get("full", false)) else JsonUtil.as_int(m.get("amount", 0))
+		if amount <= 0:
+			continue
+		heal(s, h, amount)
+		s.event("heal", {"hero": h.id, "amount": amount, "hp": h.hp})
 
 
 ## As the End phase starts: heroes sent back to where the Battle phase found them ("At the end of the turn, return

@@ -113,7 +113,8 @@ var kos: Array[Dictionary] = []
 var wins: Array[Dictionary] = []
 ## What happened and the cards in play may still answer ("Whenever …"), oldest first, each {"when": DISCARDED | DEALT |
 ## HURT, "phase", "done": the lines that answered already} and for a hit {"by", "to", "team": whose doing it was, -1
-## nobody's}, for a discard {"player", "card"}. Empty whenever nothing is being resolved.
+## nobody's}, for a discard {"player", "card"}. HIT_BACK {"by", "to", "amount", "card"}: DMG `to` gives back to `by`.
+## Empty whenever nothing is being resolved.
 var triggers: Array[Dictionary] = []
 ## The team whose doing each hero's last ring-out was, by hero id (a ball of theirs or a knockback pushed it out);
 ## no entry when it was nobody's. The DMG a ring-out costs, and a KO by it, are that team's.

@@ -80,6 +80,12 @@ const CARDS: Array = [
 	{"id": "TR-055", "name": "Sweep", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: DAMAGE ALL_ENEMY_IN_RANGE 1"},
 	{"id": "TR-056", "name": "Blood Price", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: COST_DAMAGE 1; BUFF SELF PWR 9000"},
 	{"id": "TR-057", "name": "Tally", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "DEALT OPTIONAL: DRAW ME 1"},
+	# A KO that does not come.
+	{"id": "TR-060", "name": "Charm", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: SAVE_KO EQUIPPED"},
+	{"id": "TR-061", "name": "Fuse", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: LAST_STAND 5 5"},
+	{"id": "TR-062", "name": "Ashes", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: REBIRTH SELF"},
+	{"id": "TR-063", "name": "Empty Hands", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: STATUS SELF NO_KO TURN; HIT_BACK 2"},
+	{"id": "TR-064", "name": "Guardian", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: SAVE_KO ALL_FRIENDLY"},
 	{"id": "TR-016", "name": "Cadet", "type": "Hero", "color": "Blue", "wt": 2, "traits": ["Haki"], "stats": HERO},
 ]
 
@@ -918,6 +924,165 @@ func test_what_a_battle_sets_off_waits_for_its_knockback() -> void:
 func test_nothing_waits_when_no_card_watches() -> void:
 	var s: GameState = _state()
 	engine.hero_damage(s, s.hero(ECHO), 1, false, ALPHA)
+	assert_true(s.triggers.is_empty())
+
+
+# --- A KO that does not come ------------------------------------------------------------------------
+
+func _saved(s: GameState) -> Array:
+	return _events(s, "saved").map(func(e: Dictionary) -> String: return str(e.get("by", "assist")))
+
+
+func test_an_equipment_keeps_its_hero_up_once_and_before_an_assist() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-060")
+	s.player(0).assists.append("TR-064")
+	a.hp = 2
+	engine.hero_damage(s, a, 5, false, ECHO)
+	assert_eq(a.hp, 1)
+	assert_false(a.equipment.has("TR-060"))
+	assert_true(s.player(0).graveyard.has("TR-060"))
+	assert_true(s.player(0).assists.has("TR-064"), "only one of them is used")
+	engine.hero_damage(s, a, 5, false, ECHO)
+	assert_eq(a.hp, 1)
+	assert_false(s.player(0).assists.has("TR-064"))
+	assert_eq(_saved(s), ["equipment", "assist"])
+	engine.hero_damage(s, a, 5, false, ECHO)
+	assert_true(a.is_ko())
+	# Another hero of the player does not wear it.
+	var t: GameState = _state()
+	t.hero(ALPHA).equipment.append("TR-060")
+	_put(t, BRAVO, 5, 5)
+	engine.hero_damage(t, t.hero(BRAVO), 50, false, ECHO)
+	assert_true(t.hero(BRAVO).is_ko())
+
+
+func test_a_last_stand_holds_at_0_hp_until_the_end_phase() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-061")
+	engine.hero_damage(s, a, 50, false, ECHO)
+	assert_eq([a.hp, a.is_ko()], [0, false])
+	assert_eq(a.lost, 10)
+	assert_eq(s.points_of(1), 0, "no KO yet")
+	engine.hero_damage(s, a, 5, false, ECHO)
+	assert_eq([a.hp, a.is_ko(), a.lost], [0, false, 10])
+	# Healed it is hit again, and still does not fall; without the Equipment neither.
+	engine.heal(s, a, 3)
+	a.equipment.clear()
+	engine.hero_damage(s, a, 5, false, ECHO)
+	assert_eq([a.hp, a.is_ko()], [0, false])
+	assert_eq(_saved(s), ["last_stand", "last_stand"])
+	assert_eq(s.turn_mods.filter(func(m: Dictionary) -> bool: return str(m.get("kind", "")) == "last_stand").size(), 1)
+
+
+func test_the_blast_hits_everyone_near_and_then_its_hero_falls() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment.append("TR-061")
+	_near(s, BRAVO, ALPHA, 3, 5)
+	_near(s, ECHO, ALPHA, 0, 2)
+	_near(s, FOXTROT, ALPHA, 0, 6)
+	s.hero(ECHO).hp = 4
+	engine.hero_damage(s, a, 50, false, FOXTROT)
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	s.phase = GameState.PHASE_END
+	assert_true(engine._next_blast(s))
+	assert_eq(s.hero(BRAVO).hp, engine.max_hp(s, s.hero(BRAVO)) - 5, "a friend five hexes away too")
+	assert_true(s.hero(ECHO).is_ko())
+	assert_eq(s.hero(FOXTROT).hp, 10, "six is too far")
+	assert_true(s.hero(ALPHA).is_ko())
+	assert_eq(s.hero(ALPHA).dealt, 9, "its doing")
+	assert_eq(JsonUtil.as_int(s.kos[0]["team"]), 0)
+	assert_eq(JsonUtil.as_int(s.kos[1]["team"]), -1)
+	if s.settings.points():
+		assert_eq([s.points_of(0), s.points_of(1)], [MatchSettings.POINTS_KO, MatchSettings.POINTS_KO])
+	assert_false(engine._next_blast(s))
+
+
+func test_a_hero_put_on_its_last_stand_by_a_blast_goes_off_too() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment.append("TR-061")
+	s.hero(ECHO).equipment.append("TR-061")
+	_near(s, ECHO, ALPHA, 0, 5)
+	_near(s, BRAVO, ALPHA, 0, 7)
+	s.hero(ECHO).hp = 5
+	engine.hero_damage(s, s.hero(ALPHA), 50, false, FOXTROT)
+	s.phase = GameState.PHASE_END
+	assert_true(engine._next_blast(s))
+	assert_false(s.hero(ECHO).is_ko())
+	assert_true(engine._next_blast(s))
+	assert_true(s.hero(ECHO).is_ko())
+	assert_eq(s.hero(BRAVO).hp, engine.max_hp(s, s.hero(BRAVO)) - 5, "out of the first one's reach, in the second's")
+
+
+func test_a_last_stand_goes_off_as_the_turn_ends_and_after_a_ring_out_reaches_nobody() -> void:
+	for out: bool in [false, true]:
+		var s: GameState = _state()
+		s.hero(ALPHA).equipment.append("TR-061")
+		_battle(s)
+		engine.hero_damage(s, s.hero(ALPHA), 50, false, FOXTROT)
+		if out:
+			engine.ring_out(s, s.hero(ALPHA), "test")
+			s.pending.clear()
+			assert_false(s.hero(ALPHA).is_ko())
+		var turn: int = s.turn
+		_stronger(s, ALPHA)
+		_fight(s)
+		assert_eq(s.turn, turn + 1)
+		assert_eq(_events(s, "last_stand_blast").size(), 1)
+		assert_eq(JsonUtil.as_array(_events(s, "last_stand_blast")[0]["hit"]).is_empty(), out)
+		assert_true(_events(s, "ko").any(func(e: Dictionary) -> bool: return str(e.get("hero", "")) == ALPHA))
+
+
+func test_rebirth_holds_only_in_the_battle_it_was_played_in_and_only_when_lost() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	_battle(s)
+	a.hp = 2
+	assert_eq(_play(s, 0, "TR-062", ALPHA), "")
+	_stronger(s, ECHO)
+	_hand(s, 0, [])
+	_fight(s)
+	assert_eq(_saved(s), ["rebirth"])
+	assert_false(_events(s, "ko").any(func(e: Dictionary) -> bool: return str(e.get("hero", "")) == ALPHA))
+	assert_eq(a.hp, engine.max_hp(s, a), "full at the end of the turn")
+	# Before the battle is lost it holds nothing.
+	var t: GameState = _state()
+	_battle(t)
+	assert_eq(_play(t, 0, "TR-062", ALPHA), "")
+	engine.hero_damage(t, t.hero(ALPHA), 50, false, ECHO)
+	assert_true(t.hero(ALPHA).is_ko())
+
+
+func test_a_hit_is_given_back_double_after_the_battle() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	_battle(s)
+	a.hp = 1
+	assert_eq(_play(s, 0, "TR-063", ALPHA), "")
+	_stronger(s, ECHO)
+	_hand(s, 0, [])
+	var dmg: int = engine.stat(s, s.hero(ECHO), "dmg")
+	_fight(s)
+	assert_eq(a.hp, 1, "it can't be KO'd")
+	assert_eq(s.hero(ECHO).hp, 10 - 2 * dmg, "the whole hit counts, not the HP it took")
+	assert_eq(_events(s, "hit_back").size(), 1)
+
+
+func test_two_that_give_hits_back_do_not_go_on_for_ever() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TR-063", ALPHA), "")
+	assert_eq(_play(s, 1, "TR-063", ECHO), "")
+	engine.hero_damage(s, s.hero(ALPHA), 2, false, ECHO)
+	assert_eq(s.triggers.size(), 1)
+	engine.fx.fire_triggers(s)
+	assert_eq([s.hero(ALPHA).hp, s.hero(ECHO).hp], [8, 6])
+	assert_true(s.triggers.is_empty())
+	# Its own side's hit is not the opponent's.
+	engine.hero_damage(s, s.hero(ALPHA), 1, false, BRAVO)
 	assert_true(s.triggers.is_empty())
 
 

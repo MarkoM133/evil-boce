@@ -7511,7 +7511,7 @@ func _describe(e: Dictionary) -> String:
 			return "%s's ball is kicked" % hero_l
 		"saved":
 			# A form that keeps the hero at 0 HP (Borrowed Time) saves it at 0, not at 1.
-			return "%s is saved: %d HP" % [hero_l, 0 if str(e.get("by", "")) == "undead" else 1]
+			return "%s is saved: %d HP" % [hero_l, 0 if ["undead", "last_stand"].has(str(e.get("by", ""))) else 1]
 		"card_undone":
 			return "%s is undone" % _card_name(str(e.get("card", "")))
 		# The second quest set (2026-12-09).
@@ -7989,7 +7989,7 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"released":
 			return dot + "%s is free again: %s left the map." % [_hero_b(hero), _hero_b(str(e.get("by", "")))]
 		"saved":
-			return dot + "[color=#%s]SAVED[/color]: %s stays at %d HP." % [Palette.GOLD.to_html(false), _hero_b(hero), 0 if str(e.get("by", "")) == "undead" else 1]
+			return dot + "[color=#%s]SAVED[/color]: %s stays at %d HP." % [Palette.GOLD.to_html(false), _hero_b(hero), 0 if ["undead", "last_stand"].has(str(e.get("by", ""))) else 1]
 		"doomed":
 			return ""
 		"card_undone":

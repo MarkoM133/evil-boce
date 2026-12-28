@@ -1475,6 +1475,18 @@
       ],
       "text": "x",
       "fx": "POSTROLL RANGE: DAMAGE ENEMY 1"
+    },
+    {
+      "id": "TG-013",
+      "name": "Fuse",
+      "type": "Equipment",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PASSIVE: LAST_STAND 5 5"
     }
   ]
 }

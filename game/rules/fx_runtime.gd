@@ -365,6 +365,30 @@ func _acting_hero(s: GameState, slot: int) -> String:
 	return acting[0].id if not acting.is_empty() else ""
 
 
+## An Equipment on the hero that answers its KO, the one put on first: SAVE_KO EQUIPPED (1 HP, the Equipment goes to
+## the graveyard) or LAST_STAND (0 HP, and the end of the turn is armed). The HP it stays at, -1 when none does.
+func equipment_saves(s: GameState, h: HeroState) -> int:
+	for src: Dictionary in sources(s):
+		var card: CardDef = src["card"]
+		if src["hero"] != h or not h.equipment.has(card.id):
+			continue
+		for e: FxEffect in card.effects_when("PASSIVE"):
+			if not cond_ok(s, _ctx_of(src), e):
+				continue
+			for a: Dictionary in e.actions:
+				if str(a["verb"]) == "LAST_STAND":
+					var args: PackedStringArray = a["args"]
+					s.turn_mods.append({"kind": "last_stand", "hero": h.id, "reach": args[0].to_int(), "amount": args[1].to_int(), "card": card.id})
+					return 0
+				if str(a["verb"]) == "SAVE_KO" and ["EQUIPPED", "SELF"].has(str(a["target"])):
+					h.equipment.remove_at(h.equipment.find(card.id))
+					s.player(h.owner).graveyard.append(card.id)
+					s.event("equipment_removed", {"card": card.id, "hero": h.id, "why": "saved"})
+					engine._resize(s, h)
+					return 1
+	return -1
+
+
 ## SAVE_KO: an Assist of the hero's player keeps it up at 1 HP and goes to the graveyard for it. True when one did.
 func save_from_ko(s: GameState, h: HeroState) -> bool:
 	for src: Dictionary in sources(s):
@@ -1347,7 +1371,11 @@ func watched(s: GameState, when: String) -> bool:
 ## nobody picks from what is no longer there.
 func fire_triggers(s: GameState) -> void:
 	while not s.triggers.is_empty() and s.pending.is_empty() and s.pending_knockbacks.is_empty() and not s.is_over():
-		if not _fire_next(s, s.triggers[0]):
+		if str(s.triggers[0].get("when", "")) == "HIT_BACK":
+			var back: Dictionary = s.triggers[0]
+			s.triggers.pop_front()
+			engine.return_hit(s, back)
+		elif not _fire_next(s, s.triggers[0]):
 			s.triggers.pop_front()
 
 
@@ -3221,7 +3249,16 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var first_body: HeroState = s.hero(str(ctx["body_a"]))
 			ctx.erase("body_a")
 			return engine.swap_bodies(s, first_body, s.hero(body))
-		"OWN_COST", "REQUIRE", "HEAL_MOD", "SAVE_KO", "SHIELD":
+		"OWN_COST", "REQUIRE", "HEAL_MOD", "SAVE_KO", "SHIELD", "LAST_STAND":
+			return ""
+		"REBIRTH":
+			for h: HeroState in _targets(s, ctx, e, target, answer):
+				s.turn_mods.append({"kind": "rebirth", "hero": h.id, "battle": JsonUtil.as_int(ctx.get("battle", s.battle_index), -1), "card": ctx.get("card", "")})
+			return ""
+		"HIT_BACK":
+			if me != null:
+				s.turn_mods.append({"kind": "hit_back", "hero": me.id, "times": args[0].to_int(),
+					"battle": JsonUtil.as_int(ctx.get("battle", s.battle_index), -1), "card": ctx.get("card", "")})
 			return ""
 		"EQUIP_OTHER":
 			return ""

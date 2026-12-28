@@ -1,0 +1,15 @@
+{
+  "name": "fx LAST_STAND (2026-12-28): a hero that would be KO'd stays on the map at 0 HP, and nobody has scored yet",
+  "steps": [
+    {"setup":{"seed":1}},
+    {"move":{"type":"mulligan","player":0,"keep":true}},
+    {"move":{"type":"mulligan","player":1,"keep":true}},
+    {"set":{"heroes.p0:TA-001.zone":"map","heroes.p0:TA-001.hex":[4,8],"heroes.p1:TB-001.zone":"map","heroes.p1:TB-001.hex":[6,8],"heroes.p1:TB-001.equipment":["TG-013"],"heroes.p1:TB-001.hp":1,"players.p0.hand":["TG-012"],"players.p0.energy":5,"initiative":0}},
+    {"move":{"type":"select","player":0,"hero":"p0:TA-001","roll":false}},
+    {"move":{"type":"select","player":1,"hero":"p1:TB-001","roll":false}},
+    {"pass_round":true},
+    {"expect":{"phase":"postroll"}},
+    {"move":{"type":"play_card","player":0,"card":"TG-012","hero":"p0:TA-001"}},
+    {"expect":{"heroes.p1:TB-001.hp":0,"heroes.p1:TB-001.zone":"map","kos":[]}}
+  ]
+}

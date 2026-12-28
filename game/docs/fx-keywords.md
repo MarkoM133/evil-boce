@@ -599,6 +599,16 @@ lines one at a time, the player with the initiative first. `ONCE` is once a turn
 other line is a yes or no. `QUIET` on a `DAMAGE` ("This DMG doesn't trigger Assists or Equipment"): that DMG sets off no
 `DEALT` and no `HURT` line.
 
+**A KO that does not come.** Only one thing answers it, in this order: what already holds this turn (`NO_KO`, `REBIRTH`, a
+last stand under way), the hero's own Equipment, an Assist, then a `WOULD_KO` card from the hand.
+
+| verb | effect |
+|---|---|
+| `SAVE_KO EQUIPPED` | on an Equipment: the hero stays at 1 HP, the Equipment goes to the graveyard |
+| `LAST_STAND <reach> <n>` | on an Equipment, `PASSIVE`: the hero stays at 0 HP and plays on; DMG does nothing to it (healed above 0 it can be hit down to 0 again). In the End phase, before Energy goes into the stages, every other hero up to `reach` hexes away takes n DMG, friendly or not, as its doing, then it is KO'd (event `last_stand_blast`). It is armed for good: healing, losing the Equipment or a ring-out does not stop it; from its start zone it reaches nobody. Several go off one by one, the player with the initiative first |
+| `REBIRTH SELF` | `BATTLE`: while its side lost this battle the hero stays at 1 HP instead of being KO'd (its hits and its knockback) and is healed to full as the End phase starts |
+| `HIT_BACK <n>` | `BATTLE`: an opponent's hero that deals SELF DMG in this battle takes n times as much, once the losers have flown. The whole hit that landed on the hero counts (not what was paid with cards), also what `NO_KO` kept from it. DMG given back is not given back again |
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

@@ -108,7 +108,7 @@ const VERBS: Dictionary[String, Array] = {
 	"SHOW_CARD": [false, 1],    # SHOW_CARD <slot>  (that player picks the card to show; written by the runtime)
 	"DUEL_SHOWN": [false, 2],   # DUEL_SHOWN <STAT> <n> [PICK]  (the shown cards are compared; written by the runtime)
 	"SACRIFICE": [false, 0],    # SACRIFICE  (the Assist whose line it is goes to the graveyard: "put this Assist into the graveyard")
-	"SAVE_KO": [true, 0],       # SAVE_KO <target>  (passive, Assist: the first of those heroes that would be KO'd stays at 1 HP; the Assist goes to the graveyard)
+	"SAVE_KO": [true, 0],       # SAVE_KO <target>  (passive, Assist: the first of those heroes that would be KO'd stays at 1 HP; the Assist goes to the graveyard; EQUIPPED on an Equipment: the hero wearing it, the Equipment goes)
 	"SHIELD": [true, 1],        # SHIELD <target> <n>  (passive, Assist: when one of those heroes would take a battle hit of n or less, its player may put the Assist into the graveyard instead)
 	"PREVENT": [false, 2],      # PREVENT <hero id> <n>  (the next hit of n or less on that hero this turn does nothing; written by the runtime)
 	"HEAL_LATER": [true, 1],    # HEAL_LATER <target> <n>  (those heroes heal n as the End phase starts)
@@ -196,6 +196,9 @@ const VERBS: Dictionary[String, Array] = {
 	"PAY_UPTO": [false, 1],     # PAY_UPTO <n>  (the player pays 0 to n Energy; COUNT is how much)
 	"SHUFFLE_THIS": [false, 0], # SHUFFLE_THIS  (the card just played is shuffled into its player's deck, not left in the graveyard)
 	"DRAW_PLAY": [false, 2],    # DRAW_PLAY {Tag} <n>  (draw 1 card; one with the tag may be played for n this turn)
+	"LAST_STAND": [false, 2],   # LAST_STAND <reach> <n>  (passive, Equipment: SELF would be KO'd: it stays at 0 HP until the End phase, then every other hero up to <reach> hexes away takes n DMG and SELF is KO'd)
+	"REBIRTH": [true, 0],       # REBIRTH <target>  (it loses this battle and would be KO'd: it stays at 1 HP and is at full HP at the end of the turn)
+	"HIT_BACK": [false, 1],     # HIT_BACK <n>  (an opponent's hero that deals SELF DMG in this battle takes n times as much)
 	"DIG_TAKE": [false, 0],     # DIG_TAKE  (which of the cards shown by a DIG … SHOW_ANY goes to the hand; written by the runtime)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
