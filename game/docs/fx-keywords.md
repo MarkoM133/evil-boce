@@ -649,6 +649,52 @@ A card that is undone loses what still waits in its battle too: `REBIRTH`, `HIT_
 "The player who wins this Battle KO's one of their Opponent's Heroes" is two lines: `BATTLE IF WIN: KO ENEMY` and
 `BATTLE IF LOSE: KO ALL_FRIENDLY_IN_BATTLE PICK BY_OPP`.
 
+## Words that came with DQ4 (2026-12-29)
+
+**Several conditions in one head.** `IF <COND> [args] AND <COND> [args] …`: all of them have to hold. What only the
+battle's end decides (`WIN`, `LOSE`, `WIN_FIRST` …) comes first, never after an `AND`; what stands after it is then asked
+at that moment (`BATTLE IF WIN AND ALLIES {X}: …`). For "1 card, 2 with 8 of them in the graveyard" on such a line write
+two lines, the second with `AND GRAVE {Tag} 8` for the one more: `INSTEAD` is worked out before the battle.
+
+| condition | holds when |
+|---|---|
+| `OPP_COUNT <n> ONLY` | exactly n opposing heroes are in the battle (without `ONLY`: n or more) |
+| `ALONE` | SELF is the only hero of its side in the battle |
+| `OPP_IN_RANGE <n> [ONLY]` | n or more (exactly n) opposing heroes are in SELF's range. `BATTLE IF OPP_IN_RANGE 1 ONLY` on a card in play is asked as the Battle phase starts |
+| `OPP_HALF` | an opposing hero in the battle has half its HP or less. `WIN_FIRST AND OPP_HALF` reads it before the hits |
+| `OPP_CLAIMED_LAST_TURN` | an opponent claimed a stage last turn |
+| `GRAVE_CARD {Name} <n>` | n copies of that card in the player's graveyard |
+| `LOSE_FIRST` | like `WIN_FIRST`, for a loser: the winner is named, the hits are not dealt yet ("If X loses a Battle, before DMG is dealt, …"). Only when a hit is coming |
+
+`WIN_FIRST` is for a winner whose own hit lands; when the line's first target is a whole side (`ALL_…`), any winner will do.
+
+| counter | is |
+|---|---|
+| `PER OPP_DMG` | the DMG of all opposing heroes in the hero's battle, added up |
+| `PER OPP_CORES` | the Cores on the opposing hero in the battle that has the most |
+| `PER ALL_GRAVES <TYPE> <n>` | one for each n cards of that type in the graveyards of all players |
+| `PER GRAVE …` on `OWN_COST` | the card costs that much less (or more) for each |
+
+| words | effect |
+|---|---|
+| `DMG_CAP <t> <n>` | those heroes have n DMG at most until the end of the turn, whatever comes on top (event `dmg_capped`) |
+| `DAMAGE_MOD <t> <n> BATTLE` | only for the hits of this battle |
+| `STATUS <t> <NAME> PHASE` | until this phase ends, not the turn |
+| `STATUS EQUIPPED NO_MINES` | passive: Mines under a Core this hero takes go with it and do nothing (event `mines_smashed`) |
+| `HALF` after a group | only heroes with half their HP or less, as it stands when the action runs |
+| `HEAL_MOD <t> <n> {Tag}` | passive: heals from that player's cards with the tag are n more, whoever is healed |
+| `HEAL_LATER <t> <n> DRAW <k>` | and the player draws k for each of those heroes still in play then, healed or not |
+| `FREE_PLAY <n> {Tag} {Tag}` | a card with any of the tags |
+| `PLAYED IF TAG … NTH <n> FOR_SELF` | the n-th such card played for this hero |
+| `SELF_AND_FRIENDLY_IN_RANGE` | SELF and every friendly hero in its range |
+| `ALL_ON_OPP_CLAIM` | every hero, friend or foe, on a stage an opponent claimed last turn |
+
+"The player who wins this Battle adds the DMG of all their Opponent's Heroes to one of their Heroes" is
+`BATTLE IF WIN_FIRST: BUFF ALL_FRIENDLY_IN_BATTLE DMG 1 PER OPP_DMG PICK` and
+`BATTLE IF LOSE_FIRST: BUFF ALL_ENEMY_IN_BATTLE DMG 1 PER OPP_DMG PICK`: the owner of the heroes picks.
+
+<!-- dq4 -->
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

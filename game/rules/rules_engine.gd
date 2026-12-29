@@ -2695,6 +2695,12 @@ func _begin_turn(s: GameState) -> void:
 func _set_phase(s: GameState, phase: String) -> void:
 	s.phase = phase
 	_clear_phase_bonuses(s)
+	# "… until the end of the Battle Phase" (STATUS … PHASE).
+	for i: int in range(s.turn_mods.size() - 1, -1, -1):
+		var m: Dictionary = s.turn_mods[i]
+		if str(m.get("kind", "")) == "phase_status":
+			s.hero(str(m["hero"])).statuses.erase(str(m["status"]))
+			s.turn_mods.remove_at(i)
 	# A hero that left its stage (or whose stage got claimed) loses the reveal bonus for good.
 	s.stage_buffs = s.stage_buffs.filter(func(b: Dictionary) -> bool: return _stage_buff_holds(s, b))
 	_queue_core_returns(s)
@@ -4456,7 +4462,8 @@ func core_touch(s: GameState, cid: String, hero_id: String, taken: int = 0) -> D
 		return {"what": "take", "ball": "", "gone": true, "kinds": [], "special": c.special}
 	if h.cores.size() + taken >= s.settings.core_cap():
 		return {"what": "push"}
-	var kinds: Array = mines_under(s, cid).map(func(m: Dictionary) -> String: return str(m.get("kind", "")))
+	# "… doesn't set off Mines" (NO_MINES).
+	var kinds: Array = [] if has_status(s, h, "no_mines") else mines_under(s, cid).map(func(m: Dictionary) -> String: return str(m.get("kind", "")))
 	return {"what": "take", "ball": mine_push(kinds), "gone": kinds.has("gulp"), "kinds": kinds}
 
 
@@ -4474,6 +4481,12 @@ func _set_off(s: GameState, h: HeroState, c: CoreState, touched: bool) -> bool:
 		return false
 	var said: Array = []
 	var kinds: Array = []
+	# NO_MINES: they go with the core it takes, and do nothing.
+	if has_status(s, h, "no_mines"):
+		for m: Dictionary in under:
+			s.mines.erase(m)
+		s.event("mines_smashed", {"core": c.id, "hex": Hex.to_json(c.hex), "hero": h.id, "count": under.size()})
+		return false
 	for m: Dictionary in under:
 		s.mines.erase(m)
 		said.append({"id": m.get("id", ""), "owner": m.get("owner", -1), "kind": m.get("kind", "")})
@@ -6111,7 +6124,10 @@ func stat(s: GameState, h: HeroState, key: String) -> int:
 	# "has 0 Power and cannot take DMG this turn".
 	if key == "pwr" and h.has_status("stone"):
 		return 0
-	return maxi(0, stat_flat(s, h, key) + fx.passive_stat(s, h, key))
+	var now: int = maxi(0, stat_flat(s, h, key) + fx.passive_stat(s, h, key))
+	# "… has 2 DMG until the end of the turn" (DMG_CAP).
+	var cap: int = fx.dmg_cap(s, h) if key == "dmg" else -1
+	return mini(now, cap) if cap >= 0 else now
 
 
 ## The printed value of the hero's current card (range after the match's range change), before
@@ -7753,6 +7769,8 @@ func _late_heals(s: GameState) -> void:
 		var h: HeroState = s.hero(str(m.get("hero", "")))
 		if h == null or h.is_ko():
 			continue
+		if m.has("draw"):
+			draw(s, s.player(JsonUtil.as_int(m["player"])), JsonUtil.as_int(m["draw"]))
 		var amount: int = max_hp(s, h) - h.hp if JsonUtil.as_bool(m.get("full", false)) else JsonUtil.as_int(m.get("amount", 0))
 		if amount <= 0:
 			continue

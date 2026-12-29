@@ -102,7 +102,7 @@ func fire_phase(s: GameState, phase: String) -> void:
 			var ctx: Dictionary = _ctx_of(src)
 			if not cond_ok(s, ctx, e):
 				continue
-			if e.cond == "WIN_FIRST":
+			if e.before_hits():
 				continue  # read off the table as the battle is won (won_first)
 			if e.waits_for_battle() and not e.arms_on_play():
 				s.deferred.append({"player": ctx["player"], "hero": ctx["hero"], "fx": e.line, "ctx": ctx})
@@ -138,7 +138,7 @@ func fire_battle(s: GameState) -> void:
 			var ctx: Dictionary = {"player": slot, "hero": mine.id, "card": card.id, "stage": ""}
 			if not cond_ok(s, ctx, e):
 				continue
-			if e.cond == "WIN_FIRST":
+			if e.before_hits():
 				continue
 			# "Whenever you win a Battle …" on an Assist waits for this battle's end, as a hero's own line does.
 			if e.waits_for_battle() and not e.arms_on_play():
@@ -562,6 +562,9 @@ func _played_matches(s: GameState, src: Dictionary, e: FxEffect, slot: int, card
 		for x: Dictionary in s.turn_plays:
 			if JsonUtil.as_int(x.get("player", -1)) != slot or (not phase.is_empty() and str(x.get("phase", "")).to_upper() != phase):
 				continue
+			# FOR_SELF: the n-th one played for that hero.
+			if args.has("FOR_SELF") and str(x.get("hero", "")) != owner.id:
+				continue
 			if _play_fits(engine.catalog.get_card(str(x.get("card", ""))), tag, type):
 				n += 1
 		if n != nth:
@@ -775,7 +778,8 @@ func _shown_result(s: GameState, ctx: Dictionary) -> Dictionary:
 ## The words of an action that narrow its heroes: WITH {Tag} (a hero called that or carrying the tag) and HP <n>
 ## (a hero with n HP or less). Kept in the context while the action is worked out.
 ## DQ2 (2026-12-09): WEARS {Tag} (a hero with an Equipment that has the tag), HURT (a hero that took DMG in the
-## battle being fought). DQ3 (2026-12-28): ALONE (the only hero of its side in that battle). `verb`: a BUFF's first two words are its stat and amount, and a number after PER HP is
+## battle being fought). DQ3 (2026-12-28): ALONE (the only hero of its side in that battle). DQ4 (2026-12-29): HALF
+## (half its HP or less). `verb`: a BUFF's first two words are its stat and amount, and a number after PER HP is
 ## the counter's, so neither is an "HP <n>" limit.
 static func _narrow(ctx: Dictionary, args: PackedStringArray, verb: String = "") -> void:
 	var w: int = args.find("WITH")
@@ -788,6 +792,7 @@ static func _narrow(ctx: Dictionary, args: PackedStringArray, verb: String = "")
 	ctx["wears"] = args[wears + 1] if wears >= 0 and wears + 1 < args.size() else ""
 	ctx["hurt"] = args.has("HURT")
 	ctx["alone"] = args.has("ALONE")
+	ctx["half"] = args.has("HALF")
 	var within: int = args.find("WITHIN")
 	ctx["within"] = args[within + 1].to_int() if within >= 0 and within + 1 < args.size() else 0
 	ctx["equip"] = args[0] if verb == "REMOVE_EQUIP" and not args.is_empty() else ""
@@ -805,6 +810,8 @@ func _narrowed(s: GameState, ctx: Dictionary, h: HeroState) -> bool:
 		if fought < 0 or fought >= s.battles.size() or JsonUtil.as_int(JsonUtil.as_dict(s.battles[fought].get("took", {})).get(h.id, 0)) <= 0:
 			return false
 	if JsonUtil.as_bool(ctx.get("alone", false)) and not _alone(s, h, JsonUtil.as_int(ctx.get("battle", s.battle_index), -1)):
+		return false
+	if JsonUtil.as_bool(ctx.get("half", false)) and h.hp * 2 > engine.max_hp(s, h):
 		return false
 	var cap: int = JsonUtil.as_int(ctx.get("max_hp", -1), -1)
 	return cap < 0 or h.hp <= cap
@@ -849,6 +856,10 @@ func heal_mod(s: GameState, ctx: Dictionary, h: HeroState) -> int:
 						total += args[0].to_int()
 				elif args.has("BY"):
 					if played and owner != null and str(ctx.get("hero", "")) == owner.id:
+						total += args[0].to_int()
+				elif args.size() > 1 and args[1].begins_with("{"):
+					# "Your {Tag} cards heal an additional 1 HP": the healer is a card of that player with the tag.
+					if played and JsonUtil.as_int(ctx.get("player", -1), -1) == JsonUtil.as_int(src["player"]) and by.has_trait(args[1].trim_prefix("{").trim_suffix("}")):
 						total += args[0].to_int()
 				elif _passive_applies(s, src, str(a["target"]), h):
 					total += args[0].to_int()
@@ -910,10 +921,11 @@ func _search_fits(s: GameState, player: int, args: PackedStringArray) -> Array:
 	return out
 
 
-## WIN_FIRST ("If you win this Battle, you may …", 2026-12-27): what the winners may do once the winner is named and
-## before their hits: lines of their cards in play, then of cards played for this battle, each once a battle and only
-## for a winner whose hit reaches somebody. SELF is the card's own hero, for an Assist its player's activated hero when
-## that one hits, else the first that does. [{"key", "ctx", "fx": FxEffect}]
+## WIN_FIRST ("If you win this Battle, you may …", 2026-12-27) and LOSE_FIRST ("If X loses a Battle, before DMG is
+## dealt, …", 2026-12-29): what may happen once the winner is named and before the hits: lines of the cards in play, then
+## of cards played for this battle, each once a battle and only when a hit reaches somebody. SELF is the card's own hero,
+## for an Assist its player's activated hero when that one fits, else the first that does. WIN_FIRST is for a winner whose
+## own hit lands, unless the line is about its whole side; LOSE_FIRST for any loser. [{"key", "ctx", "fx": FxEffect}]
 func won_first(s: GameState, b: Dictionary, winners: Array[HeroState], losers: Array[HeroState]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var hitting: Array[HeroState] = []
@@ -929,32 +941,41 @@ func won_first(s: GameState, b: Dictionary, winners: Array[HeroState], losers: A
 		var card: CardDef = src["card"]
 		for i: int in card.effects.size():
 			var e: FxEffect = card.effects[i]
-			if e.when != "BATTLE" or e.cond != "WIN_FIRST":
+			if e.when != "BATTLE" or not e.before_hits():
 				continue
+			var able: Array[HeroState] = _able_first(e, hitting, winners, losers)
 			var me: HeroState = src["hero"]
 			if me == null:
-				for w: HeroState in hitting:
+				for w: HeroState in able:
 					if w.owner == JsonUtil.as_int(src["player"]) and (me == null or str(s.active.get(w.owner, "")) == w.id):
 						me = w
-			if me == null or not hitting.has(me):
+			if me == null or not able.has(me):
 				continue
 			var ctx: Dictionary = {"player": src["player"], "hero": me.id, "card": card.id, "stage": "", "battle": s.battle_index, "first": true}
 			var key: String = "%d|%s|%s|%d" % [src["player"], src["hero"].id if src["hero"] != null else "", card.id, i]
-			if not asked.has(key) and cond_ok(s, ctx, e) and first_error(s, ctx, e).is_empty():
+			if not asked.has(key) and cond_ok(s, ctx, e) and _also_holds(s, ctx, e) and first_error(s, ctx, e).is_empty():
 				out.append({"key": key, "ctx": ctx, "fx": e})
 	for i: int in s.deferred.size():
 		var d: Dictionary = s.deferred[i]
 		var e: FxEffect = FxEffect.parse_line(str(d.get("fx", "")))
 		var me: HeroState = s.hero(str(d.get("hero", "")))
-		if e == null or e.cond != "WIN_FIRST" or not hitting.has(me):
+		if e == null or not e.before_hits() or not _able_first(e, hitting, winners, losers).has(me):
 			continue
 		var ctx: Dictionary = JsonUtil.as_dict(d.get("ctx", {})).duplicate(true)
 		ctx["battle"] = s.battle_index
 		ctx["first"] = true
 		var key: String = "played|%d" % i
-		if not asked.has(key) and first_error(s, ctx, e).is_empty():
+		if not asked.has(key) and _also_holds(s, ctx, e) and first_error(s, ctx, e).is_empty():
 			out.append({"key": key, "ctx": ctx, "fx": e})
 	return out
+
+
+## The heroes a line that runs before the hits may be for.
+func _able_first(e: FxEffect, hitting: Array[HeroState], winners: Array[HeroState], losers: Array[HeroState]) -> Array[HeroState]:
+	if e.cond == "LOSE_FIRST":
+		return losers
+	var about_all: bool = not e.actions.is_empty() and str(e.actions[0]["target"]).begins_with("ALL_")
+	return winners if about_all else hitting
 
 
 ## Runs those one after another. True while one of them waits for an answer.
@@ -1050,6 +1071,11 @@ func on_battle_done(s: GameState, winners: Array[HeroState], members: Array[Hero
 					var was: Array = JsonUtil.as_array(then.get(o.id, []))
 					if won and not s.same_team(o, h) and was.size() == 2 and JsonUtil.as_int(was[0]) * 2 <= JsonUtil.as_int(was[1]):
 						holds = true
+		if holds and not e.also.is_empty():
+			# What stands after an AND is asked now, with the battle over.
+			var now: Dictionary = JsonUtil.as_dict(d.get("ctx", {})).duplicate()
+			now["battle"] = s.battle_index
+			holds = _also_holds(s, now, e)
 		if holds:
 			# It waited for the battle, so by now nothing on the table says where it comes from: name the card.
 			var ctx: Dictionary = JsonUtil.as_dict(d.get("ctx", {}))
@@ -1112,7 +1138,13 @@ func own_cost(s: GameState, p: PlayerState, card: CardDef, hero: HeroState) -> i
 		for a: Dictionary in e.actions:
 			var args: PackedStringArray = a["args"]
 			if str(a["verb"]) == "OWN_COST":
-				total += args[0].to_int()
+				# PER GRAVE {Tag} [n]: for each n such cards in the player's graveyard.
+				var per: int = args.find("PER")
+				var times: int = 1
+				if per >= 0 and per + 2 < args.size() and args[per + 1] == "GRAVE":
+					@warning_ignore("integer_division")
+					times = grave_count(s, p.slot, args[per + 2]) / maxi(args[per + 3].to_int() if per + 3 < args.size() else 1, 1)
+				total += args[0].to_int() * times
 			# "… this card costs 2 Energy less" for a card traded in: counted while there is one to trade (the play
 			# itself asks whether its player does).
 			elif str(a["verb"]) == "TRADE_IN" and not engine.trade_ways(s, p, card, hero).is_empty():
@@ -1128,7 +1160,15 @@ func _holds(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
 	var args: PackedStringArray = e.cond_args
 	if args.is_empty() and not e.cond_arg.is_empty():
 		args = PackedStringArray([e.cond_arg])
-	return cond_holds(s, ctx, e.cond, args)
+	return cond_holds(s, ctx, e.cond, args) and _also_holds(s, ctx, e)
+
+
+## The conditions after an AND, all of them.
+func _also_holds(s: GameState, ctx: Dictionary, e: FxEffect) -> bool:
+	for more: Dictionary in e.also:
+		if not cond_holds(s, ctx, str(more["cond"]), JsonUtil.as_strings(more["args"])):
+			return false
+	return true
 
 
 ## Does the condition hold now for the card and hero the context names? Also what REQUIRE asks.
@@ -1139,7 +1179,8 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 		"":
 			return true
 		"OPP_COUNT":
-			return battle_enemies(s, ctx).size() >= maxi(arg0.to_int(), 1)
+			# ONLY: exactly that many.
+			return _enough(battle_enemies(s, ctx).size(), args)
 		"OPP_PWR":
 			# Asked while a power is being worked out, it does not hold: two such passives never chase each other.
 			if _pwr_guard:
@@ -1177,10 +1218,7 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 			return engine.stage_under(s, s.hero(str(ctx.get("hero", "")))) != null
 		"CLAIMED_LAST_TURN":
 			# A claim keeps the stage's terrain through the turn after it: that stamp says when it was.
-			for st: StageState in s.stages:
-				if st.is_claimed() and st.claimed_by == player and st.terrain_until_turn == s.turn:
-					return true
-			return false
+			return not _claimed_last_turn(s, player, true).is_empty()
 		"TAG":
 			# The filter of a PLAYED line: on_card_played checks it against the card.
 			return true
@@ -1231,10 +1269,25 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 		"GRAVE_CARD":
 			if player < 0 or player >= s.players.size():
 				return false
+			# GRAVE_CARD {Name} [n]: n copies of it.
+			var copies: int = 0
 			for cid: String in s.player(player).graveyard:
 				if _named(engine.catalog.get_card(cid), arg0):
-					return true
-			return false
+					copies += 1
+			return copies >= maxi(args[1].to_int() if args.size() > 1 else 1, 1)
+		# DQ4 (2026-12-29).
+		"ALONE":
+			var lone: HeroState = s.hero(str(ctx.get("hero", "")))
+			return lone != null and _alone(s, lone, JsonUtil.as_int(ctx.get("battle", s.battle_index), -1))
+		"OPP_IN_RANGE":
+			var looker: HeroState = s.hero(str(ctx.get("hero", "")))
+			if looker == null or not looker.is_on_map():
+				return false
+			return _enough(s.heroes.filter(func(h: HeroState) -> bool: return h.is_on_map() and not s.same_team(h, looker) and engine.in_range(s, looker, h)).size(), args)
+		"OPP_HALF":
+			return battle_enemies(s, ctx).any(func(h: HeroState) -> bool: return h.hp * 2 <= engine.max_hp(s, h))
+		"OPP_CLAIMED_LAST_TURN":
+			return not _claimed_last_turn(s, player, false).is_empty()
 		# DQ3 (2026-12-28).
 		"SAME_STAGE":
 			# At least n of the player's heroes on one stage; ALL: every hero it has, and at least n.
@@ -1318,6 +1371,20 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 					n += 1
 			return n >= maxi(arg0.to_int(), 1)
 	return false
+
+
+## n or more of them (1 without a number), or with ONLY exactly n.
+static func _enough(have: int, args: PackedStringArray) -> bool:
+	var want: int = maxi(args[0].to_int() if not args.is_empty() else 1, 1)
+	return have == want if args.has("ONLY") else have >= want
+
+
+## The stages the player (`own`), or an opponent, claimed last turn. A claim keeps the stage's terrain through the turn
+## after it: that stamp says when it was.
+func _claimed_last_turn(s: GameState, player: int, own: bool) -> Array[StageState]:
+	return s.stages.filter(func(st: StageState) -> bool:
+		return st.is_claimed() and st.terrain_until_turn == s.turn \
+			and (st.claimed_by == player if own else s.team_of(st.claimed_by) != s.team_of(player)))
 
 
 ## Does a passive of a card on `h` (its own, an Evolution, an Equipment) say this of `card`: ANY_COLOR or BAN_TAG
@@ -1555,6 +1622,7 @@ func _asking(e: FxEffect) -> FxEffect:
 	ask.cond = e.cond
 	ask.cond_arg = e.cond_arg
 	ask.cond_args = e.cond_args
+	ask.also = e.also
 	var first: Dictionary = e.actions[0].duplicate(true)
 	if (str(first["verb"]) == "MOVE" and str(first["target"]) == "SELF") or ["ENEMY", "FRIENDLY", "OTHER"].has(str(first["target"])):
 		var words: PackedStringArray = first["args"]
@@ -1655,14 +1723,17 @@ func grave_watch(s: GameState, slot: int) -> Array[Dictionary]:
 			if per:
 				tag = args[at + 2]
 				need = maxi(args[at + 3].to_int() if at + 3 < args.size() else 1, 1)
-			elif e.cond == "GRAVE" and not e.cond_args.is_empty():
-				tag = e.cond_args[0]
-				need = maxi(e.cond_args[1].to_int() if e.cond_args.size() > 1 else 1, 1)
-			elif e.cond == "GRAVE_MORE" and e.cond_args.size() >= 2:
-				tag = e.cond_args[0]
-				other = e.cond_args[1]
 			else:
-				continue
+				for one: Dictionary in e.conds():
+					var words: PackedStringArray = one["args"]
+					if str(one["cond"]) == "GRAVE" and not words.is_empty():
+						tag = words[0]
+						need = maxi(words[1].to_int() if words.size() > 1 else 1, 1)
+					elif str(one["cond"]) == "GRAVE_MORE" and words.size() >= 2:
+						tag = words[0]
+						other = words[1]
+				if tag.is_empty():
+					continue
 			var n: int = grave_count(s, slot, tag)
 			var other_n: int = grave_count(s, slot, other) if not other.is_empty() else 0
 			@warning_ignore("integer_division")
@@ -1777,8 +1848,19 @@ func damage_mod(s: GameState, h: HeroState, by_team: int = -1) -> int:
 						total += args[0].to_int()
 	for m: Dictionary in s.turn_mods:
 		if str(m.get("kind", "")) == "dmg_taken" and str(m.get("hero", "")) == h.id:
-			total += JsonUtil.as_int(m.get("amount", 0))
+			# One for a single battle ("If you lose this Battle, your Hero takes 3 less DMG").
+			if not m.has("battle") or (s.phase == GameState.PHASE_BATTLE and JsonUtil.as_int(m["battle"]) == s.battle_index):
+				total += JsonUtil.as_int(m.get("amount", 0))
 	return total
+
+
+## DMG_CAP: the most DMG `h` may have this turn, -1 without one.
+func dmg_cap(s: GameState, h: HeroState) -> int:
+	var least: int = -1
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "dmg_cap" and str(m.get("hero", "")) == h.id and (least < 0 or JsonUtil.as_int(m["max"]) < least):
+			least = JsonUtil.as_int(m["max"])
+	return least
 
 
 ## WALK: how far a card in play lets `h` walk in place of its throw (the most any of them says), 0 when none does.
@@ -2081,6 +2163,28 @@ func _per(s: GameState, src: Dictionary, h: HeroState, args: PackedStringArray) 
 				most = maxi(most, o.hp)
 			@warning_ignore("integer_division")
 			return most / maxi(arg.to_int(), 1)
+		"OPP_DMG":
+			# "the DMG of all Opponent's Heroes in this Battle".
+			var all_dmg: int = 0
+			for o: HeroState in battle_enemies(s, {"player": h.owner, "hero": h.id}):
+				all_dmg += engine.stat(s, o, "dmg")
+			return all_dmg
+		"OPP_CORES":
+			# "each Core on an Opponent's Hero in this Battle": one hero, the one with the most.
+			var most_cores: int = 0
+			for o: HeroState in battle_enemies(s, {"player": h.owner, "hero": h.id}):
+				most_cores = maxi(most_cores, o.cores.size())
+			return most_cores
+		"ALL_GRAVES":
+			# PER ALL_GRAVES <TYPE> [n]: one for each n cards of that type in the graveyards of all players.
+			var of_type: int = 0
+			for p: PlayerState in s.players:
+				for cid: String in p.graveyard:
+					var gc: CardDef = engine.catalog.get_card(cid)
+					if gc != null and gc.type.to_upper() == arg:
+						of_type += 1
+			@warning_ignore("integer_division")
+			return of_type / maxi(args[i + 3].to_int() if i + 3 < args.size() else 1, 1)
 		"GRAVE":
 			# PER GRAVE {Tag} [n]: one for each n cards with the tag in the hero's player's graveyard.
 			var each: int = maxi(args[i + 3].to_int() if i + 3 < args.size() else 1, 1)
@@ -2697,7 +2801,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if not can_pay:
 				return {"error": "no hero can pay %s HP" % args[0]}
 		"DAMAGE", "HEAL", "KNOCKBACK", "STATUS", "REMOVE_EVO", "BUFF", "DAMAGE_MOD", "KO", "GAIN_TAG", "RETURN_LATER", \
-				"INFECT", "SLOW", "KICK", "REWIND", "CLEANSE", "SLEEP", "GRUDGE", "COPY_STATS", "REMOVE_EQUIP", "COPY_ABILITY", "SET_HP_LATER":
+				"INFECT", "SLOW", "KICK", "REWIND", "CLEANSE", "SLEEP", "GRUDGE", "COPY_STATS", "REMOVE_EQUIP", "COPY_ABILITY", "SET_HP_LATER", "DMG_CAP":
 			if FxEffect.PICKED_TARGETS.has(target):
 				var options: Array = _hero_options(s, ctx, e, target, verb)
 				if options.is_empty():
@@ -3671,7 +3775,12 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			s.turn_mods.append({"kind": "prevent", "hero": args[0], "max": args[1].to_int()})
 		"HEAL_LATER":
 			for h: HeroState in _targets(s, ctx, e, target, answer):
-				s.turn_mods.append({"kind": "end_heal", "hero": h.id, "amount": args[0].to_int()})
+				var later: Dictionary = {"kind": "end_heal", "hero": h.id, "amount": args[0].to_int()}
+				# DRAW n: "… and you draw a card for each of them".
+				if args.has("DRAW"):
+					later["draw"] = _word_after(args, "DRAW").to_int()
+					later["player"] = player
+				s.turn_mods.append(later)
 		"RING_OUT_DRAW":
 			s.turn_mods.append({"kind": "ring_out_draw", "player": player, "amount": args[0].to_int()})
 		"GAIN_TAG":
@@ -3961,8 +4070,17 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				return ""
 			var turns: int = 1 if args.size() < 2 or not args[1].is_valid_int() else args[1].to_int()
 			for h: HeroState in _targets(s, ctx, e, target, answer):
-				h.statuses[args[0].to_lower()] = turns
-				h.status_from[args[0].to_lower()] = player
+				var status: String = args[0].to_lower()
+				# PHASE: only until this phase ends (one that lasts longer already stays as it is).
+				if args.has("PHASE"):
+					if h.has_status(status):
+						continue
+					s.turn_mods.append({"kind": "phase_status", "hero": h.id, "status": status})
+				else:
+					s.turn_mods = s.turn_mods.filter(func(m: Dictionary) -> bool:
+						return str(m.get("kind", "")) != "phase_status" or str(m.get("hero", "")) != h.id or str(m.get("status", "")) != status)
+				h.statuses[status] = turns
+				h.status_from[status] = player
 				# LINKED: it ends early when the hero whose card it is leaves the map (KO or ring-out).
 				if args[0] == "STUN":
 					h.stun_by = me.id if args.has("LINKED") and me != null else ""
@@ -3971,7 +4089,16 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if e.when == "PASSIVE":
 				return ""
 			for h: HeroState in _targets(s, ctx, e, target, answer):
-				s.turn_mods.append({"kind": "dmg_taken", "hero": h.id, "amount": args[0].to_int()})
+				var taken: Dictionary = {"kind": "dmg_taken", "hero": h.id, "amount": args[0].to_int()}
+				if args.has("BATTLE"):
+					taken["battle"] = JsonUtil.as_int(ctx.get("battle", s.battle_index), -1)
+				s.turn_mods.append(taken)
+		"DMG_CAP":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				var had: int = engine.stat(s, h, "dmg")
+				s.turn_mods.append({"kind": "dmg_cap", "hero": h.id, "max": args[0].to_int(), "card": ctx.get("card", "")})
+				if had > args[0].to_int():
+					s.event("dmg_capped", {"hero": h.id, "from": had, "to": args[0].to_int(), "card": ctx.get("card", "")})
 		"REMOVE_EVO":
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
 				# "This card can't be removed" (PERMANENT): no card takes that Evolution off.
@@ -4163,6 +4290,12 @@ static func _require_error(args: PackedStringArray) -> String:
 			return "your hero is not on a stage"
 		"CLAIMED_LAST_TURN":
 			return "you did not claim a stage last turn"
+		"OPP_CLAIMED_LAST_TURN":
+			return "your opponent did not claim a stage last turn"
+		"STAYS":
+			return "your hero does not Stay"
+		"GRAVE_CARD":
+			return "needs %s %s in your graveyard" % [args[2] if args.size() > 2 else "1", args[1] if args.size() > 1 else ""]
 		"SAME_STAGE":
 			return "your heroes are not on the same stage"
 		"IN_START":
@@ -4207,19 +4340,19 @@ func _stage_buff(s: GameState, stage_id: String, h: HeroState, stat: String, amo
 func _free_play_options(s: GameState, slot: int, args: PackedStringArray, on: HeroState = null) -> Array:
 	var out: Array = []
 	var max_cost: int = args[0].to_int()
-	# Filters after the cost: a {Trait} and/or a card type (Zoro: "{Sword} Equipment").
-	var wanted_trait: String = ""
+	# Filters after the cost: {Trait}s, one of which is enough, and/or a card type (Zoro: "{Sword} Equipment").
+	var wanted_traits := PackedStringArray()
 	var wanted_type: String = ""
 	for i: int in range(1, args.size()):
 		if args[i].begins_with("{"):
-			wanted_trait = args[i].trim_prefix("{").trim_suffix("}")
+			wanted_traits.append(args[i].trim_prefix("{").trim_suffix("}"))
 		else:
 			wanted_type = args[i].capitalize()
 	for cid: String in s.player(slot).hand:
 		var c: CardDef = engine.catalog.get_card(cid)
 		if c == null or not c.is_ready() or c.cost > max_cost:
 			continue
-		if not wanted_trait.is_empty() and not c.has_trait(wanted_trait):
+		if not wanted_traits.is_empty() and not Array(wanted_traits).any(func(t: String) -> bool: return c.has_trait(t)):
 			continue
 		if not wanted_type.is_empty() and c.type != wanted_type:
 			continue
@@ -4305,6 +4438,17 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 			if me != null:
 				for h: HeroState in s.heroes:
 					if h != me and s.same_team(h, me) and engine.in_range(s, me, h):
+						out.append(h)
+		"SELF_AND_FRIENDLY_IN_RANGE":
+			if me != null:
+				out.append(me)
+				for h: HeroState in s.heroes:
+					if h != me and s.same_team(h, me) and engine.in_range(s, me, h):
+						out.append(h)
+		"ALL_ON_OPP_CLAIM":
+			for on: StageState in _claimed_last_turn(s, player, false):
+				for h: HeroState in s.heroes_on_stage(on):
+					if not out.has(h):
 						out.append(h)
 		"ALL_ENEMY_IN_RANGE":
 			# Every enemy in SELF's range now (Conqueror's Haki, 2026-11-05).

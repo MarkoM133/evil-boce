@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { fxProblems, lineProblem, tokenIds } from '../js/fx-grammar.js';
 
 test('lines from fx-keywords.md read as the game reads them', () => {
@@ -262,6 +263,16 @@ test('the words that came with the card rework read (2026-12-26)', () => {
   assert.match(lineProblem('PASSIVE: KEEP_TOKENS {Round}'), /needs 2 more/);
   assert.match(lineProblem('CORE_SPENT: BUFF SELF PWR 1000'), /is not a WHEN/);
 });
+
+test('the words that came with DQ4 read (2026-12-29)', () => {
+  for (const line of DQ4_LINES) assert.equal(lineProblem(line), '', line);
+  assert.notEqual(lineProblem('BATTLE IF ALONE AND WIN: DRAW ME 1'), '');
+  assert.notEqual(lineProblem('BATTLE IF ALONE AND: DRAW ME 1'), '');
+});
+
+// The fx lines the engine's own tests use, so both grammars read the same.
+const DQ4_LINES = [...readFileSync(new URL('../game/tests/test_dq4_fx.gd', import.meta.url), 'utf8').matchAll(/"fx": "((?:[^"\\]|\\.)*)"/g)]
+  .flatMap(m => m[1].split('\\n'));
 
 test('the words that came with DQ3 read (2026-12-28)', () => {
   for (const line of [

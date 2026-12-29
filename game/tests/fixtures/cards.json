@@ -1523,6 +1523,18 @@
       ],
       "text": "x",
       "fx": "PREROLL: GRUDGE ENEMY 6000"
+    },
+    {
+      "id": "TG-017",
+      "name": "Face To Face",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL IF OPP_IN_RANGE 1 ONLY AND FULL_HP: DAMAGE ALL_ENEMY_IN_RANGE 2"
     }
   ]
 }

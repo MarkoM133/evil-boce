@@ -1,0 +1,336 @@
+extends "res://tests/fx_bench.gd"
+## The fx words that came with DQ4 (2026-12-29), each on a small made-up card with an fx line of its own, played
+## through the real moves.
+
+## Test cards on top of the fixtures.
+const CARDS: Array = [
+	# Conditions.
+	{"id": "TV-001", "name": "One Of Them", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF OPP_COUNT 1 ONLY: BUFF SELF DMG 2"},
+	{"id": "TV-002", "name": "Against All", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF OPP_COUNT 2 AND ALONE: BUFF SELF PWR 9000"},
+	{"id": "TV-003", "name": "Cold Stare", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF OPP_IN_RANGE 1 ONLY: DAMAGE ALL_ENEMY_IN_RANGE 1"},
+	{"id": "TV-004", "name": "Finisher", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN_FIRST AND OPP_HALF: BUFF EQUIPPED DMG 2"},
+	{"id": "TV-005", "name": "Payback", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PREROLL: REQUIRE OPP_CLAIMED_LAST_TURN; COST_DISCARD 2; DAMAGE ALL_ON_OPP_CLAIM 3"},
+	{"id": "TV-006", "name": "Twin Keys", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PREROLL: REQUIRE GRAVE_CARD {Twin Keys} 2; DRAW ME 1"},
+	{"id": "TV-007", "name": "War Drum", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN AND ALLIES {Alpha}: DRAW ME 1\nBATTLE IF WIN AND ALLIES {Alpha} AND GRAVE {Sword} 2: DRAW ME 1"},
+	{"id": "TV-008", "name": "Blade", "type": "Action", "color": "Red", "cost": 1, "traits": ["General", "Sword"], "bonus": {"pwr": 1000}},
+	{"id": "TV-009", "name": "Blue Blade", "type": "Action", "color": "Blue", "cost": 1, "traits": ["General", "Sword"], "bonus": {"pwr": 1000}},
+	# Before the hits.
+	{"id": "TV-010", "name": "Soft Landing", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF LOSE_FIRST: DAMAGE_MOD SELF -3 BATTLE"},
+	{"id": "TV-011", "name": "Blunted", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF LOSE_FIRST: DMG_CAP ALL_ENEMY_IN_BATTLE 2"},
+	{"id": "TV-012", "name": "All In", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN_FIRST: BUFF ALL_FRIENDLY_IN_BATTLE DMG 1 PER OPP_DMG PICK\nBATTLE IF LOSE_FIRST: BUFF ALL_ENEMY_IN_BATTLE DMG 1 PER OPP_DMG PICK"},
+	{"id": "TV-013", "name": "Turned Around", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN_FIRST: BUFF SELF DMG 1 PER OPP_DMG"},
+	# Counters.
+	{"id": "TV-020", "name": "Core Hunter", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: BUFF SELF PWR 3000 PER OPP_CORES"},
+	{"id": "TV-021", "name": "Old Friends", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PASSIVE: BUFF EQUIPPED PWR 1000 PER ALL_GRAVES ASSIST 2"},
+	{"id": "TV-022", "name": "Friend", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TV-023", "name": "Late Bloom", "type": "Action", "color": "Red", "cost": 9, "traits": ["General"], "fx": "PREROLL: OWN_COST -1 PER GRAVE {Sword} 2; DRAW ME 1"},
+	{"id": "TV-024", "name": "Second Strike", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PLAYED IF TAG ANY NTH 2 PHASE BATTLE FOR_SELF: BUFF CARD_HERO PWR 3000"},
+	{"id": "TV-025", "name": "Two Schools", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: FREE_PLAY 3 {Sword} {Mage}"},
+	# What it gives.
+	{"id": "TV-030", "name": "Camp", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PREROLL: STATUS SELF_AND_FRIENDLY_IN_RANGE NO_ROLL TURN; STATUS SELF_AND_FRIENDLY_IN_RANGE NO_CARDS TURN; HEAL_LATER SELF_AND_FRIENDLY_IN_RANGE 2 DRAW 1"},
+	{"id": "TV-031", "name": "Healer's Rod", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: HEAL_MOD SELF 1 {Mage}"},
+	{"id": "TV-032", "name": "Mend", "type": "Action", "color": "Red", "cost": 1, "traits": ["General", "Mage"], "fx": "PREROLL: HEAL SELF 2"},
+	{"id": "TV-033", "name": "Bandage", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: HEAL SELF 2"},
+	{"id": "TV-034", "name": "Unbroken", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: STATUS SELF NO_DMG PHASE"},
+	{"id": "TV-035", "name": "Steady Step", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: STATUS EQUIPPED NO_MINES"},
+	{"id": "TV-036", "name": "Hold The Weak", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN: STATUS ALL_ENEMY_IN_BATTLE STUN 2 HALF"},
+]
+
+
+func cards() -> Array:
+	return CARDS
+
+
+# --- S1: conditions, counters, before the hits --------------------------------------------------
+
+func test_exactly_one_opponent() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TV-001", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "dmg"), 5)
+	var t: GameState = _state()
+	_battle(t, PackedStringArray([FOXTROT]))
+	assert_eq(_play(t, 0, "TV-001", ALPHA), "")
+	assert_eq(engine.stat(t, t.hero(ALPHA), "dmg"), 3, "two of them")
+
+
+func test_and_wants_both() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	assert_eq(_play(s, 0, "TV-002", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 11000)
+	var t: GameState = _state()
+	_battle(t, PackedStringArray([FOXTROT, BRAVO]))
+	assert_eq(_play(t, 0, "TV-002", ALPHA), "")
+	assert_eq(engine.stat(t, t.hero(ALPHA), "pwr"), 2000, "it is not alone")
+	var u: GameState = _state()
+	_battle(u)
+	assert_eq(_play(u, 0, "TV-002", ALPHA), "")
+	assert_eq(engine.stat(u, u.hero(ALPHA), "pwr"), 2000, "one of them only")
+
+
+func test_and_reads_and_writes_the_same_line() -> void:
+	var line: String = "BATTLE IF WIN AND ALLIES {Alpha} AND GRAVE {Sword} 2: DRAW ME 1"
+	var e: FxEffect = FxEffect.parse_line(line)
+	assert_eq(e.to_fx(), line)
+	assert_eq(e.conds().size(), 3)
+	assert_null(FxEffect.parse_line("BATTLE IF ALONE AND WIN: DRAW ME 1"), "the battle's end comes first")
+	assert_null(FxEffect.parse_line("BATTLE IF ALONE AND: DRAW ME 1"))
+
+
+func test_the_only_opponent_in_range_as_the_battle_phase_starts() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-003"])
+	_battle(s)
+	assert_eq(s.hero(ECHO).hp, 9)
+	var t: GameState = _state()
+	t.hero(ALPHA).equipment = PackedStringArray(["TV-003"])
+	_battle(t, PackedStringArray([FOXTROT]))
+	assert_eq(t.hero(ECHO).hp, 10)
+	assert_eq(t.hero(FOXTROT).hp, 10)
+
+
+func test_a_harder_hit_on_a_hero_at_half() -> void:
+	for hp: int in [5, 6]:
+		var s: GameState = _state()
+		s.hero(ALPHA).equipment = PackedStringArray(["TV-004"])
+		s.hero(ECHO).hp = hp
+		_battle(s)
+		_stronger(s, ALPHA)
+		_fight(s)
+		assert_eq(s.hero(ECHO).is_ko(), hp == 5, "HP %d" % hp)
+
+
+func test_the_heroes_on_the_stage_the_opponent_claimed() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var st: StageState = _stage(s, "TS-003", s.hero(ECHO).hex)
+	_hand(s, 0, ["TX-010", "TX-010"])
+	assert_string_contains(_play(s, 0, "TV-005", ALPHA), "did not claim")
+	st.claimed_by = 1
+	st.terrain_until_turn = s.turn
+	assert_eq(_play(s, 0, "TV-005", ALPHA), "")
+	assert_eq(s.hero(ECHO).hp, 7)
+	assert_eq(s.hero(ALPHA).hp, 10)
+	assert_eq(s.player(0).hand.size(), 0)
+
+
+func test_two_copies_in_the_graveyard() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.player(0).graveyard = PackedStringArray(["TV-006"])
+	assert_string_contains(_play(s, 0, "TV-006", ALPHA), "in your graveyard")
+	s.player(0).graveyard.append("TV-006")
+	assert_eq(_play(s, 0, "TV-006", ALPHA), "")
+
+
+func test_a_win_with_a_named_hero_in_it() -> void:
+	for swords: int in [0, 2]:
+		var s: GameState = _state()
+		s.player(0).assists.append("TV-007")
+		s.player(0).graveyard = PackedStringArray(["TV-008", "TV-008"].slice(0, swords))
+		_battle(s)
+		_stronger(s, ALPHA)
+		_fight(s)
+		assert_eq(_told(s, "TV-007"), 2 if swords == 2 else 1)
+	# Another hero's win is not it.
+	var t: GameState = _state()
+	t.player(0).assists.append("TV-007")
+	_battle(t, PackedStringArray(), BRAVO)
+	_stronger(t, BRAVO)
+	_fight(t)
+	assert_eq(_told(t, "TV-007"), 0)
+
+
+func test_a_loser_takes_less_in_that_battle_only() -> void:
+	var s: GameState = _state()
+	s.hero(BRAVO).add_bonus(s.hero(BRAVO).turn_bonus, "pwr", -9000)
+	_battle(s)
+	assert_eq(_play(s, 0, "TV-010", ALPHA), "")
+	s.hero(ECHO).add_bonus(s.hero(ECHO).phase_bonus, "dmg", 2)
+	_stronger(s, ECHO)
+	_fight(s)
+	assert_eq(s.hero(ALPHA).hp, 8, "5 DMG, 3 less")
+	assert_eq(engine.fx.damage_mod(s, s.hero(ALPHA)), 0, "gone with the battle")
+	# Won, nothing happens.
+	var t: GameState = _state()
+	_battle(t)
+	assert_eq(_play(t, 0, "TV-010", ALPHA), "")
+	_stronger(t, ALPHA)
+	_fight(t)
+	assert_eq(t.hero(ECHO).hp, 7)
+
+
+func test_a_capped_hit_stays_capped_for_the_turn() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-011"])
+	_battle(s)
+	# Another battle waits, so the turn is not over yet.
+	_put(s, CHARLIE, 2, 14)
+	_near(s, "p1:TB-003", CHARLIE, 0)
+	s.battles.append({"heroes": [CHARLIE, "p1:TB-003"], "resolved": false})
+	_stronger(s, ECHO)
+	_fight(s)
+	assert_eq(s.hero(ALPHA).hp, 8)
+	assert_eq(s.battle_index, 1)
+	assert_eq(engine.stat(s, s.hero(ECHO), "dmg"), 2)
+	s.hero(ECHO).add_bonus(s.hero(ECHO).turn_bonus, "dmg", 4)
+	assert_eq(engine.stat(s, s.hero(ECHO), "dmg"), 2, "whatever comes on top")
+	assert_eq(_events(s, "dmg_capped").size(), 1)
+
+
+func test_the_winner_gets_the_other_sides_dmg() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	assert_eq(_play(s, 0, "TV-013", ALPHA), "")
+	_stronger(s, ALPHA, 9000)
+	_fight(s)
+	assert_eq(s.hero(ECHO).hp, 1, "3 and the 3 + 3 of the two")
+
+
+func test_either_side_may_get_the_dmg_of_the_other() -> void:
+	# The card's player wins and says which of its two heroes gets it.
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TV-012", ALPHA), "")
+	_stronger(s, ALPHA, 9000)
+	_fight(s, null, true)
+	assert_eq(JsonUtil.as_int(_ask(s)["player"]), 0)
+	assert_eq(_choose(s, 0, BRAVO), "")
+	assert_eq(engine.stat(s, s.hero(BRAVO), "dmg"), 7)
+	# The other side wins: its player gets the DMG of both.
+	var t: GameState = _state()
+	_battle(t, PackedStringArray([BRAVO]))
+	assert_eq(_play(t, 0, "TV-012", ALPHA), "")
+	_stronger(t, ECHO, 9000)
+	_fight(t)
+	assert_true(t.hero(ALPHA).is_ko() or t.hero(BRAVO).is_ko(), "3 + 3 + 4 on one of them")
+
+
+func test_the_cores_of_one_opposing_hero() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	s.hero(ECHO).cores = PackedStringArray(["a"])
+	s.hero(FOXTROT).cores = PackedStringArray(["b", "c"])
+	assert_eq(_play(s, 0, "TV-020", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 8000)
+
+
+func test_assists_in_all_graveyards() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-021"])
+	s.player(0).graveyard = PackedStringArray(["TV-022", "TV-022", "TX-010"])
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 3000)
+	s.player(1).graveyard = PackedStringArray(["TV-022"])
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 3000)
+	s.player(1).graveyard.append("TV-022")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 4000)
+
+
+func test_a_price_that_falls_with_the_graveyard() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var card: CardDef = catalog.get_card("TV-023")
+	assert_eq(engine.fx.own_cost(s, s.player(0), card, null), 0)
+	s.player(0).graveyard = PackedStringArray(["TV-008", "TV-008", "TV-008", "TV-008", "TV-008"])
+	assert_eq(engine.fx.own_cost(s, s.player(0), card, null), -2)
+	assert_eq(_play(s, 0, "TV-023", ALPHA), "")
+	assert_eq(s.player(0).energy, 3)
+
+
+func test_the_second_card_for_that_hero() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-024"])
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TV-009", BRAVO), "")
+	assert_eq(_play(s, 0, "TV-008", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 3000, "the first one for it")
+	assert_eq(_play(s, 0, "TV-008", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 7000)
+
+
+func test_a_free_card_of_either_tag() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	_hand(s, 0, ["TV-032", "TV-033"])
+	s.hero(ALPHA).hp = 5
+	assert_eq(_play(s, 0, "TV-025", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["TV-032"], "a Sword card is for the Battle phase, the Bandage has neither")
+	assert_eq(_choose(s, 0, "TV-032"), "")
+	assert_eq(s.hero(ALPHA).hp, 7)
+
+
+func test_camp_heals_and_draws_at_the_end() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	_near(s, BRAVO, ALPHA, 1)
+	s.hero(ALPHA).hp = 5
+	assert_eq(_play(s, 0, "TV-030", ALPHA), "")
+	assert_true(s.hero(ALPHA).has_status("no_roll"))
+	assert_true(s.hero(BRAVO).has_status("no_roll"))
+	assert_false(s.hero(CHARLIE).has_status("no_roll"))
+	assert_ne(_play(s, 0, "TV-032", BRAVO), "", "no cards for it")
+	s.phase = GameState.PHASE_BATTLE
+	var had: int = s.player(0).hand.size()
+	engine._late_heals(s)
+	assert_eq(s.hero(ALPHA).hp, 7)
+	assert_eq(s.player(0).hand.size() - had, 2, "one for each, the unhurt one too")
+
+
+func test_cards_with_the_tag_heal_more() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.hero(BRAVO).equipment = PackedStringArray(["TV-031"])
+	s.hero(ALPHA).hp = 1
+	assert_eq(_play(s, 0, "TV-032", ALPHA), "")
+	assert_eq(s.hero(ALPHA).hp, 4)
+	assert_eq(_play(s, 0, "TV-033", ALPHA), "")
+	assert_eq(s.hero(ALPHA).hp, 6)
+
+
+func test_no_dmg_until_the_battle_phase_ends() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TV-034", ALPHA), "")
+	engine.hero_damage(s, s.hero(ALPHA), 4)
+	assert_eq(s.hero(ALPHA).hp, 10)
+	engine._set_phase(s, GameState.PHASE_END)
+	engine.hero_damage(s, s.hero(ALPHA), 4)
+	assert_eq(s.hero(ALPHA).hp, 6)
+
+
+func test_a_hero_that_sets_off_no_mines() -> void:
+	var s: GameState = _state()
+	var c := CoreState.new()
+	c.id = "core:x"
+	c.place = CoreState.ON_FIELD
+	c.hex = Hex.offset_to_axial(4, 12)
+	s.cores.append(c)
+	s.mines = [{"id": "m1", "owner": 1, "core": c.id, "kind": "bomb"}]
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-035"])
+	assert_eq(JsonUtil.as_array(engine.core_touch(s, c.id, ALPHA).get("kinds", [])).size(), 0)
+	engine._carry_core(s, s.hero(ALPHA), c)
+	assert_true(s.hero(ALPHA).cores.has(c.id))
+	assert_eq(s.hero(ALPHA).hp, 10)
+	assert_eq(s.mines.size(), 0)
+	assert_eq(_events(s, "mines_smashed").size(), 1)
+
+
+func test_only_heroes_at_half_are_held() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([FOXTROT]))
+	s.hero(FOXTROT).hp = 5
+	assert_eq(_play(s, 0, "TV-036", ALPHA), "")
+	_stronger(s, ALPHA, 9000)
+	_fight(s)
+	assert_eq(s.hero(ECHO).hp, 7)
+	assert_true(s.hero(FOXTROT).has_status("stun"))
+	assert_false(s.hero(ECHO).has_status("stun"))

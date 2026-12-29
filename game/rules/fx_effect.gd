@@ -44,11 +44,15 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	"WIN_FIRST",
 	# DQ3 (2026-12-28), see docs/fx-keywords.md, "Words that came with DQ3".
 	"SAME_STAGE", "FEWER_STAGES", "QUIET_TURN", "WEARS", "FULL_HP", "IN_START", "WON_LAST_TURN", "FALLEN",
-	"FOR", "BY_OPP"]
+	"FOR", "BY_OPP",
+	# DQ4 (2026-12-29), see docs/fx-keywords.md, "Words that came with DQ4". LOSE_FIRST: lost, and the hits are not dealt yet.
+	"LOSE_FIRST", "ALONE", "OPP_IN_RANGE", "OPP_HALF", "OPP_CLAIMED_LAST_TURN"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
-const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW", "LOSE", "WIN_HALF", "WIN_FIRST"]
+const BATTLE_END_CONDS: Array[String] = ["WIN", "WIN_ALLY", "LOSE_BELOW", "LOSE", "WIN_HALF", "WIN_FIRST", "LOSE_FIRST"]
+## Of those, the ones that run as the winner is named, before the hits.
+const BEFORE_HITS: Array[String] = ["WIN_FIRST", "LOSE_FIRST"]
 ## Verbs of a BATTLE IF WIN line that arm as the card is played and count only on a win: they change how the win
 ## itself is dealt (the hit, where the loser flies), which is over by the time the other IF WIN lines run.
 const ARMED_VERBS: Array[String] = ["FULL_HIT", "HIT_ALL", "AIM_KNOCKBACK"]
@@ -212,6 +216,8 @@ const VERBS: Dictionary[String, Array] = {
 	"LET_CORE_GO": [false, 1],  # LET_CORE_GO <hero id>  (which Core is let go when a HAND_OVER gave too many; written by the runtime)
 	"HIT_BACK": [false, 1],     # HIT_BACK <n>  (an opponent's hero that deals SELF DMG in this battle takes n times as much)
 	"DIG_TAKE": [false, 0],     # DIG_TAKE  (which of the cards shown by a DIG … SHOW_ANY goes to the hand; written by the runtime)
+	# DQ4 (2026-12-29), see docs/fx-keywords.md:
+	"DMG_CAP": [true, 1],       # DMG_CAP <target> <n>  (those heroes have n DMG at most until the end of the turn)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]
@@ -224,7 +230,9 @@ const HERO_TARGETS: Array[String] = ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "A
 	# LAST = the hero the action before picked ("They also heal 2 HP").
 	"SELF_OR_FRIENDLY", "LAST",
 	# The player's heroes hidden in a companion.
-	"ALL_HIDDEN"]
+	"ALL_HIDDEN",
+	# DQ4 (2026-12-29): SELF and its friends in Range; everyone on a stage an opponent claimed last turn.
+	"SELF_AND_FRIENDLY_IN_RANGE", "ALL_ON_OPP_CLAIM"]
 ## Targets that are one hero the player picks (asked for when several fit).
 const PICKED_TARGETS: Array[String] = ["ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY"]
 const PLAYER_TARGETS: Array[String] = ["ME", "OPP"]
@@ -233,7 +241,9 @@ const STATS: Array[String] = ["PWR", "DMG", "KB", "RNG", "HP", "WGT"]
 const COUNTERS: Array[String] = ["TRAIT_EQUIPPED", "CORES", "MISSING_HP", "ENERGY", "LOW_HP_FRIENDLY", "LOW_HP_OTHER_FRIENDLY", "COUNT",
 	"OPP_IN_BATTLE", "HP", "GRAVE", "OPP_HP",
 	# DQ3 (2026-12-28).
-	"DEALT", "LOST", "TAKEN_TURN", "ALLY_IN_BATTLE"]
+	"DEALT", "LOST", "TAKEN_TURN", "ALLY_IN_BATTLE",
+	# DQ4 (2026-12-29).
+	"OPP_DMG", "OPP_CORES", "ALL_GRAVES"]
 
 var when: String = "PLAY"
 var once: bool = false
@@ -243,6 +253,8 @@ var cond: String = ""
 var cond_arg: String = ""
 ## Every word after the condition's name ("GRAVE {Avan Style} 3"); cond_arg is the first of them.
 var cond_args: PackedStringArray = PackedStringArray()
+## The conditions after an AND, all of which have to hold too: [{"cond", "args": PackedStringArray}].
+var also: Array[Dictionary] = []
 var bonus: bool = false
 var bonus_color: String = ""
 ## BONUS {Tag}: the bonus counts for a hero called that or carrying that tag (2026-11-21).
@@ -278,6 +290,10 @@ func to_fx() -> String:
 			head.append_array(cond_args)
 		elif not cond_arg.is_empty():
 			head.append(cond_arg)
+		for more: Dictionary in also:
+			head.append("AND")
+			head.append(str(more["cond"]))
+			head.append_array(JsonUtil.as_strings(more["args"]))
 	var parts := PackedStringArray()
 	for a: Dictionary in actions:
 		parts.append(action_to_fx(a))
@@ -359,13 +375,28 @@ func waits_for_battle() -> bool:
 	return BATTLE_END_CONDS.has(cond)
 
 
-## Sets the condition and its arguments.
+## Does it run as the winner is named, before the hits (WIN_FIRST, LOSE_FIRST)?
+func before_hits() -> bool:
+	return BEFORE_HITS.has(cond)
+
+
+## Every condition of the effect: [{"cond", "args"}], the first one first.
+func conds() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not cond.is_empty():
+		out.append({"cond": cond, "args": cond_args})
+	out.append_array(also)
+	return out
+
+
+## Sets the condition and its arguments; what stood after an AND goes.
 func set_cond(name: String, args: Array = []) -> void:
 	cond = name
 	cond_args = PackedStringArray()
 	for a: Variant in args:
 		cond_args.append(str(a))
 	cond_arg = cond_args[0] if not cond_args.is_empty() else ""
+	also = []
 
 
 ## Does this effect fire or become usable in `phase` (GameState phase name)?
@@ -433,10 +464,23 @@ static func parse_line(line: String) -> FxEffect:
 					return null
 				e.cond = head[i + 1]
 				i += 1
-				# The condition is the last thing in the head: every word after its name is its argument. A {Tag}
-				# keeps its spelling.
+				# The condition is the last thing in the head: every word after its name is its argument, up to an
+				# AND, which opens another one. A {Tag} keeps its spelling.
 				while i + 1 < head.size():
-					e.cond_args.append(spelt[i + 1] if head[i + 1].begins_with("{") else head[i + 1])
+					if head[i + 1] == "AND":
+						# What the battle's end decides comes first, never after an AND.
+						if i + 2 >= head.size() or not CONDS.has(head[i + 2]) or BATTLE_END_CONDS.has(head[i + 2]):
+							return null
+						e.also.append({"cond": head[i + 2], "args": PackedStringArray()})
+						i += 2
+						continue
+					var word: String = spelt[i + 1] if head[i + 1].begins_with("{") else head[i + 1]
+					if e.also.is_empty():
+						e.cond_args.append(word)
+					else:
+						var words: PackedStringArray = e.also[-1]["args"]
+						words.append(word)
+						e.also[-1]["args"] = words
 					i += 1
 				if not e.cond_args.is_empty():
 					e.cond_arg = e.cond_args[0]

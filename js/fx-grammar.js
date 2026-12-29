@@ -19,7 +19,11 @@ export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // 2026-12-27: won, and the hit is not dealt yet.
   'WIN_FIRST',
   // DQ3 (2026-12-28): game/docs/fx-keywords.md, "Words that came with DQ3".
-  'SAME_STAGE', 'FEWER_STAGES', 'QUIET_TURN', 'WEARS', 'FULL_HP', 'IN_START', 'WON_LAST_TURN', 'FALLEN', 'FOR', 'BY_OPP'];
+  'SAME_STAGE', 'FEWER_STAGES', 'QUIET_TURN', 'WEARS', 'FULL_HP', 'IN_START', 'WON_LAST_TURN', 'FALLEN', 'FOR', 'BY_OPP',
+  // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
+  'LOSE_FIRST', 'ALONE', 'OPP_IN_RANGE', 'OPP_HALF', 'OPP_CLAIMED_LAST_TURN'];
+// What only the battle's end decides: never after an AND.
+export const BATTLE_END_CONDS = ['WIN', 'WIN_ALLY', 'LOSE_BELOW', 'LOSE', 'WIN_HALF', 'WIN_FIRST', 'LOSE_FIRST'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];
 // Glagol -> [ima metu, najmanje dodatnih argumenata].
 export const VERBS = {
@@ -62,13 +66,17 @@ export const VERBS = {
   SEARCH: [true, 1], ENERGY_NEEDS: [false, 1], TO_HAND: [false, 1],
   GO_HOME: [true, 0], WALL_LINE: [false, 1], GRAVE_EVO: [false, 1],
   SLEEP: [true, 2], MARK_HITTERS: [false, 3], GRUDGE: [true, 1], HAND_OVER: [false, 1], KEEP_GEAR: [false, 1], LET_CORE_GO: [false, 1],
+  // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
+  DMG_CAP: [true, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];
 export const HERO_TARGETS = ['SELF', 'EQUIPPED', 'ENEMY', 'FRIENDLY', 'ALL_FRIENDLY', 'ALL_ENEMY', 'CARD_HERO', 'PAID', 'ALL_OTHER_IN_RANGE',
   'ALL_FRIENDLY_IN_RANGE', 'ALL_ENEMY_IN_RANGE', 'ALL_FRIENDLY_IN_BATTLE', 'ALL_HEROES', 'EACH_HERO', 'MOST_HP', 'MOST_PWR', 'MOST_ENERGY', 'MOST_ASSISTS', 'MOST_CARDS',
   // JO1 (2026-11-30).
-  'OTHER', 'ALL_ENEMY_IN_BATTLE', 'ALL_OTHER_IN_BATTLE', 'SELF_OR_FRIENDLY', 'LAST', 'ALL_HIDDEN'];
+  'OTHER', 'ALL_ENEMY_IN_BATTLE', 'ALL_OTHER_IN_BATTLE', 'SELF_OR_FRIENDLY', 'LAST', 'ALL_HIDDEN',
+  // DQ4 (2026-12-29).
+  'SELF_AND_FRIENDLY_IN_RANGE', 'ALL_ON_OPP_CLAIM'];
 export const PLAYER_TARGETS = ['ME', 'OPP'];
 // WGT (DQ2): the weight an Equipment adds to the hero that wears it (PASSIVE: BUFF EQUIPPED WGT 1).
 export const STATS = ['PWR', 'DMG', 'KB', 'RNG', 'HP', 'WGT'];
@@ -149,7 +157,10 @@ export function lineProblem(line) {
     if (w === 'BONUS') { if (COLORS.includes(head[i + 1]) || /^\{.+\}$/.test(head[i + 1] ?? '')) i++; continue; }
     if (w === 'IF') {
       if (!CONDS.includes(head[i + 1])) return `IF needs one of ${CONDS.join(', ')}`;
-      // Uvjet je zadnji u glavi: sve iza njegova imena su njegovi argumenti.
+      // Uvjet je zadnji u glavi: sve iza njegova imena su njegovi argumenti, do AND, koji otvara još jedan.
+      for (let k = i + 2; k < head.length; k++) {
+        if (head[k] === 'AND' && (!CONDS.includes(head[k + 1]) || BATTLE_END_CONDS.includes(head[k + 1]))) return 'AND needs another condition after it, not one the battle\'s end decides';
+      }
       i = head.length;
       continue;
     }
