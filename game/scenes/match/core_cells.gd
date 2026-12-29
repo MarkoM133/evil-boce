@@ -4,6 +4,8 @@ class_name CoreCells
 
 const VALUES: Dictionary[String, String] = {"pwr": "+3K", "dmg": "+3", "kb": "+3", "en": "+2", "again": "ROLL",
 	"giant": "WT 4", "wave": "PUSH", "hand": "MOVE"}
+## The sign of a core in its own colour, whoever holds it and whether it may be spent now or not. Bochet's: pale gold.
+const SIGNS: Dictionary[String, Color] = {"pwr": Color("ffee00"), "dmg": Color("ff1a1a"), "kb": Color("4073ff"), "en": Color("f4b62a")}
 const CUT: float = 7.0
 const WIDE: float = 64.0
 const TALL: float = 19.0
@@ -129,7 +131,9 @@ static func light(cell: Control, can: bool, hot: bool) -> void:
 	c.hot = hot
 	c.queue_redraw()
 	var ink: Color = Color.BLACK if hot else (Palette.FG if can else Color("b9b2a8"))
-	(c.get_child(0) as TextureRect).texture = CoreLooks.icon(str(c.get_meta("kind")), ink, Palette.GOLD if hot else Color("0f0e0c"))
+	var kind: String = str(c.get_meta("kind"))
+	var sign_ink: Color = ink if hot else SIGNS.get(kind, CoreLooks.PALE_GOLD)
+	(c.get_child(0) as TextureRect).texture = CoreLooks.icon(kind, sign_ink, Palette.GOLD if hot else Color("0f0e0c"))
 	(c.get_child(1) as Label).add_theme_color_override("font_color", ink)
 
 
