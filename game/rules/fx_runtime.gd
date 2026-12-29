@@ -491,6 +491,40 @@ func offer_shields(s: GameState, targets: Array, amount: int) -> void:
 					break
 
 
+## BUFF … DMG n VS_HALF: "if they win against a Hero with half their HP or less, they get +n DMG". When every loser
+## the hero's hit may land on is that low it is a plain bonus (false: the BUFF goes on). Otherwise the low ones alone
+## take n more, whoever of them the hit goes to (_deal_hits asks hit_more), or nobody does.
+func _only_vs_half(s: GameState, ctx: Dictionary, me: HeroState, n: int) -> bool:
+	if me == null:
+		return true
+	var low: Array = []
+	var others: bool = false
+	for l: HeroState in battle_enemies(s, ctx):
+		if not engine.in_range(s, me, l) or l.has_status("flee"):
+			continue
+		if l.hp * 2 <= engine.max_hp(s, l):
+			low.append(l.id)
+		else:
+			others = true
+	if low.is_empty():
+		return true
+	if not others:
+		return false
+	s.turn_mods.append({"kind": "hit_more", "hero": me.id, "amount": n, "on": low, "battle": s.battle_index})
+	s.event("fx_buff", {"card": ctx.get("card", ""), "stat": "DMG", "amount": n, "against": low})
+	return true
+
+
+## How much harder `w` hits `id` than the other losers of this battle (0 for most).
+func hit_more(s: GameState, w: HeroState, id: String) -> int:
+	var n: int = 0
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) == "hit_more" and str(m.get("hero", "")) == w.id and JsonUtil.as_int(m.get("battle", -1), -1) == s.battle_index \
+				and JsonUtil.as_array(m.get("on", [])).has(id):
+			n += JsonUtil.as_int(m.get("amount", 0))
+	return n
+
+
 ## Whether `h` acts now: in the Battle phase it is in the battle being fought, else it is the
 ## activated hero.
 func _hero_acts(s: GameState, h: HeroState) -> bool:
@@ -4398,6 +4432,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				return ""
 			var amount: int = args[1].to_int()
 			var turn: bool = args.has("TURN") or JsonUtil.as_bool(ctx.get("whole_turn", false))
+			if args.has("VS_HALF") and _only_vs_half(s, ctx, me, amount):
+				return ""
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				var n: int = amount * _per(s, {"hero": me, "stage": null, "player": player, "count": ctx.get("count", 0)}, h, args)
 				if e.when == "REVEAL":
@@ -5182,6 +5218,9 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 		if target != "OTHER" and (target == "ENEMY") != enemy:
 			continue
 		if (target == "FRIENDLY" or target == "OTHER") and h == me:
+			continue
+		# "Whenever X deals DMG …, 1 DMG to another Hero": not the one that hit was on either (Marko 2026-12-29).
+		if target == "OTHER" and e.when == "DEALT" and h.id == str(JsonUtil.as_dict(ctx.get("hit", {})).get("to", "")):
 			continue
 		# "your Hero or a friendly Hero in Range": the range is for the others.
 		# WITHIN <r>: "a Hero up to 5 spaces away", in place of SELF's own range.

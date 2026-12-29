@@ -59,7 +59,7 @@ const ARMED_VERBS: Array[String] = ["FULL_HIT", "HIT_ALL", "AIM_KNOCKBACK"]
 const COLORS: Array[String] = ["CYAN", "YELLOW", "PURPLE", "RED", "BLUE", "GREEN"]
 ## Verb -> [takes a target, number of extra args at least].
 const VERBS: Dictionary[String, Array] = {
-	"BUFF": [true, 2],          # BUFF <target> <STAT> <n> [TURN] [PER <COUNTER> [arg]]
+	"BUFF": [true, 2],          # BUFF <target> <STAT> <n> [TURN] [VS_HALF] [PER <COUNTER> [arg]]  (VS_HALF: DMG, on a WIN_FIRST line: only for a hit on a hero with half its HP or less)
 	"DAMAGE": [true, 1],        # DAMAGE <target> <n|DMG> [TRUE] [QUIET] [MORE <n> GRAVE {Tag} <k>]  (MORE: n more with k such cards in the player's graveyard; QUIET: this DMG sets off no DEALT or HURT line)
 	"HEAL": [true, 1],          # HEAL <target> <n>
 	"MOVE": [true, 1],          # MOVE <target> <n>  (the player picks a hex up to n away)

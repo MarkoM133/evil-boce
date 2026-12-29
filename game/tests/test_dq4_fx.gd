@@ -11,7 +11,7 @@ const CARDS: Array = [
 	{"id": "TV-003", "name": "Cold Stare", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "BATTLE IF OPP_IN_RANGE 1 ONLY: DAMAGE ALL_ENEMY_IN_RANGE 1"},
 	{"id": "TV-004", "name": "Finisher", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
-		"fx": "BATTLE IF WIN_FIRST AND OPP_HALF: BUFF EQUIPPED DMG 2"},
+		"fx": "BATTLE IF WIN_FIRST AND OPP_HALF: BUFF EQUIPPED DMG 2 VS_HALF"},
 	{"id": "TV-005", "name": "Payback", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "PREROLL: REQUIRE OPP_CLAIMED_LAST_TURN; COST_DISCARD 2; DAMAGE ALL_ON_OPP_CLAIM 3"},
 	{"id": "TV-006", "name": "Twin Keys", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
@@ -36,7 +36,7 @@ const CARDS: Array = [
 	{"id": "TV-022", "name": "Friend", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"]},
 	{"id": "TV-023", "name": "Late Bloom", "type": "Action", "color": "Red", "cost": 9, "traits": ["General"], "fx": "PREROLL: OWN_COST -1 PER GRAVE {Sword} 2; DRAW ME 1"},
 	{"id": "TV-024", "name": "Second Strike", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
-		"fx": "PLAYED IF TAG ANY NTH 2 PHASE BATTLE FOR_SELF: BUFF CARD_HERO PWR 3000"},
+		"fx": "PLAYED IF TAG ANY ACTION NTH 2 PHASE BATTLE FOR_SELF: BUFF CARD_HERO PWR 3000"},
 	{"id": "TV-025", "name": "Two Schools", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: FREE_PLAY 3 {Sword} {Mage}"},
 	# What it gives.
 	{"id": "TV-030", "name": "Camp", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
@@ -191,6 +191,57 @@ func test_a_harder_hit_on_a_hero_at_half() -> void:
 		assert_eq(s.hero(ECHO).is_ko(), hp == 5, "HP %d" % hp)
 
 
+## Two losers and one of them low: the hit is harder on that one only.
+func test_the_harder_hit_is_for_the_low_one_alone() -> void:
+	for pick: String in [ECHO, FOXTROT]:
+		var s: GameState = _state()
+		s.hero(ALPHA).equipment = PackedStringArray(["TV-004"])
+		s.hero(ECHO).hp = 5
+		_battle(s, PackedStringArray([FOXTROT]))
+		_stronger(s, ALPHA)
+		var base: int = engine.stat(s, s.hero(ALPHA), "dmg")
+		_until_hit(s)
+		var d: Dictionary = s.pending[0]
+		assert_eq([RulesEngine.hit_amount(d, ECHO), RulesEngine.hit_amount(d, FOXTROT)], [base + 2, base])
+		assert_eq([RulesEngine.hit_min(d, ECHO), RulesEngine.hit_min(d, FOXTROT)], [RulesEngine.hero_share(base + 2), RulesEngine.hero_share(base)])
+		assert_eq(engine.stat(s, s.hero(ALPHA), "dmg"), base, "its DMG itself is what it was")
+		s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+		var was: int = s.hero(pick).hp
+		assert_eq(engine.apply(s, Move.make(Move.DAMAGE_TO, 1, {"target": pick, "cards": []})), "")
+		assert_eq(maxi(s.hero(pick).hp, 0), maxi(was - (base + 2 if pick == ECHO else base), 0))
+
+
+func test_the_harder_hit_is_capped_and_gone_when_nobody_low_is_reached() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-004"])
+	s.hero(ECHO).hp = 5
+	_battle(s, PackedStringArray([FOXTROT]))
+	_stronger(s, ALPHA)
+	s.turn_mods.append({"kind": "dmg_cap", "hero": ALPHA, "max": 1, "card": ""})
+	_until_hit(s)
+	assert_eq(RulesEngine.hit_amount(s.pending[0], ECHO), 1)
+	# The low one gets away: only the healthy one is there to hit.
+	var t: GameState = _state()
+	t.hero(ALPHA).equipment = PackedStringArray(["TV-004"])
+	t.hero(ECHO).hp = 5
+	_battle(t, PackedStringArray([FOXTROT]))
+	_stronger(t, ALPHA)
+	t.hero(ECHO).statuses["flee"] = 1
+	var base: int = engine.stat(t, t.hero(ALPHA), "dmg")
+	_until_hit(t)
+	assert_eq(JsonUtil.as_strings(t.pending[0]["targets"]), PackedStringArray([FOXTROT]))
+	assert_eq(RulesEngine.hit_amount(t.pending[0], FOXTROT), base)
+
+
+## Both sides pass until the loser is asked where the hit goes.
+func _until_hit(s: GameState) -> void:
+	for _i: int in 12:
+		if not s.pending.is_empty():
+			break
+		assert_eq(engine.apply(s, Move.make(Move.PASS, s.to_act)), "")
+	assert_eq(str(s.pending[0]["type"]), RulesEngine.DECISION_DAMAGE)
+
+
 func test_the_heroes_on_the_stage_the_opponent_claimed() -> void:
 	var s: GameState = _state(GameState.PHASE_PREROLL)
 	var st: StageState = _stage(s, "TS-003", s.hero(ECHO).hex)
@@ -333,6 +384,8 @@ func test_the_second_card_for_that_hero() -> void:
 	s.hero(ALPHA).equipment = PackedStringArray(["TV-024"])
 	_battle(s, PackedStringArray([BRAVO]))
 	assert_eq(_play(s, 0, "TV-009", BRAVO), "")
+	# What stays in play is no Battle Phase card.
+	s.turn_plays.append({"player": 0, "card": "TV-035", "hero": ALPHA, "phase": s.phase, "battle": s.battle_index})
 	assert_eq(_play(s, 0, "TV-008", ALPHA), "")
 	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 3000, "the first one for it")
 	assert_eq(_play(s, 0, "TV-008", ALPHA), "")

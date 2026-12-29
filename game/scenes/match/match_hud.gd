@@ -4593,14 +4593,14 @@ func _set_dialog_pad(x: float, y: float) -> void:
 ## its picture; one is picked here or on the table, CONFIRM sends it. A ring-out's cost looks the same.
 func _damage_dialog(d: Dictionary, who: int) -> void:
 	_small_dialog(Palette.ACCENT)
-	var amount: int = JsonUtil.as_int(d.get("amount", 0))
-	var min_hero: int = JsonUtil.as_int(d.get("min_hero", RulesEngine.hero_share(amount)))
 	var winner: HeroState = state.hero(str(d.get("winner", "")))
 	var targets: PackedStringArray = JsonUtil.as_strings(d.get("targets", []))
 	var p: PlayerState = state.player(who)
-	var on_hero: int = amount - damage_cards.size()
 	var ring: bool = JsonUtil.as_bool(d.get("ring_out", false))
 	var target: String = damage_target if not damage_target.is_empty() else (targets[0] if targets.size() == 1 else "")
+	var amount: int = RulesEngine.hit_amount(d, target)
+	var min_hero: int = RulesEngine.hit_min(d, target)
+	var on_hero: int = amount - damage_cards.size()
 	var hero: HeroState = state.hero(target)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -4636,6 +4636,10 @@ func _damage_dialog(d: Dictionary, who: int) -> void:
 		split.add_child(pip)
 	if hero == null:
 		col.add_child(_damage_note("Click who takes it, here or on the table.", 16, Palette.FG))
+	# One of them is hit harder than the rest: said before anybody is picked.
+	for id: String in targets:
+		if targets.size() > 1 and RulesEngine.hit_amount(d, id) != JsonUtil.as_int(d.get("amount", 0)):
+			col.add_child(_damage_note("%s takes %d: half their HP or less." % [hero_name(state.hero(id)), RulesEngine.hit_amount(d, id)], 13, Palette.GOLD))
 	col.add_child(_damage_note(_damage_rule(amount, min_hero, ring, p), 13, Palette.MUTED))
 	var confirm: Button = _option_button("CONFIRM" if hero != null else "PICK A HERO", func() -> void:
 		var cards: Array = []
@@ -5272,11 +5276,10 @@ func damage_spare() -> int:
 		return JsonUtil.as_int(d.get("max", 0))
 	if str(d.get("type", "")) != RulesEngine.DECISION_DAMAGE:
 		return 0
-	var amount: int = JsonUtil.as_int(d.get("amount", 0))
 	var p: PlayerState = state.player(JsonUtil.as_int(d.get("player", -1), -1))
 	if p == null:
 		return 0
-	return mini(amount - JsonUtil.as_int(d.get("min_hero", RulesEngine.hero_share(amount))), p.hand.size())
+	return mini(RulesEngine.hit_amount(d, damage_target) - RulesEngine.hit_min(d, damage_target), p.hand.size())
 
 
 ## The hero that takes the pending hit was picked (dialog button or a lit ball on the table).
@@ -5285,6 +5288,9 @@ func pick_damage_hero(id: String) -> void:
 	if str(d.get("type", "")) != RulesEngine.DECISION_DAMAGE or not JsonUtil.as_strings(d.get("targets", [])).has(id):
 		return
 	damage_target = id
+	# Fewer cards may stand in for this one's hit than for the one picked before.
+	while damage_cards.size() > damage_spare():
+		damage_cards.remove_at(damage_cards.size() - 1)
 	refresh()
 
 

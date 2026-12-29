@@ -688,6 +688,7 @@ func test_dealt_offers_a_hit_on_another_hero_and_that_one_is_quiet() -> void:
 	assert_eq(str(_ask(s)["kind"]), "hero")
 	assert_eq(str(_ask(s)["none"]), ALPHA)
 	assert_true(JsonUtil.as_array(_ask(s)["options"]).has(FOXTROT))
+	assert_false(JsonUtil.as_array(_ask(s)["options"]).has(ECHO), "another hero, not the one that was hit")
 	assert_eq(_told(s, "TR-051"), 0, "told once it does something")
 	assert_eq(_choose(s, 0, FOXTROT), "")
 	assert_eq(f.hp, 9)
@@ -704,6 +705,15 @@ func test_dealt_offers_a_hit_on_another_hero_and_that_one_is_quiet() -> void:
 	engine.hero_damage(s, s.hero(ECHO), 1, false, BRAVO)
 	engine.fx.fire_triggers(s)
 	assert_true(s.pending.is_empty())
+
+
+func test_dealt_has_nobody_else_to_hit() -> void:
+	var s: GameState = _state()
+	s.player(0).assists.append("TR-051")
+	_near(s, ECHO, ALPHA, 0)
+	assert_eq(_play(s, 0, "TR-054", ALPHA), "")
+	assert_eq(s.hero(ECHO).hp, 9)
+	assert_true(s.pending.is_empty(), "nobody else in range: not asked")
 
 
 func test_dealt_fires_for_each_hero_hit_one_at_a_time() -> void:

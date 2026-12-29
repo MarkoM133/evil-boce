@@ -538,8 +538,6 @@ func _melt_for_ko(engine: RulesEngine, s: GameState, d: Dictionary) -> int:
 ## cannot be played (no living hero of its colour) or the hand is full. Hard also picks the hero
 ## by trying the hit on each (Easy: the one with the most HP).
 func _damage_split(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) -> Move:
-	var amount: int = JsonUtil.as_int(d.get("amount", 0))
-	var min_hero: int = JsonUtil.as_int(d.get("min_hero", RulesEngine.hero_share(amount)))
 	var targets: PackedStringArray = JsonUtil.as_strings(d.get("targets", []))
 	var p: PlayerState = s.player(slot)
 	var target: String = targets[0] if not targets.is_empty() else ""
@@ -556,7 +554,8 @@ func _damage_split(engine: RulesEngine, s: GameState, slot: int, d: Dictionary) 
 				if h != null and (t == null or h.hp > t.hp):
 					target = id
 	var hero: HeroState = s.hero(target)
-	var spare: int = mini(amount - min_hero, p.hand.size())
+	var amount: int = RulesEngine.hit_amount(d, target)
+	var spare: int = mini(amount - RulesEngine.hit_min(d, target), p.hand.size())
 	if hero == null or spare <= 0:
 		return Move.make(Move.DAMAGE_TO, slot, {"target": target})
 	# The hand, least useful card first.

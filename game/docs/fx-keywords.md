@@ -596,7 +596,7 @@ opponent is ever looked at: one without the tag played after it covers it.
 They are collected while a move is resolved and answered after it, knockbacks included, before anything else happens; the
 lines one at a time, the player with the initiative first. `ONCE` is once a turn for that card on that hero. `OPTIONAL`
 ("may") asks: a line that picks a hero offers SELF for "nobody" (`"none"` in the decision), a `MOVE SELF` its own hex, any
-other line is a yes or no. `QUIET` on a `DAMAGE` ("This DMG doesn't trigger Assists or Equipment"): that DMG sets off no
+other line is a yes or no. `OTHER` on a `DEALT` line ("another Hero") is never the hero that hit was on. `QUIET` on a `DAMAGE` ("This DMG doesn't trigger Assists or Equipment"): that DMG sets off no
 `DEALT` and no `HURT` line.
 
 **A KO that does not come.** Only one thing answers it, in this order: what already holds this turn (`NO_KO`, `REBIRTH`, a
@@ -686,7 +686,8 @@ two lines, the second with `AND GRAVE {Tag} 8` for the one more: `INSTEAD` is wo
 | `HEAL_MOD <t> <n> {Tag}` | passive: heals from that player's cards with the tag are n more, whoever is healed |
 | `HEAL_LATER <t> <n> DRAW <k>` | and the player draws k for each of those heroes still in play then, healed or not |
 | `FREE_PLAY <n> {Tag} {Tag}` | a card with any of the tags |
-| `PLAYED IF TAG … NTH <n> FOR_SELF` | the n-th such card played for this hero |
+| `PLAYED IF TAG … NTH <n> FOR_SELF` | the n-th such card played for this hero. `ANY` counts Evolutions and Equipment too: "the second Battle Phase card" is `ANY ACTION NTH 2 PHASE BATTLE` |
+| `BUFF <t> DMG <n> VS_HALF` | on a `WIN_FIRST` line: only for a hit on a hero with half its HP or less as the battle is won. When some of the losers it reaches are that low and some are not, the hit is n harder on the low ones alone: the damage decision then has `harder` `{hero: {amount, min_hero}}` beside `amount`, read through `RulesEngine.hit_amount` / `hit_min` |
 | `SELF_AND_FRIENDLY_IN_RANGE` | SELF and every friendly hero in its range |
 | `ALL_ON_OPP_CLAIM` | every hero, friend or foe, on a stage an opponent claimed last turn |
 

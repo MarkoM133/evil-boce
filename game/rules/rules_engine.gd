@@ -809,10 +809,10 @@ func _apply_decision(s: GameState, m: Move) -> String:
 			if m.type != Move.DAMAGE_TO:
 				return "choose who takes the damage"
 			var target: String = m.str_arg("target")
-			var amount: int = JsonUtil.as_int(d.get("amount", 0))
+			var amount: int = hit_amount(d, target)
 			var targets: PackedStringArray = JsonUtil.as_strings(d.get("targets", []))
 			var winner: String = str(d.get("winner", ""))
-			var min_hero: int = JsonUtil.as_int(d.get("min_hero", hero_share(amount)))
+			var min_hero: int = hit_min(d, target)
 			if target == "deck":
 				return "the deck takes no damage: pick a hero, and cards from your hand for the rest"
 			if not targets.has(target):
@@ -3324,10 +3324,23 @@ func _deal_hits(s: GameState, winners: Array[HeroState], losers: Array[HeroState
 			fx.offer_hold_hit(s, w)
 		var amount: int = stat(s, w, "dmg")
 		dealt.append(amount)
-		# An Assist that may go to the graveyard in place of a small hit is offered first.
-		fx.offer_shields(s, targets, amount)
 		# FULL_HIT (Divine Departure, 2026-11-05): the whole hit lands on the hero, none on cards from the hand.
-		var min_hero: int = amount if fx.full_hit(s, w) else hero_share(amount)
+		var full: bool = fx.full_hit(s, w)
+		# Losers this hit is harder on than on the others (BUFF … VS_HALF): {id: {"amount", "min_hero"}}.
+		var harder: Dictionary = {}
+		var most: int = fx.dmg_cap(s, w)
+		for id: Variant in targets:
+			var n: int = amount + fx.hit_more(s, w, str(id))
+			if most >= 0:
+				n = mini(n, most)
+			if n > amount:
+				harder[id] = {"amount": n, "min_hero": n if full else hero_share(n)}
+		# An Assist that may go to the graveyard in place of a small hit is offered first.
+		if harder.is_empty():
+			fx.offer_shields(s, targets, amount)
+		else:
+			for id: Variant in targets:
+				fx.offer_shields(s, [id], JsonUtil.as_int(JsonUtil.as_dict(harder.get(id, {})).get("amount", amount)))
 		# HIT_ALL (YEE-HAW!, 2026-11-30): the hit lands on every loser it reaches, one hit each, instead of on one
 		# the loser picks.
 		var hits: Array = [targets]
@@ -3335,10 +3348,13 @@ func _deal_hits(s: GameState, winners: Array[HeroState], losers: Array[HeroState
 			hits = targets.map(func(id: Variant) -> Variant: return [id])
 		for one: Variant in hits:
 			var hit_targets: Array = one
-			s.pending.append({
+			var asks: Dictionary = {
 				"type": DECISION_DAMAGE, "player": s.hero(str(hit_targets[0])).owner, "winner": w.id,
-				"amount": amount, "targets": hit_targets, "min_hero": min_hero,
-			})
+				"amount": amount, "targets": hit_targets, "min_hero": amount if full else hero_share(amount),
+			}
+			if hit_targets.any(func(id: Variant) -> bool: return harder.has(id)):
+				asks["harder"] = harder
+			s.pending.append(asks)
 	told["far"] = dealt.is_empty() and losers.any(func(l: HeroState) -> bool: return not l.has_status("flee"))
 
 
@@ -3978,6 +3994,18 @@ func heal(s: GameState, h: HeroState, amount: int) -> void:
 ## never takes damage and the match is never lost by running out of cards.
 static func hero_share(amount: int) -> int:
 	return (amount + 1) / 2
+
+
+## What a pending hit (DECISION_DAMAGE) does to that one of its targets: some are hit harder than others ("harder").
+static func hit_amount(d: Dictionary, target: String) -> int:
+	var amount: int = JsonUtil.as_int(d.get("amount", 0))
+	return JsonUtil.as_int(JsonUtil.as_dict(JsonUtil.as_dict(d.get("harder", {})).get(target, {})).get("amount", amount))
+
+
+## How much of it has to land on that hero, not on cards from the hand.
+static func hit_min(d: Dictionary, target: String) -> int:
+	var least: int = JsonUtil.as_int(d.get("min_hero", hero_share(JsonUtil.as_int(d.get("amount", 0)))))
+	return JsonUtil.as_int(JsonUtil.as_dict(JsonUtil.as_dict(d.get("harder", {})).get(target, {})).get("min_hero", least))
 
 
 ## Cards from the hand to the graveyard in place of damage (one per DMG); `by` is the hitter.
