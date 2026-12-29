@@ -50,7 +50,9 @@ The state a guest gets is the true state minus what GDD 11 keeps hidden: the opp
 (a count of `?`), every deck's order (counts only), the others' aims, face-down cores' cards,
 the others' mines (only `{id, owner, shown}` of each stays until it is shown; a spectator sees none),
 where the others hid blades and marks (`hidden`: of theirs only `{id, kind, owner, hero, card}` stays, for a spectator of all),
-and the card options of a decision that is not theirs. Token cards (`players.*.tokens`, 2026-11-14) are open to
+and the card options of a decision that is not theirs (of what an effect remembers while it waits, `resume`, the others get only
+the player, hero, card, stage and battle: the cards that could answer a KO stay out; a card picked to be shown is `?` for everyone
+else until all have picked). Token cards (`players.*.tokens`, 2026-11-14) are open to
 everyone and are not part of the hand count. Everything a guest's HUD shows comes
 from this state, so there is nothing to leak.
 

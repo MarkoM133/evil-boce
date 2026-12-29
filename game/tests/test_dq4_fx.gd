@@ -655,6 +655,24 @@ func test_a_friend_in_range_keeps_it_up() -> void:
 	assert_eq(s.pending.size(), 0)
 
 
+## The question names cards of a hand: the other seats learn whose hero it is about, not what could save it.
+func test_the_others_do_not_learn_what_could_save_it() -> void:
+	var s: GameState = _state()
+	_near(s, BRAVO, ALPHA, 1)
+	s.hero(BRAVO).hp = 2
+	_hand(s, 0, ["TV-070"])
+	engine.hero_damage(s, s.hero(BRAVO), 4)
+	for slot: int in [1, -1]:
+		var seen: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), slot, catalog)["pending"])[0])
+		assert_eq(str(seen["hero"]), BRAVO)
+		assert_eq(JsonUtil.as_array(seen["options"]), [])
+		assert_true(str(JsonUtil.as_dict(seen["resume"])["fx"]).contains("KO_REACT"), "the screen says who decides")
+		assert_false(JSON.stringify(seen).contains("TV-070"))
+		assert_false(JSON.stringify(seen).contains(catalog.get_card("TV-070").name))
+	var own: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["pending"])[0])
+	assert_eq(JsonUtil.as_array(JsonUtil.as_dict(JsonUtil.as_dict(own["resume"])["ctx"])["react"]), ["TV-070"], "whoever answers sees it")
+
+
 func test_it_does_not_save_itself_and_may_be_let_fall() -> void:
 	var s: GameState = _state()
 	_put(s, BRAVO, 1, 14)

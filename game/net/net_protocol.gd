@@ -176,12 +176,40 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 			dec["cards"] = []
 			dec["abilities"] = []
 			pending[i] = dec
+		if str(dec.get("type", "")) == FxRuntime.DECISION_CHOOSE:
+			pending[i] = _choice_as_seen(dec, slot)
 	d["pending"] = pending
 	# What only its player knows (the card just drawn that may be played for less).
 	d["turn_mods"] = JsonUtil.as_array(d.get("turn_mods", [])).filter(func(m: Variant) -> bool:
 		var mod: Dictionary = JsonUtil.as_dict(m)
 		return not JsonUtil.as_bool(mod.get("secret", false)) or JsonUtil.as_int(mod.get("player", -1), -1) == slot)
 	return d
+
+
+## What of a waiting choice of an effect a seat gets. The one who answers: all but the cards the others have picked to
+## show, which open together (SHOW_CARD). The others: who decides, about which hero and card, and how much of the effect
+## is done. The rest of what the effect remembers can name cards of a hand (the ones that answer a KO, the picks so far).
+static func _choice_as_seen(dec: Dictionary, slot: int) -> Dictionary:
+	var resume: Dictionary = JsonUtil.as_dict(dec.get("resume", {}))
+	var ctx: Dictionary = JsonUtil.as_dict(resume.get("ctx", {}))
+	resume.erase("chosen")
+	if JsonUtil.as_int(dec.get("player", -1), -1) == slot:
+		if ctx.get("shown") is Dictionary:
+			var shown: Dictionary = ctx["shown"]
+			for key: Variant in shown:
+				if str(key).to_int() != slot:
+					shown[key] = PLACEHOLDER_CARD
+	else:
+		var open: Dictionary = {}
+		for key: String in ["player", "hero", "card", "stage", "battle"]:
+			if ctx.has(key):
+				open[key] = ctx[key]
+		resume["ctx"] = open
+		# "Play <card>": what is offered against a KO comes from the hand, and how much of it is a secret too.
+		if str(resume.get("fx", "")).contains("KO_REACT"):
+			dec["options"] = []
+	dec["resume"] = resume
+	return dec
 
 
 ## Does a card in play show this seat every mine now (SEE_MINES)?

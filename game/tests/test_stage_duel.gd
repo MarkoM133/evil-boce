@@ -101,3 +101,21 @@ func test_pick_lets_the_richer_player_choose_one_hero() -> void:
 	assert_eq(engine.fx.run(s, _ctx(), e), "")
 	assert_eq(s.pending.size(), 0)
 	assert_eq(JsonUtil.as_int(s.hero("p0:TA-001").phase_bonus.get("pwr", 0)), 3000)
+
+
+## Each side picks the card it shows, one after the other, and they open together: the second to pick does not see the
+## first one's card before that.
+func test_a_card_picked_to_be_shown_stays_hidden_until_both_have_picked() -> void:
+	s.player(0).hand = PackedStringArray(["TA-049", "TA-048"])
+	s.player(1).hand = PackedStringArray(["TX-010", "TX-011"])
+	assert_eq(engine.fx.run(s, _ctx(), FxEffect.parse_line("BATTLE: DUEL_HAND PWR 2000")), "")
+	var first: Dictionary = s.pending.pop_front()
+	assert_eq(JsonUtil.as_int(first["player"]), 0)
+	assert_eq(engine.fx.resume(s, first, "TA-049"), "")
+	assert_eq(JsonUtil.as_int(s.pending[0]["player"]), 1)
+	for slot: int in [1, -1]:
+		var seen: Array = JsonUtil.as_array(NetProtocol.redact(s.to_dict(), slot, engine.catalog)["pending"])
+		assert_false(JSON.stringify(seen).contains("TA-049"), "seat %d" % slot)
+	var second: Dictionary = s.pending.pop_front()
+	assert_eq(engine.fx.resume(s, second, "TX-010"), "", "the host still knows it")
+	assert_true(s.log.any(func(e: Dictionary) -> bool: return str(e.get("type", "")) == "card_shown" and str(e.get("card", "")) == "TA-049"))
