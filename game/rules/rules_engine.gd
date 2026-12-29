@@ -5063,6 +5063,8 @@ func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 	c.place = CoreState.UNPLACED
 	if index >= 0 and index < s.battles.size():
 		s.battles[index]["core_dropped"] = c.id
+	if _catch_core(s, index, c, h, by):
+		return
 	# One of Bochet's cores does not fly: it is gone.
 	if c.is_bochet():
 		s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
@@ -5076,6 +5078,34 @@ func _knock_core_off(s: GameState, index: int, cid: String, by: int) -> void:
 	s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": h.id, "by": by, "from": Hex.to_json(h.hex),
 		"dir": dir, "steps": steps, "path": f["path"]})
 	_core_comes_down(s, c, f, "knocked")
+
+
+## "The Core that falls off an Opponent's Hero goes to your Hero" (CATCH_CORE): core `c`, just knocked off `from` in
+## battle `index`, goes straight to the hero of the winning side that a card waits for it with, one of Bochet's cores
+## too. A hero that then carries more than it can lets one go, its player's pick, before the hit.
+func _catch_core(s: GameState, index: int, c: CoreState, from: HeroState, by: int) -> bool:
+	for m: Dictionary in s.turn_mods:
+		if str(m.get("kind", "")) != "catch_core" or JsonUtil.as_int(m.get("battle", -1), -1) != index:
+			continue
+		var to: HeroState = s.hero(str(m.get("hero", "")))
+		if to == null or not to.is_on_map() or s.team_of(to.owner) == s.team_of(from.owner):
+			continue
+		var card: String = str(m.get("card", ""))
+		s.turn_mods.erase(m)
+		to.cores.append(c.id)
+		c.place = CoreState.ON_HERO
+		c.holder = to.id
+		s.event("core_knocked_off", {"core": c.id, "kind": c.kind, "hero": from.id, "by": by, "from": Hex.to_json(from.hex),
+			"dir": -1, "steps": 0})
+		s.event("core_taken", {"from": from.id, "to": to.id, "core": c.id, "kind": c.kind, "card": card})
+		if to.cores.size() > s.settings.core_cap():
+			var waiting: int = s.pending.size()
+			fx.run(s, {"player": to.owner, "hero": to.id, "card": card, "stage": "", "battle": index},
+				FxEffect.parse_line("BATTLE: LET_CORE_GO %s" % to.id))
+			if s.pending.size() > waiting:
+				s.pending.push_front(s.pending.pop_back())
+		return true
+	return false
 
 
 ## The way a core flies from hex `at` under hero `from`, `steps` hexes in direction `way`: back from a wall and from
@@ -6832,7 +6862,7 @@ static func _bonus_diff(now: Dictionary, was: Dictionary) -> Dictionary:
 
 
 ## Things a Battle Phase card waits for in its battle: gone when the card is undone.
-const WAITING_MODS: Array[String] = ["rebirth", "hit_back", "mark_hitters", "next_card", "cost"]
+const WAITING_MODS: Array[String] = ["rebirth", "hit_back", "catch_core", "mark_hitters", "next_card", "cost"]
 
 
 ## A card played in this battle is undone (Marko 2026-11-22): it loses the stats it gave and its effects that still

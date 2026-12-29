@@ -27,6 +27,8 @@ Marko je 25. 12. odgovorio na sve osim zadnje stavke; odluke su u GDD-u 10a i u 
 
 **Karte vezane uz coreove (26. 12.):** „Reveal a Core” gleda ispod svih coreova u dometu, vidi samo igrač koji ju je odigrao; Life Giver i mina se zbrajaju. Kartu koja diže broj coreova za ability i stage koji broji coreove Marko pregledava uz reviziju karata.
 
+**29. 12.:** karta koja uhvati core koji ispadne gubitniku (`CATCH_CORE`) uhvati i posebni; inače bi nestao. To je pretpostavka enginea, Marko je može okrenuti.
+
 ## Revizija karata (pravila u engineu od 27. 12. 2026)
 
 Marko je 27. 12. odgovorio na sve; odluke su u GDD-u i u `rules.md`, "The card rework".

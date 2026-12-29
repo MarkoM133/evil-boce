@@ -70,7 +70,7 @@ export const VERBS = {
   SLEEP: [true, 2], MARK_HITTERS: [false, 3], GRUDGE: [true, 1], HAND_OVER: [false, 1], KEEP_GEAR: [false, 1], LET_CORE_GO: [false, 1],
   // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
   DMG_CAP: [true, 1], SHOW_HAND: [true, 0], RETRIEVE: [false, 1], GRAVE_EQUIP: [false, 0], TAX: [true, 1], UNDONE_BONUS: [false, 1],
-  TARGET_BUFF: [false, 2], STEAL_CORE: [true, 0], TAKE_CORE: [false, 1], MELTED: [false, 3], CLEAR_ASSISTS: [false, 0], KO_SEARCH: [false, 1],
+  TARGET_BUFF: [false, 2], CATCH_CORE: [false, 0], STEAL_CORE: [true, 0], TAKE_CORE: [false, 1], MELTED: [false, 3], CLEAR_ASSISTS: [false, 0], KO_SEARCH: [false, 1],
   UNLOCK_STAGE: [false, 0], MOVE_PAIR: [true, 1], PAIR_DIR: [false, 2], WALL_STAGE: [false, 0],
   BLADE: [false, 2], BLOOM: [false, 0], GO_TO_BLOOM: [false, 1], SEE_MINES: [false, 0],
   FORM_ON: [false, 2], BECOME_KOED: [false, 0],

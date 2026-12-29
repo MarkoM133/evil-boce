@@ -69,6 +69,7 @@ const CARDS: Array = [
 	{"id": "TV-053", "name": "Kind Heart", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: TARGET_BUFF PWR 2000"},
 	{"id": "TV-054", "name": "Helping Hand", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: HEAL FRIENDLY 1; BUFF LAST PWR 1000 TURN"},
 	{"id": "TV-055", "name": "Pickpocket", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF WIN: STEAL_CORE ENEMY MAY"},
+	{"id": "TV-107", "name": "Good Catch", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: CATCH_CORE"},
 	{"id": "TV-056", "name": "Sweep", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: CLEAR_ASSISTS"},
 	{"id": "TV-057", "name": "Hunt", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: KO_SEARCH EVOLUTION OF {Alpha}"},
 	{"id": "TV-058", "name": "Old Smith", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
@@ -640,6 +641,90 @@ func test_a_core_changes_hands() -> void:
 			assert_eq(_choose(s, 0, "core:1"), "")
 		assert_eq(s.hero(ALPHA).cores.has("core:1"), take)
 		assert_eq(s.hero(ECHO).cores.has("core:1"), not take)
+
+
+func _carries(s: GameState, h: String, ids: Array, special: String = "") -> void:
+	for id: String in ids:
+		var c := CoreState.new()
+		c.id = id
+		c.kind = "kb"
+		c.special = special
+		c.place = CoreState.ON_HERO
+		c.holder = h
+		s.cores.append(c)
+		s.hero(h).cores.append(id)
+
+
+func _cores_on(s: GameState) -> Array:
+	return [Array(s.hero(ALPHA).cores), Array(s.hero(ECHO).cores)]
+
+
+func test_the_core_that_falls_is_caught() -> void:
+	# One Core, two of them, and a catcher that carries all it can.
+	var s: GameState = _spent_battle()
+	_carries(s, ECHO, ["e1"])
+	assert_eq(_play(s, 0, "TV-107", ALPHA), "")
+	_until_hit(s)
+	assert_eq(_cores_on(s), [["e1"], []])
+	assert_eq(s.core("e1").holder, ALPHA)
+	assert_eq(_events(s, "core_scattered").size(), 0, "it did not fly")
+
+	s = _spent_battle()
+	_carries(s, ECHO, ["e1", "e2"])
+	assert_eq(_play(s, 0, "TV-107", ALPHA), "")
+	_until_drop(s)
+	assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 0, {"value": "e2"})), "")
+	assert_eq(_cores_on(s), [["e2"], ["e1"]], "only the one that fell")
+
+	s = _spent_battle()
+	_carries(s, ECHO, ["e1", "e2"])
+	_carries(s, ALPHA, ["a1", "a2"])
+	assert_eq(_play(s, 0, "TV-107", ALPHA), "")
+	_until_drop(s)
+	assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 0, {"value": "e1"})), "")
+	s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+	assert_eq(str(_ask(s).get("why", "")), "let_go", "before the hit")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["a1", "a2", "e1"])
+	assert_eq(_choose(s, 0, "a2"), "")
+	assert_eq(_cores_on(s), [["a1", "e1"], ["e2"]])
+	assert_eq(s.core("a2").place, CoreState.ON_FIELD)
+	assert_eq(str(s.pending[0]["type"]), RulesEngine.DECISION_DAMAGE)
+
+
+func test_no_core_is_caught_by_a_card_that_lost_or_was_undone() -> void:
+	var s: GameState = _spent_battle(false)
+	_carries(s, ECHO, ["e1"])
+	_carries(s, ALPHA, ["a1"])
+	assert_eq(_play(s, 0, "TV-107", ALPHA), "")
+	_until_hit(s)
+	assert_eq(JsonUtil.as_int(s.battles[0]["winner_team"]), 1)
+	assert_eq(Array(s.hero(ALPHA).cores), [], "it lost: its own Core falls")
+	assert_true(s.hero(ECHO).cores.has("e1"))
+
+	s = _spent_battle()
+	_carries(s, ECHO, ["e1"])
+	assert_eq(_play(s, 0, "TV-107", ALPHA), "")
+	_undo(s, 0)
+	_until_hit(s)
+	assert_eq(_events(s, "core_taken").size(), 0)
+	assert_eq(Array(s.hero(ECHO).cores), [], "it falls as ever")
+
+
+func _spent_battle(alpha_wins: bool = true) -> GameState:
+	var s: GameState = _state()
+	s.settings.core_rules = MatchSettings.CORES_SPENT
+	_battle(s)
+	_stronger(s, ALPHA if alpha_wins else ECHO, 9000)
+	return s
+
+
+## Passes until the Core that falls is asked about.
+func _until_drop(s: GameState) -> void:
+	for _i: int in 6:
+		if not s.pending.is_empty():
+			break
+		engine.apply(s, Move.make(Move.PASS, s.to_act))
+	assert_eq(str(s.pending[0]["type"]), RulesEngine.DECISION_DROP_CORE)
 
 
 func test_all_assists_go() -> void:

@@ -1,0 +1,16 @@
+{
+  "name": "Spent cores: with CATCH_CORE played by the winner, the core that falls off the loser goes to that hero instead of flying off (Marko 2026-12-29)",
+  "steps": [
+    {"setup":{"seed":1,"settings":{"core_rules":"spent","core_mines":false}}},
+    {"move":{"type":"mulligan","player":0,"keep":true}},
+    {"move":{"type":"mulligan","player":1,"keep":true}},
+    {"set":{"initiative":0,"heroes.p0:TA-001.zone":"map","heroes.p0:TA-001.hex":[4,8],"heroes.p1:TB-002.zone":"map","heroes.p1:TB-002.hex":[5,8],"heroes.p1:TB-002.cores":["core:7"],"cores.core:7.place":"hero","cores.core:7.holder":"p1:TB-002","players.p0.hand":["TG-025"],"players.p0.energy":5}},
+    {"move":{"type":"select","player":0,"hero":"p0:TA-001","roll":false}},
+    {"move":{"type":"select","player":1,"hero":"p1:TB-002","roll":false}},
+    {"pass_round":true},
+    {"pass_round":true},
+    {"move":{"type":"play_card","player":0,"card":"TG-025","hero":"p0:TA-001"}},
+    {"pass_round":true},
+    {"expect":{"battles.0.winner_team":0,"heroes.p1:TB-002.cores":[],"heroes.p0:TA-001.cores":["core:7"],"cores.core:7.holder":"p0:TA-001","log":{"$has":{"type":"core_taken","core":"core:7","to":"p0:TA-001"}}}}
+  ]
+}

@@ -620,7 +620,7 @@ last stand under way), the hero's own Equipment, an Assist, then a `WOULD_KO` ca
 | `GAIN_TAG <t> {Tag} KEEP` | "gains {Tag} until he is KO'd" |
 | `STATUS <t> NO_DMG TURN` | "can't take DMG this turn": it is still knocked back |
 
-A card that is undone loses what still waits in its battle too: `REBIRTH`, `HIT_BACK`, `MARK_HITTERS`.
+A card that is undone loses what still waits in its battle too: `REBIRTH`, `HIT_BACK`, `MARK_HITTERS`, `CATCH_CORE`.
 
 **On the map.**
 
@@ -711,6 +711,7 @@ two lines, the second with `AND GRAVE {Tag} 8` for the one more: `INSTEAD` is wo
 | `NEGATE_LAST … PICK` | not the last one: any card of the opponent in this battle that still counts, the player says which |
 | `UNDONE_BONUS <n>` | if a card of the player in this battle was undone, SELF gets n times what it gave (the player picks when there are several); else nothing |
 | `TARGET_BUFF <STAT> <n>` | passive: a friendly hero picked by a card played for SELF (`FRIENDLY`, `SELF_OR_FRIENDLY`, an Equipment it hands on) gets that much this turn, once for a card. A card that works on a whole group picks nobody |
+| `CATCH_CORE` | `BATTLE`: if SELF's side wins this battle, the Core that falls off a loser (spent cores) goes to SELF instead of flying off, one of Bochet's cores too. Which Core falls is picked as ever, before the hit; a hero over the limit then lets one go. With no hit no Core falls and there is nothing to catch; with worn cores none ever falls (Marko 2026-12-29) |
 | `STEAL_CORE ENEMY [MAY]` | one Core of that hero goes to SELF, the player says which; over the limit one is let go |
 | `MELTED {Name} <STAT> <n>` | passive, Equipment: when the card called that `MELT`s this one, the hero it works for gets that much and that card goes to the graveyard (its `TUCK` then does nothing) |
 | `CLEAR_ASSISTS` | every Assist in play goes to its player's graveyard |

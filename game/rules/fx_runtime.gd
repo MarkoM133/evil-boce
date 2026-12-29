@@ -3992,6 +3992,11 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				s.turn_mods.append({"kind": "hit_back", "hero": me.id, "times": args[0].to_int(),
 					"battle": JsonUtil.as_int(ctx.get("battle", s.battle_index), -1), "card": ctx.get("card", "")})
 			return ""
+		"CATCH_CORE":
+			if me != null:
+				s.turn_mods.append({"kind": "catch_core", "hero": me.id, "battle": JsonUtil.as_int(ctx.get("battle", s.battle_index), -1),
+					"card": ctx.get("card", "")})
+			return ""
 		"EQUIP_OTHER":
 			return ""
 		"TELEPORT":

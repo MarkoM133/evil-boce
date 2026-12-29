@@ -1599,6 +1599,8 @@ function tile(c, stack = 0, extra = '') {
       h('span', { class: 'name' }, c.name),
       h('span', { class: 'sub' }, h('span', {}, c.id), h('span', {}, c.type),
         c.token ? h('span', { class: 'ce-st token', title: 'A token: made by another card, never in a deck' }, 'TOKEN') : null,
+        // The nine worn cores: a match has them only with the old core rules picked (Marko 2026-12-29).
+        c.type === 'Core' ? h('span', { class: 'ce-st draft', title: 'Only in matches with the old core rules (MATCH RULES)' }, 'OLD RULES') : null,
         c.cost !== undefined ? h('span', { class: 'cost', title: 'Cost' }, c.cost) : null)));
 }
 

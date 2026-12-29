@@ -224,6 +224,7 @@ const VERBS: Dictionary[String, Array] = {
 	"TAX": [true, 1],           # TAX <target> <n>  (the next Battle Phase card played for that hero this turn costs n more)
 	"UNDONE_BONUS": [false, 1], # UNDONE_BONUS <n>  (if an opponent undid a card the player played in this battle, SELF gets n times what it gave; the player picks among several)
 	"TARGET_BUFF": [false, 2],  # TARGET_BUFF <STAT> <n>  (passive: a friendly hero that a card played for SELF picks gets that much this turn)
+	"CATCH_CORE": [false, 0],   # CATCH_CORE  (spent cores: the Core a battle SELF's side wins knocks off a loser goes to SELF)
 	"STEAL_CORE": [true, 0],    # STEAL_CORE ENEMY [MAY]  (one Core of that hero goes to SELF)
 	"TAKE_CORE": [false, 1],    # TAKE_CORE <hero id>  (which Core of a STEAL_CORE; written by the runtime)
 	"MELTED": [false, 3],       # MELTED {Name} <STAT> <n>  (passive, Equipment: when the card called that puts this one into the graveyard, the hero it works for gets that much and that card goes to the graveyard)
