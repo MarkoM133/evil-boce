@@ -28,9 +28,9 @@ extends RefCounted
 ## DISCARDED, DEALT, HURT (DQ3, 2026-12-28): the player discarded a card; SELF dealt DMG to a hero or KO'd it; SELF
 ## took DMG. They wait until everything the move set going is over (GameState.triggers). OPTIONAL on them asks.
 const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO", "CORE_USED",
-	"DISCARDED", "DEALT", "HURT", "CLAIMED"]
+	"DISCARDED", "DEALT", "HURT", "CLAIMED", "RINGED_OUT"]
 ## Lines of a card in play that answer something that happened: never part of what playing the card does.
-const TRIGGER_WHENS: Array[String] = ["PLAYED", "CORE_USED", "DISCARDED", "DEALT", "HURT", "CLAIMED"]
+const TRIGGER_WHENS: Array[String] = ["PLAYED", "CORE_USED", "DISCARDED", "DEALT", "HURT", "CLAIMED", "RINGED_OUT"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
@@ -46,7 +46,7 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	"SAME_STAGE", "FEWER_STAGES", "QUIET_TURN", "WEARS", "FULL_HP", "IN_START", "WON_LAST_TURN", "FALLEN",
 	"FOR", "BY_OPP",
 	# DQ4 (2026-12-29), see docs/fx-keywords.md, "Words that came with DQ4". LOSE_FIRST: lost, and the hits are not dealt yet.
-	"LOSE_FIRST", "ALONE", "OPP_IN_RANGE", "OPP_HALF", "OPP_CLAIMED_LAST_TURN"]
+	"LOSE_FIRST", "ALONE", "OPP_IN_RANGE", "OPP_HALF", "OPP_CLAIMED_LAST_TURN", "HIT_WITHIN", "FACE_OFF"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
@@ -60,7 +60,7 @@ const COLORS: Array[String] = ["CYAN", "YELLOW", "PURPLE", "RED", "BLUE", "GREEN
 ## Verb -> [takes a target, number of extra args at least].
 const VERBS: Dictionary[String, Array] = {
 	"BUFF": [true, 2],          # BUFF <target> <STAT> <n> [TURN] [PER <COUNTER> [arg]]
-	"DAMAGE": [true, 1],        # DAMAGE <target> <n|DMG> [TRUE] [QUIET]  (QUIET: this DMG sets off no DEALT or HURT line)
+	"DAMAGE": [true, 1],        # DAMAGE <target> <n|DMG> [TRUE] [QUIET] [MORE <n> GRAVE {Tag} <k>]  (MORE: n more with k such cards in the player's graveyard; QUIET: this DMG sets off no DEALT or HURT line)
 	"HEAL": [true, 1],          # HEAL <target> <n>
 	"MOVE": [true, 1],          # MOVE <target> <n>  (the player picks a hex up to n away)
 	"KNOCKBACK": [true, 1],     # KNOCKBACK <target> <n> [AWAY|TOWARDS]
@@ -129,7 +129,7 @@ const VERBS: Dictionary[String, Array] = {
 	"WEAKEN_CARD": [false, 1],  # WEAKEN_CARD <n> [PER <COUNTER> [arg]]  (PLAYED: the card just played gives its hero up to n less Power)
 	"BOTTOM": [true, 1],        # BOTTOM <ME|OPP> <n>  (that player puts n cards from the hand on the bottom of the deck)
 	"REQUIRE": [false, 1],      # REQUIRE <COND> [args]  (the card is played only when the condition holds: "Play this card only if …")
-	"TERRAIN": [false, 1],      # TERRAIN <Ice|Mud|Ramp|Wind|Fire>  (the stage SELF stands on gets that terrain)
+	"TERRAIN": [false, 1],      # TERRAIN <Ice|Mud|Ramp|Wind|Fire> [PICK]  (PICK: a face-up stage of the player's choice; else the stage SELF stands on gets that terrain)
 	# Team Bucciarati (2026-11-30), see docs/fx-keywords.md:
 	"ZIPPERS": [false, 1],      # ZIPPERS <n>  (a pair of Zippers on two empty hexes up to n from SELF; the player picks both)
 	"ZIPPER_HEX": [false, 1],   # ZIPPER_HEX <n>  (one hex of a ZIPPERS; written by the runtime)
@@ -231,6 +231,10 @@ const VERBS: Dictionary[String, Array] = {
 	"SAVE": [true, 1],          # SAVE FRIENDLY <n>  (WOULD_KO line with RANGE: the card is played for a hero that has the falling one, a friend, in range; that one stays at n HP)
 	"HAND_FIRST": [true, 0],    # HAND_FIRST SELF  (passive: DMG SELF would take is paid with that many cards from the hand; too few: the hand is discarded and SELF is KO'd)
 	"HAND_PAYS": [false, 1],    # HAND_PAYS <n>  (which cards go for a HAND_FIRST; written by the rules)
+	"UNLOCK_STAGE": [false, 0], # UNLOCK_STAGE  (a stage of the player's choice: its glass breaks, what locks or curses it ends, it has its own terrain again, and what its card asks before Energy goes in is off for the match)
+	"MOVE_PAIR": [true, 1],     # MOVE_PAIR ENEMY <n>  (SELF and that hero move n spaces in one direction the player picks; each stops at what is in its way)
+	"PAIR_DIR": [false, 2],     # PAIR_DIR <hero id> <n>  (which way a MOVE_PAIR goes; written by the runtime)
+	"WALL_STAGE": [false, 0],   # WALL_STAGE  (walls on the free hexes all around the stage SELF stands on, until SELF or an opponent's hero on it now is KO'd)
 	"KO_SEARCH": [false, 1],    # KO_SEARCH <ANY|{Tag}> [TYPE] [OF {Hero}]  (if an opponent's hero is KO'd this turn, once: a SEARCH ME)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
@@ -246,7 +250,9 @@ const HERO_TARGETS: Array[String] = ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "A
 	# The player's heroes hidden in a companion.
 	"ALL_HIDDEN",
 	# DQ4 (2026-12-29): SELF and its friends in Range; everyone on a stage an opponent claimed last turn.
-	"SELF_AND_FRIENDLY_IN_RANGE", "ALL_ON_OPP_CLAIM"]
+	"SELF_AND_FRIENDLY_IN_RANGE", "ALL_ON_OPP_CLAIM",
+	# HITTER = the hero whose DMG set a HURT line off.
+	"HITTER"]
 ## Targets that are one hero the player picks (asked for when several fit).
 const PICKED_TARGETS: Array[String] = ["ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY"]
 const PLAYER_TARGETS: Array[String] = ["ME", "OPP"]

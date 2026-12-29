@@ -1571,6 +1571,18 @@
       ],
       "text": "x",
       "fx": "PREROLL: DAMAGE FRIENDLY 20"
+    },
+    {
+      "id": "TG-021",
+      "name": "This Way",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "POSTROLL RANGE: MOVE_PAIR ENEMY 3"
     }
   ]
 }

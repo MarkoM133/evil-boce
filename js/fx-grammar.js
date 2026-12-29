@@ -8,7 +8,7 @@
 // CORE_USED (2026-12-27): a line that fires each time a hero spends a Core or deactivates one.
 export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO', 'CORE_USED',
   // DQ3 (2026-12-28): a card in play that answers a discard, DMG its hero dealt, DMG its hero took.
-  'DISCARDED', 'DEALT', 'HURT', 'CLAIMED'];
+  'DISCARDED', 'DEALT', 'HURT', 'CLAIMED', 'RINGED_OUT'];
 export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ1 (2026-11-22): uvjet smije imati više argumenata (GRAVE {Tag} 3), sve do dvotočke.
   'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG',
@@ -21,7 +21,7 @@ export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ3 (2026-12-28): game/docs/fx-keywords.md, "Words that came with DQ3".
   'SAME_STAGE', 'FEWER_STAGES', 'QUIET_TURN', 'WEARS', 'FULL_HP', 'IN_START', 'WON_LAST_TURN', 'FALLEN', 'FOR', 'BY_OPP',
   // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
-  'LOSE_FIRST', 'ALONE', 'OPP_IN_RANGE', 'OPP_HALF', 'OPP_CLAIMED_LAST_TURN'];
+  'LOSE_FIRST', 'ALONE', 'OPP_IN_RANGE', 'OPP_HALF', 'OPP_CLAIMED_LAST_TURN', 'HIT_WITHIN', 'FACE_OFF'];
 // What only the battle's end decides: never after an AND.
 export const BATTLE_END_CONDS = ['WIN', 'WIN_ALLY', 'LOSE_BELOW', 'LOSE', 'WIN_HALF', 'WIN_FIRST', 'LOSE_FIRST'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];
@@ -69,6 +69,7 @@ export const VERBS = {
   // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
   DMG_CAP: [true, 1], SHOW_HAND: [true, 0], RETRIEVE: [false, 1], GRAVE_EQUIP: [false, 0], TAX: [true, 1], UNDONE_BONUS: [false, 1],
   TARGET_BUFF: [false, 2], STEAL_CORE: [true, 0], TAKE_CORE: [false, 1], MELTED: [false, 3], CLEAR_ASSISTS: [false, 0], KO_SEARCH: [false, 1],
+  UNLOCK_STAGE: [false, 0], MOVE_PAIR: [true, 1], PAIR_DIR: [false, 2], WALL_STAGE: [false, 0],
   SAVE: [true, 1], HAND_FIRST: [true, 0], HAND_PAYS: [false, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
@@ -78,7 +79,7 @@ export const HERO_TARGETS = ['SELF', 'EQUIPPED', 'ENEMY', 'FRIENDLY', 'ALL_FRIEN
   // JO1 (2026-11-30).
   'OTHER', 'ALL_ENEMY_IN_BATTLE', 'ALL_OTHER_IN_BATTLE', 'SELF_OR_FRIENDLY', 'LAST', 'ALL_HIDDEN',
   // DQ4 (2026-12-29).
-  'SELF_AND_FRIENDLY_IN_RANGE', 'ALL_ON_OPP_CLAIM'];
+  'SELF_AND_FRIENDLY_IN_RANGE', 'ALL_ON_OPP_CLAIM', 'HITTER'];
 export const PLAYER_TARGETS = ['ME', 'OPP'];
 // WGT (DQ2): the weight an Equipment adds to the hero that wears it (PASSIVE: BUFF EQUIPPED WGT 1).
 export const STATS = ['PWR', 'DMG', 'KB', 'RNG', 'HP', 'WGT'];

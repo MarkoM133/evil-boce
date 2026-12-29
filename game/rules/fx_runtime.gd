@@ -644,7 +644,7 @@ func _heir(s: GameState, me: HeroState, player: int, who: String) -> HeroState:
 ## that `me` reaches. What lies in between does not matter.
 func _teleport_options(s: GameState, me: HeroState, who: HeroState, arg: String) -> Array:
 	var out: Array = []
-	if who == null or not who.is_on_map():
+	if who == null or not who.is_on_map() or engine.held(s, who):
 		return out
 	if arg == "STAGE":
 		for st: StageState in s.stages:
@@ -711,7 +711,7 @@ func _drain_all(s: GameState, st: StageState, player: int, take: bool = true) ->
 
 
 func _put_hero(s: GameState, who: HeroState, to: Vector2i, team: int) -> void:
-	if who == null or (to == who.hex and who.is_on_map()):
+	if who == null or (to == who.hex and who.is_on_map()) or engine.held(s, who):
 		return
 	var was: StageState = engine.begin_move(s, who)
 	var out: Dictionary = {"hero": who.id, "hex": Hex.to_json(to), "by": "fx"}
@@ -919,6 +919,8 @@ static func _narrow(ctx: Dictionary, args: PackedStringArray, verb: String = "")
 	ctx["half"] = args.has("HALF")
 	var within: int = args.find("WITHIN")
 	ctx["within"] = args[within + 1].to_int() if within >= 0 and within + 1 < args.size() else 0
+	var near: int = args.find("REACHED_BY")
+	ctx["reached_by"] = args[near + 1] if near >= 0 and near + 1 < args.size() else ""
 	ctx["equip"] = args[0] if verb == "REMOVE_EQUIP" and not args.is_empty() else ""
 
 
@@ -1459,6 +1461,18 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 			# Whose doing or whose hit a card in play watches for: SELF is that hero, by name or tag.
 			var watched_hero: HeroState = s.hero(str(ctx.get("hero", "")))
 			return watched_hero != null and engine.hero_is(s, watched_hero, arg0)
+		"HIT_WITHIN":
+			# The hero that dealt the DMG was up to n hexes away as it landed.
+			var blow: Dictionary = JsonUtil.as_dict(ctx.get("hit", {}))
+			return blow.has("far") and JsonUtil.as_int(blow["far"]) <= arg0.to_int()
+		"FACE_OFF":
+			# SELF and exactly one opponent's hero are the only heroes on the stage it stands on.
+			var duellist: HeroState = s.hero(str(ctx.get("hero", "")))
+			var ground: StageState = engine.stage_under(s, duellist) if duellist != null and duellist.is_on_map() else null
+			if ground == null:
+				return false
+			var there: Array[HeroState] = s.heroes_on_stage(ground)
+			return there.size() == 2 and there.has(duellist) and not s.same_team(there[0], there[1])
 		"BY_OPP":
 			# The DMG that set a HURT line off was an opponent's doing. PHASE <P>: taken in that phase.
 			var hit: Dictionary = JsonUtil.as_dict(ctx.get("hit", {}))
@@ -1527,7 +1541,7 @@ func tag_passive(s: GameState, h: HeroState, verb: String, card: CardDef) -> boo
 	return false
 
 
-const MOVERS: Array[String] = ["KNOCKBACK", "MOVE", "SWAP", "TELEPORT", "REWIND", "JOIN", "REVERSE_ROLL", "MOVE_STAGE"]
+const MOVERS: Array[String] = ["KNOCKBACK", "MOVE", "SWAP", "TELEPORT", "REWIND", "JOIN", "REVERSE_ROLL", "MOVE_STAGE", "MOVE_PAIR"]
 
 ## The heroes these effects of `ctx`'s card could move, as far as can be told before anything is picked: every
 ## hero a moving action could be pointed at.
@@ -1553,7 +1567,7 @@ func could_move(s: GameState, ctx: Dictionary, effects: Array) -> Array[HeroStat
 				last = aimed
 			if not MOVERS.has(verb):
 				continue
-			if me != null and ["SWAP", "JOIN", "REVERSE_ROLL"].has(verb):
+			if me != null and ["SWAP", "JOIN", "REVERSE_ROLL", "MOVE_PAIR"].has(verb):
 				aimed = aimed + ([me] as Array[HeroState])
 			if verb == "MOVE_STAGE" and me != null and engine.stage_under(s, me) != null:
 				for h: HeroState in s.heroes:
@@ -1736,11 +1750,19 @@ func _trigger_ctx(s: GameState, t: Dictionary, src: Dictionary) -> Dictionary:
 	var card: CardDef = src["card"]
 	if str(t["when"]) == "DISCARDED":
 		return _ctx_of(src) if JsonUtil.as_int(t.get("player", -1), -1) == slot else {}
+	if str(t["when"]) == "RINGED_OUT":
+		# "Whenever an Opponent's Hero is ringed out, they take …": LAST is that hero.
+		var out_hero: HeroState = s.hero(str(t.get("to", "")))
+		if out_hero == null or out_hero.is_ko() or s.team_of(out_hero.owner) == s.team_of(slot):
+			return {}
+		var rung: Dictionary = _ctx_of(src)
+		rung["last"] = [out_hero.id]
+		return rung
 	var who: HeroState = s.hero(str(t.get("by" if str(t["when"]) == "DEALT" else "to", "")))
 	if who == null or who.is_ko() or who.is_hidden() or who.owner != slot or (on != null and on != who):
 		return {}
 	return {"player": slot, "hero": who.id, "card": card.id, "stage": "",
-		"hit": {"by": t.get("by", ""), "to": t.get("to", ""), "team": t.get("team", -1), "phase": t.get("phase", "")}}
+		"hit": {"by": t.get("by", ""), "to": t.get("to", ""), "team": t.get("team", -1), "phase": t.get("phase", ""), "far": t.get("far", 99)}}
 
 
 ## An OPTIONAL line that fires by itself, as a question: where a hero or a hex is picked anyway, "no" is one of the
@@ -2371,10 +2393,19 @@ func first_error(s: GameState, ctx: Dictionary, e: FxEffect) -> String:
 	for a: Dictionary in e.actions:
 		var err: String = str(_needed_choice(s, ctx, e, a, null).get("error", ""))
 		if not err.is_empty():
+			break_reach(ctx)
 			return err
+		# "+2 Range …; an Opponent's Hero in Range …": what comes after is asked with the range it will have then.
+		if str(a["verb"]) == "BUFF" and str(a["target"]) == "SELF" and JsonUtil.as_strings(a["args"])[0] == "RNG":
+			ctx["longer"] = JsonUtil.as_int(ctx.get("longer", 0)) + JsonUtil.as_strings(a["args"])[1].to_int()
 		if str(a["verb"]) == "PICK_CORE":
 			break
+	break_reach(ctx)
 	return ""
+
+
+static func break_reach(ctx: Dictionary) -> void:
+	ctx.erase("longer")
 
 
 ## Runs the effect's actions from `start`. `chosen` maps action index -> the player's answer.
@@ -2877,6 +2908,29 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		"GO_HOME":
 			if me == null or not me.is_on_map():
 				return {"error": "your hero is not on the map"}
+			if engine.held(s, me):
+				return {"error": "no card or ability can move it this turn"}
+		"UNLOCK_STAGE":
+			var shut_ones: Array = engine.locked_stages(s).map(func(st: StageState) -> Variant: return Hex.to_json(st.center))
+			if shut_ones.is_empty():
+				return {"error": "no stage to unlock"}
+			if shut_ones.size() > 1:
+				return {"player": player, "kind": "hex", "options": shut_ones, "prompt": "Which stage"}
+		"MOVE_PAIR":
+			if me == null or not me.is_on_map() or engine.held(s, me):
+				return {"error": "your hero cannot be moved"}
+			var pulled: Array = _hero_options(s, ctx, e, target, verb)
+			if pulled.is_empty():
+				return {"error": "no hero to target"}
+			if pulled.size() > 1:
+				return {"player": player, "kind": "hero", "options": pulled, "prompt": "Which hero moves with yours"}
+		"PAIR_DIR":
+			var dragged: HeroState = s.hero(args[0])
+			if dragged == null or not dragged.is_on_map() or me == null:
+				return {}
+			return {"player": player, "kind": "option", "hero": dragged.id,
+				"options": ["Away from your hero", "Right", "Down-right", "Down-left", "Left", "Up-left", "Up-right"],
+				"prompt": "Which way do %s and %s move?" % [engine.hero_name(me), engine.hero_name(dragged)]}
 		"WALL_LINE":
 			var most_walls: int = JsonUtil.as_int(ctx.get("count", 0))
 			var ground: Array = _wall_options(s, ctx, e) if most_walls > 0 else []
@@ -3162,7 +3216,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 				return {"error": "no card to play for free"}
 			return {"player": player, "kind": "card", "options": options, "prompt": "Play a card for free"}
 		"SWAP":
-			var options: Array = _hero_options(s, ctx, e, "FRIENDLY")
+			var options: Array = _hero_options(s, ctx, e, "FRIENDLY", verb) if not engine.held(s, me) else []
 			if args.has("ENGAGED"):
 				options = options.filter(func(id: Variant) -> bool: return _engaged(s, s.hero(str(id))))
 			if options.is_empty():
@@ -3198,6 +3252,11 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 		"TERRAIN":
 			if Terrain.parse(args[0]) == Terrain.Type.NONE:
 				return {"error": "unknown terrain"}
+			if args.has("PICK"):
+				var grounds: Array = _face_up_stages(s)
+				if grounds.is_empty():
+					return {"error": "no face-up stage"}
+				return {"player": player, "kind": "hex", "options": grounds, "prompt": "Which stage"} if grounds.size() > 1 else {}
 			# ENEMY (DQ2): a stage an opponent's hero of this battle stands on; with none the card is still played
 			# and the terrain part does nothing. With several such stages the player picks.
 			if args.has("ENEMY"):
@@ -3916,6 +3975,52 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if hidden.is_empty():
 				return "no face-down stage in range"
 			engine.reveal_stage(s, s.stage_at(JsonUtil.as_hex(answer if answer != null else hidden[0])), me)
+		"UNLOCK_STAGE":
+			var shut_ones: Array[StageState] = engine.locked_stages(s)
+			if shut_ones.is_empty():
+				return "no stage to unlock"
+			engine.unlock_stage(s, s.stage_at(JsonUtil.as_hex(answer)) if answer != null else shut_ones[0], str(ctx.get("card", "")))
+			return ""
+		"MOVE_PAIR":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				return _hand_on(s, ctx, e, a, [{"verb": "PAIR_DIR", "target": "", "args": PackedStringArray([h.id, args[0]])}])
+			return ""
+		"PAIR_DIR":
+			var dragged: HeroState = s.hero(args[0])
+			if dragged == null or me == null or answer == null:
+				return ""
+			var way: int = JsonUtil.as_int(answer) - 1
+			if way < 0:
+				way = Hex.direction_towards(me.hex, dragged.hex)
+			var ends: Array[Vector2i] = engine.move_pair(s, me, dragged, way, args[1].to_int())
+			# The one in front lands first, so the other finds its hex free.
+			if ends[0] == dragged.hex:
+				_put_hero(s, dragged, ends[1], s.team_of(player))
+				_put_hero(s, me, ends[0], s.team_of(player))
+			else:
+				_put_hero(s, me, ends[0], s.team_of(player))
+				_put_hero(s, dragged, ends[1], s.team_of(player))
+			return ""
+		"WALL_STAGE":
+			var ringed: StageState = s.stage_at(me.hex) if me != null and me.is_on_map() else null
+			if ringed == null:
+				return ""
+			var ring := WallState.new()
+			ring.id = engine.free_wall_id(s)
+			ring.kind = "ring"
+			ring.until_ko = PackedStringArray([me.id])
+			for h: HeroState in s.heroes_on_stage(ringed):
+				if not s.same_team(h, me):
+					ring.until_ko.append(h.id)
+			var room: Array = _wall_options(s, {"hero": "", "player": player}, FxEffect.new())
+			for at: Vector2i in Hex.ring(ringed.center, 2):
+				if room.any(func(v: Variant) -> bool: return JsonUtil.as_hex(v) == at):
+					ring.hexes.append(at)
+			if not ring.hexes.is_empty():
+				s.walls.append(ring)
+				s.event("wall", {"id": ring.id, "hex": Hex.to_json(ring.hexes[0]), "hexes": ring.hexes.map(func(x: Vector2i) -> Variant: return Hex.to_json(x)),
+					"card": ctx.get("card", ""), "ring": ringed.id})
+			return ""
 		"SHOW_HAND":
 			var shows: int = engine.other_slot(s, player)
 			var open_hand: Array = []
@@ -4195,6 +4300,10 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				n = 0
 				if me != null and in_battle >= 0 and in_battle < s.battles.size():
 					n = JsonUtil.as_int(JsonUtil.as_dict(s.battles[in_battle].get("took", {})).get(me.id, 0))
+			# MORE <n> GRAVE {Tag} <k>: "If you have at least k {Tag} cards in your graveyard, they take … instead."
+			var more: int = args.find("MORE")
+			if more >= 0 and more + 4 < args.size() and grave_count(s, player, args[more + 3]) >= args[more + 4].to_int():
+				n += args[more + 1].to_int()
 			# TRUE: "this damage cannot be blocked" (no damage modifiers).
 			var unblockable: bool = args.has("TRUE")
 			# QUIET: "This DMG doesn't trigger Assists or Equipment."
@@ -4363,6 +4472,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				return "knockback needs a hero"
 			var towards: bool = args.size() > 1 and args[1] == "TOWARDS"
 			for h: HeroState in _targets(s, ctx, e, target, answer):
+				if engine.held(s, h):
+					continue
 				# RANDOM: each hero its own direction, drawn by lot ("in a random direction").
 				if args.has("RANDOM"):
 					engine.knockback(s, h, s.random_int(6), args[0].to_int(), -1)
@@ -4450,6 +4561,9 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					if answer != null and _same_option(f, answer):
 						at_hex = f
 				under = s.stage_at(JsonUtil.as_hex(at_hex))
+			if args.has("PICK"):
+				var grounds: Array = _face_up_stages(s)
+				under = s.stage_at(JsonUtil.as_hex(answer if answer != null else grounds[0])) if not grounds.is_empty() else null
 			if under == null:
 				return "your hero is not on a stage"
 			var puts: Terrain.Type = Terrain.parse(args[0])
@@ -4725,6 +4839,10 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 			var for_hero: HeroState = s.hero(str(ctx.get("card_hero", "")))
 			if for_hero != null:
 				out.append(for_hero)
+		"HITTER":
+			var hitter: HeroState = s.hero(str(JsonUtil.as_dict(ctx.get("hit", {})).get("by", "")))
+			if hitter != null and not hitter.is_ko():
+				out.append(hitter)
 		"LAST":
 			for id: Variant in JsonUtil.as_array(ctx.get("last", [])):
 				var last: HeroState = s.hero(str(id))
@@ -4870,6 +4988,18 @@ func _richest_owner(s: GameState, pool: Array[HeroState], by: String = "MOST_ENE
 	return best if not tie else -1
 
 
+## REACHED_BY {Name}: is the hero in the range of the player's hero called that? True when the words say nothing of it.
+func _in_reach_of(s: GameState, ctx: Dictionary, h: HeroState) -> bool:
+	var name: String = str(ctx.get("reached_by", ""))
+	return name.is_empty() or s.heroes_of(JsonUtil.as_int(ctx.get("player", 0))).any(func(o: HeroState) -> bool:
+		return o.is_on_map() and not o.is_hidden() and engine.hero_is(s, o, name) and engine.in_range(s, o, h))
+
+
+## The middles of the stages that lie face up and are not claimed.
+func _face_up_stages(s: GameState) -> Array:
+	return s.stages.filter(func(st: StageState) -> bool: return st.placed and st.revealed and not st.is_claimed()).map(func(st: StageState) -> Variant: return Hex.to_json(st.center))
+
+
 ## Ids of heroes a chooser may pick for ENEMY / FRIENDLY (in range when the effect says so).
 func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, verb: String = "") -> Array:
 	var out: Array = []
@@ -4893,6 +5023,8 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 			continue
 		if verb == "STEAL_CORE" and h.cores.is_empty():
 			continue
+		if (verb == "SWAP" or verb == "MOVE_PAIR") and engine.held(s, h):
+			continue
 		if verb == "REMOVE_EQUIP" and engine.removable_equipment(h, str(ctx.get("equip", ""))).is_empty():
 			continue
 		# Rewind: only a hero that can be put back (it was on the table as the turn began and has moved).
@@ -4910,7 +5042,9 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 		if reach > 0:
 			if me == null or not engine.within(me, h, reach):
 				continue
-		elif e.range and (me == null or not engine.in_range(s, me, h)) and not (target == "SELF_OR_FRIENDLY" and h == me):
+		elif not _in_reach_of(s, ctx, h):
+			continue
+		elif e.range and (me == null or not engine.within(me, h, engine.stat(s, me, "rng") + JsonUtil.as_int(ctx.get("longer", 0)))) and not (target == "SELF_OR_FRIENDLY" and h == me):
 			continue
 		if not _narrowed(s, ctx, h):
 			continue
@@ -4929,7 +5063,7 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 ## stop. With no room at the other end a Zipper is a hex like any other.
 func _move_options(s: GameState, h: HeroState, steps: int) -> Array:
 	var out: Array = []
-	if not h.is_on_map():
+	if not h.is_on_map() or engine.held(s, h):
 		return out
 	var zips: Dictionary[Vector2i, Vector2i] = engine.zipper_links(s)
 	var seen: Dictionary[Vector2i, bool] = {h.hex: true}
@@ -5034,7 +5168,7 @@ func _core_limit(s: GameState, ctx: Dictionary, me: HeroState) -> int:
 ## Free hexes next to `friend` that `me` could stand on (JOIN).
 func _join_hexes(s: GameState, me: HeroState, friend: HeroState) -> Array:
 	var out: Array = []
-	if me == null or friend == null or not friend.is_on_map():
+	if me == null or friend == null or not friend.is_on_map() or engine.held(s, me):
 		return out
 	var gap: int = 1 + (1 if me.big else 0) + (1 if friend.big else 0)
 	for a: Vector2i in Hex.ring(friend.hex, gap):

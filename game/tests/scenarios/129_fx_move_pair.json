@@ -1,0 +1,14 @@
+{
+  "name": "fx MOVE_PAIR (2026-12-29): the hero and an enemy in range go the same way, each until something is in its way",
+  "steps": [
+    {"setup":{"seed":1}},
+    {"move":{"type":"mulligan","player":0,"keep":true}},
+    {"move":{"type":"mulligan","player":1,"keep":true}},
+    {"set":{"phase":"postroll","heroes.p0:TA-001.zone":"map","heroes.p0:TA-001.hex":[4,8],"heroes.p1:TB-001.zone":"map","heroes.p1:TB-001.hex":[5,8],"players.p0.hand":["TG-021"],"players.p0.energy":5,"initiative":0}},
+    {"move":{"type":"select","player":0,"hero":"p0:TA-001","roll":false}},
+    {"move":{"type":"select","player":1,"hero":"p1:TB-001","roll":false}},
+    {"move":{"type":"play_card","player":0,"card":"TG-021","hero":"p0:TA-001"}},
+    {"move":{"type":"choose","player":0,"value":1}},
+    {"expect":{"heroes.p0:TA-001.hex":[7,8],"heroes.p1:TB-001.hex":[8,8],"players.p0.hand":[]}}
+  ]
+}

@@ -724,6 +724,20 @@ What waits for a later card (`NEXT_CARD … OTHER`, `COST … OTHER`) goes when 
 | `PASSIVE: HAND_FIRST SELF` | "When X would take DMG, discard 1 card for each DMG instead. If you don't have enough cards, discard your hand and X is KO'd." The player picks the cards; DMG taken and dealt less or more is counted before. No HP is lost, so nothing that watches for DMG sees it. A KO by a card's own word (`KO`) is no DMG |
 | `STATUS SELF NO_POINT TURN` next to `FLEE` | on points, the ring-out after the battle is no point for the other side |
 
+**On the map.**
+
+| words | effect |
+|---|---|
+| `UNLOCK_STAGE` | "Unlock a Stage." A face-up, unclaimed one the player picks: its whole glass breaks and the Energy in it is lost, a lock and a curse on it end, a terrain a card put there goes and its own is back, and what its card asks before Energy goes in (`ENERGY_NEEDS`) is off for the match. Its other text stays |
+| `TERRAIN <T> PICK` | "The Terrain of a Stage becomes …": any face-up, unclaimed stage |
+| `MOVE_PAIR ENEMY n` | "Your Hero and an Opponent's Hero in Range move n spaces in the same direction." The player picks the hero, then the direction (first option: straight away from its own hero). They go a hex at a time together; the one that has a wall, a hero or the map's edge before it stays there, and nobody falls off |
+| `STATUS ENEMY HELD TURN` | "cards and abilities can't move them this turn": no move, swap, teleport or knockback by a card; the knockback of a battle still moves it. It cannot be picked by words that would move it |
+| `BUFF SELF RNG n; … RANGE …` | "+n Range until the end of the Preroll Phase; an Opponent's Hero in Range …": whether the card may be played already counts the range the line itself gives |
+| `BATTLE IF FACE_OFF: WALL_STAGE` | "If your Hero and exactly 1 Opponent's Hero are the only Heroes on the same Stage, place Walls all around that Stage. They stay until one of these Heroes is KO'd." The 12 hexes round the stage; one with a hero, a stage, a wall, a Core or a companion on it gets none |
+| `RINGED_OUT: DAMAGE LAST n` | a card in play, "Whenever an Opponent's Hero is ringed out, they take n DMG." LAST is that hero; the DMG is on top of the ring-out's own |
+| `HURT IF FOR {Name} AND BY_OPP AND HIT_WITHIN n: DAMAGE HITTER k` | "Whenever an Opponent's Hero up to n spaces away deals DMG to Name, that Hero takes k DMG." The distance is the one as the hit landed; HITTER is the hero that dealt it |
+| `DAMAGE ENEMY n REACHED_BY {Name} MORE k GRAVE {Tag} m` | "an Opponent's Hero in Name's Range takes n DMG. If you have at least m {Tag} cards in your graveyard, they take n + k instead." |
+
 <!-- dq4 -->
 
 ## Choices

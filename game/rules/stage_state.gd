@@ -24,6 +24,8 @@ var terrain_override_until: int = -1
 ## The last turn the stage is locked (LOCK_STAGE, DQ2: heroes on it can't Roll, can't be in a battle, and no Energy
 ## goes into it); -1 when it is not.
 var locked_until: int = -1
+## What the stage's card asks before Energy goes into it (ENERGY_NEEDS) is off for the rest of the match (UNLOCK_STAGE).
+var opened: bool = false
 ## The team whose card cursed the stage for the rest of the match (no Battle Phase cards for the other teams'
 ## heroes standing on it); -1 when none.
 var cursed_by: int = -1
@@ -81,6 +83,8 @@ func to_dict() -> Dictionary:
 		"cursed_by": cursed_by,
 		"progress": _slots_dict(progress),
 	}
+	if opened:
+		out["opened"] = true
 	if not glass_hero.is_empty() or glass_broken:
 		out["glass"] = {"hero": glass_hero, "until": glass_until, "broken": glass_broken, "energy": _slots_dict(glass_energy)}
 	return out
@@ -106,6 +110,7 @@ static func from_dict(d: Dictionary) -> StageState:
 	s.terrain_override_until = JsonUtil.as_int(d.get("terrain_override_until", -1), -1)
 	s.locked_until = JsonUtil.as_int(d.get("locked_until", -1), -1)
 	s.cursed_by = JsonUtil.as_int(d.get("cursed_by", -1), -1)
+	s.opened = JsonUtil.as_bool(d.get("opened", false))
 	s.claimed_by = JsonUtil.as_int(d.get("claimed_by", -1), -1)
 	s.claimed_heroes = JsonUtil.as_strings(d.get("claimed_heroes", []))
 	s.terrain_until_turn = JsonUtil.as_int(d.get("terrain_until_turn", -1), -1)

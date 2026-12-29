@@ -84,6 +84,20 @@ const CARDS: Array = [
 		"stats": {"hp": 12, "dmg": 3, "pwr": 3000, "rng": 3, "kb": 2}, "fx": "PASSIVE: HAND_FIRST SELF"},
 	{"id": "TV-074", "name": "Way Out", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "BATTLE: STATUS SELF FLEE TURN; STATUS SELF NO_POINT TURN"},
+	# On the map.
+	{"id": "TV-080", "name": "Open Up", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: UNLOCK_STAGE"},
+	{"id": "TV-081", "name": "Mudslide", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: TERRAIN Mud PICK"},
+	{"id": "TV-082", "name": "Come Along", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: MOVE_PAIR ENEMY 3"},
+	{"id": "TV-083", "name": "Threads", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PREROLL RANGE: BUFF SELF RNG 2; STATUS ENEMY NO_ROLL TURN; STATUS LAST HELD TURN"},
+	{"id": "TV-084", "name": "Arena", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF FACE_OFF: WALL_STAGE"},
+	{"id": "TV-085", "name": "Swat", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"], "fx": "RINGED_OUT: DAMAGE LAST 1"},
+	{"id": "TV-086", "name": "Thorns", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "HURT IF FOR {Alpha} AND BY_OPP AND HIT_WITHIN 2: DAMAGE HITTER 1"},
+	{"id": "TV-087", "name": "Snipe", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "POSTROLL ONCE OPTIONAL: COST_DISCARD 1; DAMAGE ENEMY 1 REACHED_BY {Bravo} MORE 1 GRAVE {Sword} 2"},
+	{"id": "TV-088", "name": "Shove", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: KNOCKBACK ENEMY 2"},
+	{"id": "TV-089", "name": "Gate", "type": "Stage", "color": "None", "cost": 0, "traits": ["General"], "fx": "PASSIVE: ENERGY_NEEDS 2"},
 ]
 
 
@@ -719,3 +733,164 @@ func test_ringed_out_by_its_own_card_gives_no_point() -> void:
 	assert_eq(s.hero(ALPHA).zone, HeroState.ZONE_STRIP)
 	assert_eq(s.points_of(1), 0)
 	assert_eq(s.pending.size(), 0)
+
+
+# --- S4: on the map ------------------------------------------------------------------------------
+
+func test_a_stage_is_unlocked() -> void:
+	var s: GameState = _state()
+	assert_ne(_play(s, 0, "TV-080", ALPHA), "")
+	var gate: StageState = _stage(s, "TV-089", Hex.offset_to_axial(3, 5))
+	assert_eq(engine.energy_needs(gate), 2)
+	var plain: StageState = _stage(s, "TS-003", Hex.offset_to_axial(11, 5))
+	assert_eq(_play(s, 0, "TV-080", ALPHA), "", "one that is locked: no question")
+	assert_eq(engine.energy_needs(gate), 1)
+	assert_false(plain.opened)
+	plain.locked_until = s.turn + 1
+	plain.cursed_by = 1
+	plain.terrain_override = "Mud"
+	assert_eq(_play(s, 0, "TV-080", ALPHA), "")
+	assert_eq(plain.locked_until, -1)
+	assert_eq(plain.cursed_by, -1)
+	assert_eq(plain.terrain_override, "")
+	assert_true(StageState.from_dict(plain.to_dict()).opened)
+
+
+func test_the_glass_of_an_unlocked_stage_breaks() -> void:
+	var s: GameState = _state()
+	var st: StageState = _stage(s, "TS-003", s.hero(ECHO).hex)
+	st.terrain_override = "Mirror"
+	engine._step_on_glass(s, s.hero(ECHO))
+	st.glass_energy[1] = 3
+	assert_eq(_play(s, 0, "TV-080", ALPHA), "")
+	assert_eq(st.glass_energy.size(), 0)
+	assert_eq(st.progress_of(1), 0)
+	assert_eq(_events(s, "glass_broken").size(), 1)
+	assert_null(engine.glass_under(s, s.hero(ECHO)))
+
+
+func test_any_face_up_stage_turns_to_mud() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	_stage(s, "TS-003", Hex.offset_to_axial(3, 5), false)
+	assert_ne(_play(s, 0, "TV-081", ALPHA), "")
+	var a: StageState = _stage(s, "TS-003", Hex.offset_to_axial(11, 5))
+	var b: StageState = _stage(s, "TS-003", Hex.offset_to_axial(11, 11))
+	assert_eq(_play(s, 0, "TV-081", ALPHA), "")
+	assert_eq(_choose(s, 0, Hex.to_json(b.center)), "")
+	assert_eq(engine.stage_terrain(b), Terrain.Type.MUD)
+	assert_ne(engine.stage_terrain(a), Terrain.Type.MUD)
+
+
+func test_two_heroes_move_the_same_way() -> void:
+	var s: GameState = _state()
+	_near(s, ECHO, ALPHA, 0)
+	var a: Vector2i = s.hero(ALPHA).hex
+	assert_eq(_play(s, 0, "TV-082", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]).size(), 7)
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(s.hero(ALPHA).hex, a + Hex.DIRECTIONS[0] * 3)
+	assert_eq(s.hero(ECHO).hex, a + Hex.DIRECTIONS[0] * 4)
+	# A wall in front of the first stops it, and the other behind it.
+	var t: GameState = _state()
+	_near(t, ECHO, ALPHA, 0)
+	var w := WallState.new()
+	w.id = "wall:1"
+	w.hexes = [a + Hex.DIRECTIONS[0] * 3]
+	t.walls.append(w)
+	assert_eq(_play(t, 0, "TV-082", ALPHA), "")
+	assert_eq(_choose(t, 0, 0), "")
+	assert_eq(t.hero(ECHO).hex, a + Hex.DIRECTIONS[0] * 2)
+	assert_eq(t.hero(ALPHA).hex, a + Hex.DIRECTIONS[0])
+
+
+func test_held_by_threads() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	_near(s, ECHO, ALPHA, 0, 5)
+	assert_eq(_play(s, 0, "TV-083", ALPHA), "", "in range with the 2 it gets")
+	assert_true(s.hero(ECHO).has_status("no_roll"))
+	var at: Vector2i = s.hero(ECHO).hex
+	assert_eq(_play(s, 0, "TV-088", ALPHA), "")
+	assert_eq(s.hero(ECHO).hex, at)
+	assert_eq(s.pending_knockbacks.size(), 0)
+	engine._set_phase(s, GameState.PHASE_POSTROLL)
+	assert_eq(engine.stat(s, s.hero(ALPHA), "rng"), 3, "until the Preroll phase ends")
+	assert_ne(_play(s, 0, "TV-082", ALPHA), "", "out of range, and held")
+	# Farther than that: not even with it.
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	_near(t, ECHO, ALPHA, 0, 6)
+	assert_ne(_play(t, 0, "TV-083", ALPHA), "")
+
+
+func test_a_battle_still_knocks_a_held_hero_back() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	s.hero(ECHO).statuses["held"] = s.turn
+	var at: Vector2i = s.hero(ECHO).hex
+	_stronger(s, ALPHA)
+	_fight(s)
+	assert_ne(s.hero(ECHO).hex, at)
+
+
+func test_walls_round_the_stage_until_one_falls() -> void:
+	var s: GameState = _state()
+	_stage(s, "TS-003", s.hero(ALPHA).hex)
+	_battle(s)
+	assert_eq(_play(s, 0, "TV-084", ALPHA), "")
+	assert_eq(s.walls.size(), 1)
+	assert_eq(s.walls[0].hexes.size(), 12)
+	assert_eq(s.walls[0].kind, "ring")
+	assert_eq(WallState.from_dict(s.walls[0].to_dict()).until_ko, PackedStringArray([ALPHA, ECHO]))
+	engine._expire_walls(s)
+	assert_eq(s.walls.size(), 1)
+	engine.hero_damage(s, s.hero(ECHO), 20)
+	assert_eq(s.walls.size(), 0)
+	# A third hero on the stage: nothing.
+	var t: GameState = _state()
+	_stage(t, "TS-003", t.hero(ALPHA).hex)
+	_battle(t, PackedStringArray([BRAVO]))
+	assert_eq(_play(t, 0, "TV-084", ALPHA), "")
+	assert_eq(t.walls.size(), 0)
+
+
+func test_a_ringed_out_opponent_takes_one_more() -> void:
+	var s: GameState = _state()
+	s.player(0).assists.append("TV-085")
+	s.player(1).assists.append("TV-085")
+	_hand(s, 1, [])
+	engine.ring_out(s, s.hero(ECHO), "test", 0)
+	engine._continue(s)
+	assert_eq(s.hero(ECHO).hp, 8, "1 for the ring-out and 1 more")
+	assert_eq(_told(s, "TV-085"), 1, "not its own side's")
+
+
+func test_a_hit_from_close_by_costs_the_hitter() -> void:
+	for far: int in [2, 3]:
+		var s: GameState = _state()
+		s.player(0).assists.append("TV-086")
+		_near(s, ECHO, ALPHA, 0, far)
+		engine.hero_damage(s, s.hero(ALPHA), 2, false, ECHO)
+		engine._continue(s)
+		assert_eq(s.hero(ECHO).hp, 9 if far == 2 else 10, "%d away" % far)
+	var t: GameState = _state()
+	t.player(0).assists.append("TV-086")
+	_near(t, BRAVO, ALPHA, 1)
+	_near(t, ECHO, ALPHA, 0)
+	engine.hero_damage(t, t.hero(BRAVO), 2, false, ECHO)
+	engine._continue(t)
+	assert_eq(t.hero(ECHO).hp, 10, "Alpha was not the one hit")
+
+
+func test_dmg_in_a_friends_range() -> void:
+	for swords: int in [0, 1]:
+		var s: GameState = _state()
+		s.player(0).assists.append("TV-087")
+		_put(s, ECHO, 8, 2)
+		_put(s, FOXTROT, 8, 9)
+		_put(s, BRAVO, 8, 3)
+		s.player(0).graveyard = PackedStringArray(["TV-008"].slice(0, swords))
+		_hand(s, 0, ["TV-008"])
+		var a: Dictionary = engine.fx.usable_abilities(s, 0).filter(func(x: Dictionary) -> bool: return str(x["card"]) == "TV-087")[0]
+		assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": a["hero"], "card": a["card"], "index": a["index"]})), "")
+		assert_eq(s.pending.size(), 0, "only Echo is in Bravo's range")
+		assert_eq(s.hero(ECHO).hp, 8 if swords == 1 else 9, "the discarded card counts")
+		assert_eq(s.hero(FOXTROT).hp, 10)

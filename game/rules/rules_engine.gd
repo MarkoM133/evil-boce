@@ -1572,6 +1572,8 @@ func pick_core(s: GameState, h: HeroState, c: CoreState, touched: bool = true) -
 func rewind_error(s: GameState, h: HeroState) -> String:
 	if h == null or h.is_ko():
 		return "no hero to put back"
+	if held(s, h):
+		return "no card or ability can move it this turn"
 	if h.is_hidden():
 		return "the hero is hidden"
 	var was: Dictionary = s.turn_snapshot.get(h.id, {})
@@ -2540,6 +2542,56 @@ func core_move_error(s: GameState, c: CoreState, a: Vector2i) -> String:
 	if not s.map().contains(a):
 		return "not on the map"
 	return _core_spot_error(s, c, a, -1)
+
+
+## "Cards and abilities can't move them this turn" (STATUS … HELD): a battle's knockback still does.
+func held(s: GameState, h: HeroState) -> bool:
+	return h != null and has_status(s, h, "held")
+
+
+## The stages UNLOCK_STAGE can do something about: face up, not claimed, with whole glass, a lock, a curse, a terrain a
+## card put there, or a card that asks for more before Energy goes in.
+func locked_stages(s: GameState) -> Array[StageState]:
+	var out: Array[StageState] = []
+	for st: StageState in s.stages:
+		if st.placed and st.revealed and not st.is_claimed() and (whole_glass(st) or st.locked_until >= s.turn or st.cursed_by >= 0 \
+				or not st.terrain_override.is_empty() or energy_needs(st) > 1):
+			out.append(st)
+	return out
+
+
+## UNLOCK_STAGE: the glass breaks (Energy in it is lost), what a card put on the stage ends, its own terrain is back, and
+## it may be filled like any other for the rest of the match. Its other text stays.
+func unlock_stage(s: GameState, st: StageState, card: String = "") -> void:
+	if glass_holder(s, st) != null:
+		break_glass(s, st, "unlocked")
+	st.terrain_override = ""
+	st.terrain_override_until = -1
+	if stage_terrain(st) == Terrain.Type.MIRROR:
+		st.glass_broken = true
+	st.locked_until = -1
+	st.cursed_by = -1
+	st.opened = true
+	s.event("stage_unlocked", {"stage": st.id, "card": card})
+
+
+## MOVE_PAIR: both heroes go up to n hexes the same way, a hex at a time together; one that has something in its way (a
+## wall, a hero, the edge of the map) stays there. The one in front goes first, so they never block each other.
+func move_pair(s: GameState, a: HeroState, b: HeroState, dir: int, n: int) -> Array[Vector2i]:
+	var step: Vector2i = Hex.DIRECTIONS[dir]
+	var from: Array[Vector2i] = [a.hex, b.hex]
+	var ends: Array[Vector2i] = [a.hex, b.hex]
+	var order: Array[HeroState] = [a, b]
+	if Hex.distance(a.hex + step * 50, b.hex) < Hex.distance(b.hex + step * 50, a.hex):
+		order = [b, a]
+	for _i: int in n:
+		for h: HeroState in order:
+			if s.is_free(h.hex + step, h.big, h):
+				h.hex += step
+	ends = [a.hex, b.hex]
+	a.hex = from[0]
+	b.hex = from[1]
+	return ends
 
 
 func shuffle(s: GameState, arr: PackedStringArray) -> void:
@@ -3770,6 +3822,9 @@ func _count_damage(s: GameState, h: HeroState, took: int, by: String, by_team: i
 	if not quiet:
 		var hit: Dictionary = {"by": by if source != null and source != h else "", "to": h.id, "team": _team_behind(s, h, by, by_team)}
 		if source != null and source != h:
+			# How far apart they were as it landed: by the time the cards in play answer, one of them may have flown.
+			if source.is_on_map() and h.is_on_map():
+				hit["far"] = Hex.distance(source.hex, h.hex) - (1 if source.big else 0) - (1 if h.big else 0)
 			_note_trigger(s, "DEALT", hit)
 		_note_trigger(s, "HURT", hit)
 
@@ -4010,6 +4065,11 @@ func knock_out(s: GameState, h: HeroState) -> void:
 		fell["cores"] = held
 	s.event("ko", fell)
 	_release_stunned_by(s, h)
+	# Walls that stand until one of two heroes is KO'd.
+	for i: int in range(s.walls.size() - 1, -1, -1):
+		if s.walls[i].until_ko.has(h.id):
+			s.event("wall_gone", {"id": s.walls[i].id, "why": "ko"})
+			s.walls.remove_at(i)
 	# "If you KO an Opponent's Hero this turn, search your deck …": asked once what is under way is over.
 	for i: int in range(s.turn_mods.size() - 1, -1, -1):
 		var m: Dictionary = s.turn_mods[i]
@@ -4078,6 +4138,7 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 	if miss:
 		out["miss"] = true
 	s.event("ring_out", out)
+	_note_trigger(s, "RINGED_OUT", {"to": h.id})
 	_release_stunned_by(s, h)
 	# "If an Opponent's Hero is ringed out in this Battle Phase, draw 1 card": once, for whoever armed it.
 	if s.phase == GameState.PHASE_BATTLE:
@@ -5188,7 +5249,7 @@ func energy_stages(s: GameState, slot: int) -> Array[StageState]:
 func energy_needs(st: StageState) -> int:
 	var card: CardDef = catalog.get_card(st.card_id) if st.revealed else null
 	var e: FxEffect = _effect_with(card, "ENERGY_NEEDS") if card != null else null
-	if e == null:
+	if e == null or st.opened:
 		return 1
 	for a: Dictionary in e.actions:
 		if str(a["verb"]) == "ENERGY_NEEDS":
