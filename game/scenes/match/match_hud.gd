@@ -6604,7 +6604,7 @@ func _note_rings(heard: Array[Dictionary]) -> void:
 				var h: HeroState = state.hero(str(e.get("hero", "")))
 				if h == null:
 					continue
-				var mod: int = engine.fx.damage_mod(state, h)
+				var mod: int = engine.fx.damage_mod(state, h, JsonUtil.as_int(state.ring_out_by.get(h.id, -1), -1))
 				var man: Dictionary = {"hero": h.id, "owner": h.owner, "hp": h.hp, "top": engine.max_hp(state, h),
 					"amount": maxi(RulesEngine.RING_OUT_DAMAGE + mod, RulesEngine.MIN_HIT if mod < 0 else 0), "how": "", "card": "", "auto": false,
 					"miss": JsonUtil.as_bool(e.get("miss", false)), "by_team": JsonUtil.as_int(state.ring_out_by.get(h.id, -1), -1)}

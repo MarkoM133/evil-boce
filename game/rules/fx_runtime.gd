@@ -619,12 +619,66 @@ func _teleport_options(s: GameState, me: HeroState, who: HeroState, arg: String)
 	return out
 
 
+## Free hexes for SELF right next to another friendly hero on the map with the tag (TELEPORT SELF BESIDE), from the
+## start zone too.
+func _beside_options(s: GameState, me: HeroState, tag: String) -> Array:
+	var out: Array = []
+	if me == null or me.is_ko() or me.is_hidden():
+		return out
+	for h: HeroState in s.heroes:
+		if h == me or not h.is_on_map() or not s.same_team(h, me) or not engine.hero_is(s, h, tag):
+			continue
+		var far: int = 1 + (1 if me.big else 0) + (1 if h.big else 0)
+		for a: Vector2i in Hex.spiral(h.hex, far):
+			var hex: Array = Hex.to_json(a)
+			if Hex.distance(a, h.hex) == far and s.is_free(a, me.big, me) and not out.has(hex):
+				out.append(hex)
+	return out
+
+
+## The different Evolutions in the player's graveyard that hero of theirs could be given now, newest first.
+func _grave_evolutions(s: GameState, player: int, who: String) -> Array:
+	var h: HeroState = _heir(s, null, player, who)
+	if h == null:
+		return []
+	return _grave_cards(s, player).filter(func(cid: String) -> bool:
+		var c: CardDef = engine.catalog.get_card(cid)
+		return c != null and c.type == "Evolution" and engine.evolve_error(s, h, c).is_empty())
+
+
+## Energy of the player's opponents in all the stages nobody has claimed, the part that waits in the glass too.
+func _opp_energy(s: GameState, player: int) -> int:
+	var n: int = 0
+	for st: StageState in s.stages:
+		n += _drain_all(s, st, player, false)
+	return n
+
+
+## Takes that energy out of one stage (`take` false: only counts it). A claimed stage keeps what it has.
+func _drain_all(s: GameState, st: StageState, player: int, take: bool = true) -> int:
+	var n: int = 0
+	if st.is_claimed():
+		return 0
+	for p: PlayerState in s.players:
+		if s.team_of(p.slot) == s.team_of(player):
+			continue
+		n += st.progress_of(p.slot) + st.glass_energy_of(p.slot)
+		if take:
+			st.progress.erase(p.slot)
+			st.glass_energy.erase(p.slot)
+	return n
+
+
 func _put_hero(s: GameState, who: HeroState, to: Vector2i, team: int) -> void:
-	if who == null or to == who.hex:
+	if who == null or (to == who.hex and who.is_on_map()):
 		return
 	var was: StageState = engine.begin_move(s, who)
+	var out: Dictionary = {"hero": who.id, "hex": Hex.to_json(to), "by": "fx"}
+	if not who.is_on_map():
+		out["from"] = who.zone
+		who.zone = HeroState.ZONE_MAP
 	who.hex = to
-	s.event("moved", {"hero": who.id, "hex": Hex.to_json(to), "by": "fx"})
+	s.event("moved", out)
 	engine.arrive(s, who)
 	engine.land_on_cores(s, who)
 	engine.end_move(s, who, was, team)
@@ -732,6 +786,8 @@ static func _narrow(ctx: Dictionary, args: PackedStringArray, verb: String = "")
 	ctx["wears"] = args[wears + 1] if wears >= 0 and wears + 1 < args.size() else ""
 	ctx["hurt"] = args.has("HURT")
 	ctx["alone"] = args.has("ALONE")
+	var within: int = args.find("WITHIN")
+	ctx["within"] = args[within + 1].to_int() if within >= 0 and within + 1 < args.size() else 0
 	ctx["equip"] = args[0] if verb == "REMOVE_EQUIP" and not args.is_empty() else ""
 
 
@@ -1657,7 +1713,9 @@ func passive_status(s: GameState, h: HeroState, name: String) -> bool:
 
 
 ## Damage-taken change for `h`: passive DAMAGE_MOD plus this turn's.
-func damage_mod(s: GameState, h: HeroState) -> int:
+## `by_team`: the team whose doing the DMG is, for the ones that ask (BY_OPP), -1 when nobody's.
+func damage_mod(s: GameState, h: HeroState, by_team: int = -1) -> int:
+	var by_opp: bool = by_team >= 0 and by_team != s.team_of(h.owner)
 	var total: int = 0
 	for src: Dictionary in sources(s):
 		var card: CardDef = src["card"]
@@ -1668,7 +1726,8 @@ func damage_mod(s: GameState, h: HeroState) -> int:
 			for a: Dictionary in e.actions:
 				if str(a["verb"]) == "DAMAGE_MOD" and _passive_applies(s, src, str(a["target"]), h):
 					var args: PackedStringArray = a["args"]
-					total += args[0].to_int()
+					if by_opp or not args.has("BY_OPP"):
+						total += args[0].to_int()
 	for m: Dictionary in s.turn_mods:
 		if str(m.get("kind", "")) == "dmg_taken" and str(m.get("hero", "")) == h.id:
 			total += JsonUtil.as_int(m.get("amount", 0))
@@ -2197,6 +2256,21 @@ func resume(s: GameState, decision: Dictionary, value: Variant) -> String:
 		if several.size() < least or several.size() > most:
 			return "pick %s" % (str(least) + " cards" if least == most else "%d to %d cards" % [least, most])
 		picked = Array(several)
+	elif str(decision.get("kind", "")) == "hexes":
+		# Several hexes at once, each once; `connected`: in one piece.
+		var spots: Array = []
+		for v: Variant in JsonUtil.as_array(value):
+			var at: Array = options.filter(func(o: Variant) -> bool: return _same_option(o, v))
+			if at.is_empty():
+				return "that is not one of the spaces offered"
+			if spots.has(at[0]):
+				return "each space once"
+			spots.append(at[0])
+		if spots.size() < JsonUtil.as_int(decision.get("min", 0)) or spots.size() > JsonUtil.as_int(decision.get("max", options.size())):
+			return "pick %d to %d spaces" % [decision.get("min", 0), decision.get("max", options.size())]
+		if JsonUtil.as_bool(decision.get("connected", false)) and not Hex.connected(spots.map(func(v: Variant) -> Vector2i: return JsonUtil.as_hex(v))):
+			return "they have to be connected"
+		picked = spots
 	elif str(decision.get("kind", "")) == "option":
 		# Branches are answered by index.
 		var i: int = JsonUtil.as_int(value, -1)
@@ -2446,7 +2520,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 					"prompt": "Which card goes %s" % ("on the bottom of your deck" if args[0] == "BOTTOM" else "back into your deck")}
 		"TELEPORT":
 			if target == "SELF":
-				var to: Array = _teleport_options(s, me, me, args[0])
+				var to: Array = _beside_options(s, me, args[1]) if args[0] == "BESIDE" and args.size() > 1 else _teleport_options(s, me, me, args[0])
 				if to.is_empty():
 					return {"error": "no free space to move to"}
 				return {"player": player, "kind": "hex", "options": to, "prompt": "Where to"}
@@ -2461,7 +2535,22 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if spots.is_empty():
 				return {"error": "no free space to move to"}
 			return {"player": player, "kind": "hex", "options": spots, "prompt": "Where to"}
+		"GO_HOME":
+			if me == null or not me.is_on_map():
+				return {"error": "your hero is not on the map"}
+		"WALL_LINE":
+			var most_walls: int = JsonUtil.as_int(ctx.get("count", 0))
+			var ground: Array = _wall_options(s, ctx, e) if most_walls > 0 else []
+			if not ground.is_empty():
+				return {"player": player, "kind": "hexes", "options": ground, "min": 1, "max": mini(most_walls, ground.size()), "connected": true,
+					"why": "wall", "prompt": "Place up to %d Wall%s, connected" % [most_walls, "" if most_walls == 1 else "s"]}
+		"GRAVE_EVO":
+			var forms: Array = _grave_evolutions(s, player, args[0])
+			if forms.size() > 1:
+				return {"player": player, "kind": "card", "options": forms, "why": "grave_evo", "prompt": "Which Evolution"}
 		"DRAIN_STAGE", "CURSE_STAGE":
+			if verb == "DRAIN_STAGE" and args[0] == "ALL":
+				return {} if _opp_energy(s, player) > 0 else {"error": "your opponent has no Energy in a stage"}
 			if engine.stage_under(s, me) == null:
 				return {"error": "your hero is not on a stage"}
 		"REVEAL_STAGE":
@@ -3366,6 +3455,31 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 		"RETURN_LATER":
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				s.turn_mods.append({"kind": "return", "hero": h.id})
+		"GO_HOME":
+			engine.go_home(s, me, s.team_of(player))
+			return ""
+		"WALL_LINE":
+			if answer == null:
+				return ""
+			var line := WallState.new()
+			line.id = engine.free_wall_id(s)
+			for at: Variant in JsonUtil.as_array(answer):
+				line.hexes.append(JsonUtil.as_hex(at))
+			line.until_turn = s.turn + args[0].to_int() - 1
+			s.walls.append(line)
+			s.event("wall", {"id": line.id, "hex": Hex.to_json(line.hexes[0]), "hexes": answer, "until": line.until_turn, "card": ctx.get("card", "")})
+			return ""
+		"GRAVE_EVO":
+			var forms: Array = _grave_evolutions(s, player, args[0])
+			var form: String = str(answer) if answer != null else (str(forms[0]) if not forms.is_empty() else "")
+			if not form.is_empty():
+				engine.evolve_from_grave(s, _heir(s, null, player, args[0]), form)
+			return ""
+		"DRAIN_STAGE" when args[0] == "ALL":
+			for st: StageState in s.stages:
+				var lost: int = _drain_all(s, st, player)
+				if lost > 0:
+					s.event("stage_drained", {"stage": st.id, "amount": lost, "card": ctx.get("card", "")})
 		"DRAIN_STAGE":
 			var drained: StageState = engine.stage_under(s, me)
 			if drained == null:
@@ -4240,7 +4354,12 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 		if (target == "FRIENDLY" or target == "OTHER") and h == me:
 			continue
 		# "your Hero or a friendly Hero in Range": the range is for the others.
-		if e.range and (me == null or not engine.in_range(s, me, h)) and not (target == "SELF_OR_FRIENDLY" and h == me):
+		# WITHIN <r>: "a Hero up to 5 spaces away", in place of SELF's own range.
+		var reach: int = JsonUtil.as_int(ctx.get("within", 0))
+		if reach > 0:
+			if me == null or not engine.within(me, h, reach):
+				continue
+		elif e.range and (me == null or not engine.in_range(s, me, h)) and not (target == "SELF_OR_FRIENDLY" and h == me):
 			continue
 		if not _narrowed(s, ctx, h):
 			continue

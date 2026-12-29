@@ -268,6 +268,8 @@ func _try_through(engine: RulesEngine, s: GameState, m: Move, slot: int) -> Game
 ## then one more each time.
 func _answers(engine: RulesEngine, _s: GameState, d: Dictionary) -> Array:
 	var options: Array = JsonUtil.as_array(d.get("options", []))
+	if str(d.get("kind", "")) == "hexes":
+		return _hex_answers(options, JsonUtil.as_int(d.get("max", options.size())))
 	if str(d.get("kind", "")) != "cards":
 		return options
 	var by_worth: Array = options.duplicate()
@@ -275,6 +277,24 @@ func _answers(engine: RulesEngine, _s: GameState, d: Dictionary) -> Array:
 	var out: Array = []
 	for n: int in range(JsonUtil.as_int(d.get("min", 0)), JsonUtil.as_int(d.get("max", options.size())) + 1):
 		out.append(by_worth.slice(0, n))
+	return out
+
+
+## For "up to so many connected spaces": from a few of them, as many as there may be, each next to one before it.
+func _hex_answers(options: Array, most: int) -> Array:
+	var free: Array[Vector2i] = []
+	for o: Variant in options:
+		free.append(JsonUtil.as_hex(o))
+	var out: Array = []
+	for i: int in range(0, free.size(), maxi(1, free.size() / 6)):
+		var line: Array[Vector2i] = [free[i]]
+		for at: int in most:
+			if at >= line.size() or line.size() >= most:
+				break
+			for n: Vector2i in Hex.neighbors(line[at]):
+				if line.size() < most and free.has(n) and not line.has(n):
+					line.append(n)
+		out.append(line.map(func(a: Vector2i) -> Array: return Hex.to_json(a)))
 	return out
 
 

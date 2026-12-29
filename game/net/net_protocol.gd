@@ -141,6 +141,11 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 			dec.erase("min")
 			dec.erase("max")
 			pending[i] = dec
+		# Walls being laid: the others see them once they are confirmed, not where they could go.
+		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and str(dec.get("kind", "")) == "hexes":
+			dec["options"] = []
+			dec["prompt"] = "Placing walls"
+			pending[i] = dec
 		# A look at cards of the deck (DIG, SCRY) is for the player who looks: the others learn only that it waits.
 		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and JsonUtil.as_bool(dec.get("private", false)):
 			dec["options"] = _blank(JsonUtil.as_array(dec.get("options", [])).size())

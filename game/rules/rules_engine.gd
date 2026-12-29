@@ -1310,6 +1310,82 @@ func arrive(s: GameState, h: HeroState, moved: bool = true) -> void:
 		_enter_clouds(s, h)
 
 
+## Why the Evolution may not go on that hero now ("" when it may), its price and where the hero stands aside.
+func evolve_error(s: GameState, target: HeroState, card: CardDef) -> String:
+	var hero_card: CardDef = catalog.get_card(target.card_id)
+	if hero_card == null or hero_card.name != card.hero:
+		return "this evolution is for %s" % card.hero
+	# A hero kept at 0 HP by its form falls when that form ends: no other Evolution goes on meanwhile.
+	if has_status(s, target, "undead"):
+		return "this hero is held at 0 HP by its form"
+	# A temporary evolution goes on any level (GDD 10, 2026-11-15); one that stays goes level by level,
+	# counted without the temporary one that may sit on top.
+	if card.temp_turns <= 0 and card.evo != target.evolutions.size() + 1:
+		return "needs evolution level %d first" % (card.evo - 1)
+	return ""
+
+
+## Puts the Evolution on the hero; the card has left the hand (or the graveyard) already.
+func _evolve(s: GameState, target: HeroState, card: CardDef) -> void:
+	# Any change of evolution on a swapped hero ends the swap first; then the evolution goes on.
+	end_swap(s, target, "evolution")
+	var damage: int = max_hp(s, target) - target.hp
+	# Either kind takes the temporary one off first: a new temporary replaces it, an evolution that
+	# stays goes on the level under it.
+	if not target.temp_evo.is_empty():
+		var old: String = target.temp_evo
+		target.temp_evo = ""
+		target.temp_until = 0
+		s.player(target.owner).graveyard.append(old)
+		s.event("evolution_removed", {"card": old, "hero": target.id, "temporary": true, "why": "replaced" if card.temp_turns > 0 else "evolved"})
+	if card.temp_turns > 0:
+		target.temp_evo = card.id
+		target.temp_until = s.turn + card.temp_turns - 1
+		# The form itself never kills: 1 HP at least. A form with 0 HP (Borrowed Time) keeps the hero at 0.
+		target.hp = maxi(max_hp(s, target) - damage, 1 if max_hp(s, target) > 0 else 0)
+		s.event("evolved", {"card": card.id, "hero": target.id, "level": target.evolutions.size(), "temporary": true, "until": target.temp_until})
+		# Played in the battle the hero has just lost, it saves it from that one: the next lost battle counts.
+		if has_status(s, target, "undead") and s.phase == GameState.PHASE_BATTLE and s.battle_index >= 0 and s.battle_index < s.battles.size():
+			var spared: Array = JsonUtil.as_array(s.battles[s.battle_index].get("spared", []))
+			spared.append(target.id)
+			s.battles[s.battle_index]["spared"] = spared
+	else:
+		target.evolutions.append(card.id)
+		target.hp = maxi(max_hp(s, target) - damage, 0)
+		s.event("evolved", {"card": card.id, "hero": target.id, "level": card.evo})
+	_resize(s, target)
+	_drop_unfit_equipment(s, target)
+
+
+## GRAVE_EVO: an Evolution out of the graveyard goes on the hero. It is not played: nothing is paid, and nothing that
+## waits for a card being played sees it.
+func evolve_from_grave(s: GameState, h: HeroState, cid: String) -> void:
+	var card: CardDef = catalog.get_card(cid)
+	if h == null or card == null:
+		return
+	var grave: PackedStringArray = s.player(h.owner).graveyard
+	var at: int = grave.rfind(cid)
+	if at < 0 or not evolve_error(s, h, card).is_empty():
+		return
+	grave.remove_at(at)
+	s.player(h.owner).graveyard = grave
+	_evolve(s, h, card)
+
+
+## GO_HOME: "Your Hero moves to your start zone. This is not a ring-out." It keeps what it has, and nobody scores. A hero
+## that is only kept up while it is on the map falls (`_falls_off_map`).
+func go_home(s: GameState, h: HeroState, team: int) -> void:
+	if h == null or not h.is_on_map():
+		return
+	var was: StageState = begin_move(s, h)
+	if not _falls_off_map(s, h, "home", -1):
+		h.zone = HeroState.ZONE_STRIP
+		h.tie_turns = 0
+		h.locked_with = PackedStringArray()
+		s.event("went_home", {"hero": h.id})
+	end_move(s, h, was, team)
+
+
 ## GHOST (DQ2): this turn the hero's ball, when it is thrown, passes through the other balls and the walls and picks
 ## up no cores. The match scene gives it to the ball (BallBody.ghost). A knockback moves it as any other ball.
 func ghost_roll(s: GameState, h: HeroState) -> bool:
@@ -3356,7 +3432,7 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if not unblockable:
 		# Less damage taken never brings a hit under 1 (Marko 2026-11-08: Kaido paid 0 for a
 		# ring-out); more damage taken adds as before.
-		var mod: int = fx.damage_mod(s, h)
+		var mod: int = fx.damage_mod(s, h, _team_behind(s, h, by, by_team))
 		amount = maxi(amount + mod, MIN_HIT if mod < 0 else 0)
 	var info: Dictionary = {"hero": h.id, "amount": maxi(amount, 0), "hp": h.hp}
 	if not by.is_empty():
@@ -3454,8 +3530,7 @@ func _next_blast(s: GameState) -> bool:
 	var near: Array[HeroState] = []
 	if h.is_on_map():
 		for o: HeroState in s.heroes:
-			if o != h and o.is_on_map() and not o.is_hidden() \
-					and Hex.distance(o.hex, h.hex) - (1 if o.big else 0) - (1 if h.big else 0) <= JsonUtil.as_int(m.get("reach", 0)):
+			if o != h and within(h, o, JsonUtil.as_int(m.get("reach", 0))):
 				near.append(o)
 	s.event("last_stand_blast", {"hero": h.id, "hex": Hex.to_json(h.hex) if h.is_on_map() else [], "reach": m.get("reach", 0),
 		"amount": m.get("amount", 0), "hit": near.map(func(o: HeroState) -> String: return o.id), "card": m.get("card", "")})
@@ -3844,35 +3919,36 @@ func knock_out(s: GameState, h: HeroState) -> void:
 		_score(s, _other_team(s, h), MatchSettings.POINTS_KO, "ko", {"hero": h.id})
 
 
+## A hero that is KO'd as it leaves the map: one its form keeps at 0 HP ("If he … leaves the map … he is KO'd"), and one
+## on its last stand, for which nothing goes off then (LAST_STAND, Marko 2026-12-29); one of those that can't be KO'd
+## this turn is a hero like any other again, at 1 HP. True when it fell.
+func _falls_off_map(s: GameState, h: HeroState, reason: String, by_team: int) -> bool:
+	var stand: Dictionary = last_stand(s, h)
+	if not stand.is_empty():
+		s.turn_mods.erase(stand)
+	if not has_status(s, h, "undead"):
+		if stand.is_empty():
+			return false
+		if h.has_status("no_ko"):
+			h.hp = maxi(h.hp, 1)
+			return false
+	s.event("ring_out", {"hero": h.id, "reason": reason})
+	h.hp = 0
+	h.statuses.erase("dying")
+	var tags: Array = Array(tags_now(s, h))
+	knock_out(s, h)
+	s.kos.append({"turn": s.turn, "hero": h.id, "tags": tags, "team": by_team})
+	_check_win(s)
+	return true
+
+
 ## `by_team`: the team whose ball or knockback put the hero out (-1: nobody's, it fled or its shelter fell).
 func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> void:
 	s.ring_out_by.erase(h.id)
 	if by_team >= 0:
 		s.ring_out_by[h.id] = by_team
-	# "If he … leaves the map … he is KO'd": a hero kept at 0 HP by its form.
-	if has_status(s, h, "undead"):
-		s.event("ring_out", {"hero": h.id, "reason": reason})
-		h.hp = 0
-		h.statuses.erase("dying")
-		var tags: Array = Array(tags_now(s, h))
-		knock_out(s, h)
-		s.kos.append({"turn": s.turn, "hero": h.id, "tags": tags, "team": by_team})
-		_check_win(s)
+	if _falls_off_map(s, h, reason, by_team):
 		return
-	# On its last stand (LAST_STAND) it is KO'd as it leaves the map, and nothing goes off (Marko 2026-12-29). One that
-	# can't be KO'd this turn is a hero like any other again, at 1 HP.
-	var stand: Dictionary = last_stand(s, h)
-	if not stand.is_empty():
-		s.turn_mods.erase(stand)
-		if not h.has_status("no_ko"):
-			s.event("ring_out", {"hero": h.id, "reason": reason})
-			h.hp = 0
-			var worn: Array = Array(tags_now(s, h))
-			knock_out(s, h)
-			s.kos.append({"turn": s.turn, "hero": h.id, "tags": worn, "team": by_team})
-			_check_win(s)
-			return
-		h.hp = maxi(h.hp, 1)
 	h.zone = HeroState.ZONE_STRIP
 	h.statuses.erase(GIANT)
 	var p: PlayerState = s.player(h.owner)
@@ -6277,49 +6353,15 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			# The card that answers a KO goes on a hero the ring-out's DMG took too, in its start zone (Marko 2026-12-21).
 			if not target.is_on_map() and not (reaction and target.zone == HeroState.ZONE_STRIP):
 				return "a hero in the start zone cannot evolve"
-			var hero_card: CardDef = catalog.get_card(target.card_id)
-			if hero_card == null or hero_card.name != card.hero:
-				return "this evolution is for %s" % card.hero
-			# A hero kept at 0 HP by its form falls when that form ends: no other Evolution goes on meanwhile.
-			if has_status(s, target, "undead"):
-				return "this hero is held at 0 HP by its form"
-			# A temporary evolution goes on any level (GDD 10, 2026-11-15); one that stays goes level by level,
-			# counted without the temporary one that may sit on top.
-			if card.temp_turns <= 0 and card.evo != target.evolutions.size() + 1:
-				return "needs evolution level %d first" % (card.evo - 1)
+			var no_form: String = evolve_error(s, target, card)
+			if not no_form.is_empty():
+				return no_form
 			# "As an additional cost, X takes 3 DMG" on an Evolution: paid as it goes on.
 			var evo_cost: int = _cost_damage(s, slot, target, card)
 			if evo_cost > 0 and target.hp <= evo_cost:
 				return "cannot pay %d damage" % evo_cost
 			_take_from_hand(p, cid)
-			# Any change of evolution on a swapped hero ends the swap first; then the evolution goes on.
-			end_swap(s, target, "evolution")
-			var damage: int = max_hp(s, target) - target.hp
-			# Either kind takes the temporary one off first: a new temporary replaces it, an evolution that
-			# stays goes on the level under it.
-			if not target.temp_evo.is_empty():
-				var old: String = target.temp_evo
-				target.temp_evo = ""
-				target.temp_until = 0
-				s.player(target.owner).graveyard.append(old)
-				s.event("evolution_removed", {"card": old, "hero": target.id, "temporary": true, "why": "replaced" if card.temp_turns > 0 else "evolved"})
-			if card.temp_turns > 0:
-				target.temp_evo = cid
-				target.temp_until = s.turn + card.temp_turns - 1
-				# The form itself never kills: 1 HP at least. A form with 0 HP (Borrowed Time) keeps the hero at 0.
-				target.hp = maxi(max_hp(s, target) - damage, 1 if max_hp(s, target) > 0 else 0)
-				s.event("evolved", {"card": cid, "hero": target.id, "level": target.evolutions.size(), "temporary": true, "until": target.temp_until})
-				# Played in the battle the hero has just lost, it saves it from that one: the next lost battle counts.
-				if has_status(s, target, "undead") and s.phase == GameState.PHASE_BATTLE and s.battle_index >= 0 and s.battle_index < s.battles.size():
-					var spared: Array = JsonUtil.as_array(s.battles[s.battle_index].get("spared", []))
-					spared.append(target.id)
-					s.battles[s.battle_index]["spared"] = spared
-			else:
-				target.evolutions.append(cid)
-				target.hp = maxi(max_hp(s, target) - damage, 0)
-				s.event("evolved", {"card": cid, "hero": target.id, "level": card.evo})
-			_resize(s, target)
-			_drop_unfit_equipment(s, target)
+			_evolve(s, target, card)
 			if evo_cost > 0:
 				hp_cost = evo_cost
 				hero_damage(s, target, evo_cost, false, "", cid, s.team_of(target.owner))
@@ -7539,10 +7581,14 @@ func _unstack_companions(s: GameState) -> void:
 
 
 func in_range(s: GameState, a: HeroState, b: HeroState) -> bool:
+	return within(a, b, stat(s, a, "rng"))
+
+
+## Whether two heroes on the map are at most `far` hexes apart, from edge to edge.
+static func within(a: HeroState, b: HeroState, far: int) -> bool:
 	if not a.is_on_map() or not b.is_on_map():
 		return false
-	var gap: int = Hex.distance(a.hex, b.hex) - (1 if a.big else 0) - (1 if b.big else 0)
-	return gap <= stat(s, a, "rng")
+	return Hex.distance(a.hex, b.hex) - (1 if a.big else 0) - (1 if b.big else 0) <= far
 
 
 ## A hex in `a`'s range. A hero in its start zone reaches nothing (GDD 6: it does not act on the

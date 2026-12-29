@@ -621,12 +621,25 @@ last stand under way), the hero's own Equipment, an Assist, then a `WOULD_KO` ca
 
 A card that is undone loses what still waits in its battle too: `REBIRTH`, `HIT_BACK`, `MARK_HITTERS`.
 
+**On the map.**
+
+| words | effect |
+|---|---|
+| `<verb> ENEMY … WITHIN <r>` | the hero picked is up to r hexes away, in place of SELF's own range ("a Hero up to 5 spaces away") |
+| `TELEPORT SELF BESIDE {Tag}` | to a free hex right next to another friendly hero on the map with the tag; from the start zone too (the `moved` event then says `from`). With `STATUS SELF NO_ROLL TURN` for a hero that came in this way |
+| `GO_HOME SELF` | to its start zone. Not a ring-out: no point, no DMG, Equipment and Cores stay, no Energy leaves the stage (event `went_home`). A hero kept up at 0 HP falls as it leaves the map |
+| `WALL_LINE <turns> PER COUNT` | after `DISCARD_ANY`: up to COUNT wall hexes, at least one, all connected (with `RANGE` all in SELF's range), never on a stage, until the end of the turns-th turn (1 is this one). They are one wall (one id) and are laid by one answer |
+| `DRAIN_STAGE ALL` | all the opponents' Energy leaves every stage nobody has claimed, what waits in the glass too; the card is not played when there is none |
+| `GRAVE_EVO {Name}` | that hero of the player on the map gets an Evolution from the graveyard that it could be given now (the next level, or a temporary one), free; its player picks when there are several, and nothing happens when there is none. It is not played: `PLAYED` does not see it |
+| `DAMAGE_MOD <t> <n> BY_OPP` | passive: only DMG that is the opponent's doing |
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":
-"hero"|"hex"|"core"|"card"|"cards"|"number"|"option", "options": [...], "prompt", "resume": {...}}` onto
+"hero"|"hex"|"hexes"|"core"|"card"|"cards"|"number"|"option", "options": [...], "prompt", "resume": {...}}` onto
 `state.pending` and waits for `choose {"value": ...}` from that player (an index for `option`; a list for
-`cards`, from `min` to `max` of the options, and the others in the match are not told how many; a number for `number`).
+`cards`, from `min` to `max` of the options, and the others in the match are not told how many; a list for `hexes` as well, `connected` when they have to be in one piece, and
+the others see neither the options nor what is being laid until the answer; a number for `number`).
 The effect continues from where it stopped; the state can be saved in between.
 
 ## What the parser reads today

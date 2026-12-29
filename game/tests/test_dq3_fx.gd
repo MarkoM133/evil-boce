@@ -95,6 +95,15 @@ const CARDS: Array = [
 		"fx": "BATTLE: HAND_OVER {Bravo}; GAIN_TAG LAST {Royal} KEEP; STATUS LAST NO_DMG TURN; STATUS SELF DOOMED TURN"},
 	{"id": "TR-075", "name": "Alpha's Own", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["Alpha"], "bonus": {"pwr": 1000}},
 	{"id": "TR-016", "name": "Cadet", "type": "Hero", "color": "Blue", "wt": 2, "traits": ["Haki"], "stats": HERO},
+	# On the map.
+	{"id": "TR-080", "name": "Long Shot", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: DAMAGE ENEMY 1 WITHIN 5; KNOCKBACK LAST 3 TOWARDS"},
+	{"id": "TR-081", "name": "By Your Side", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PREROLL: REQUIRE IN_START; TELEPORT SELF BESIDE {Bravo}; STATUS SELF NO_ROLL TURN"},
+	{"id": "TR-082", "name": "Step Out", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: GO_HOME SELF"},
+	{"id": "TR-083", "name": "Fence", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE RANGE: DISCARD_ANY; WALL_LINE 2 PER COUNT"},
+	{"id": "TR-084", "name": "Power Cut", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: DRAIN_STAGE ALL"},
+	{"id": "TR-085", "name": "Second Wind", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: GRAVE_EVO {Alpha}"},
+	{"id": "TR-086", "name": "Thick Coat", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: DAMAGE_MOD EQUIPPED -1 BY_OPP"},
 ]
 
 
@@ -1317,3 +1326,176 @@ func test_a_state_without_the_counts_reads_as_before() -> void:
 	assert_false(JsonUtil.as_dict(JsonUtil.as_dict(d["heroes"])[ALPHA]).has("lost"), "written only once there is something")
 	d.erase("wins")
 	assert_eq(GameState.from_dict(d).wins.size(), 0)
+
+
+# --- On the map ----------------------------------------------------------------------------------------
+
+func test_within_reaches_past_the_heros_range() -> void:
+	var s: GameState = _state()
+	_near(s, ECHO, ALPHA, 0, 6)
+	assert_ne(_play(s, 0, "TR-080", ALPHA), "", "six spaces away")
+	_near(s, ECHO, ALPHA, 0, 5)
+	_near(s, FOXTROT, ALPHA, 3, 1)
+	assert_eq(_play(s, 0, "TR-080", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]).size(), 2)
+	assert_eq(_choose(s, 0, ECHO), "")
+	assert_eq(s.hero(ECHO).hp, 9)
+
+
+func test_teleport_beside_comes_out_of_the_start_zone() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var a: HeroState = s.hero(ALPHA)
+	var b: HeroState = _put(s, BRAVO, 5, 5)
+	assert_ne(_play(s, 0, "TR-081", ALPHA), "", "it is on the map")
+	a.zone = HeroState.ZONE_STRIP
+	b.zone = HeroState.ZONE_STRIP
+	assert_ne(_play(s, 0, "TR-081", ALPHA), "", "nobody to stand beside")
+	b.zone = HeroState.ZONE_MAP
+	_near(s, ECHO, BRAVO, 0)
+	assert_eq(_play(s, 0, "TR-081", ALPHA), "")
+	var free: Array = JsonUtil.as_array(_ask(s)["options"])
+	assert_eq(free.size(), 5, "the hero next to it takes one")
+	assert_eq(_choose(s, 0, free[0]), "")
+	assert_true(a.is_on_map())
+	assert_eq(Hex.distance(a.hex, b.hex), 1)
+	assert_true(engine.no_roll(s, a))
+	assert_eq(str(_events(s, "moved").back()["from"]), HeroState.ZONE_STRIP)
+
+
+func test_going_home_is_no_ring_out() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment = PackedStringArray(["TR-061"])
+	a.hp = 5
+	var st: StageState = _stage(s, "TS-003", a.hex)
+	st.progress[0] = 6
+	assert_eq(_play(s, 0, "TR-082", ALPHA), "")
+	assert_eq(a.zone, HeroState.ZONE_STRIP)
+	assert_eq(a.hp, 5)
+	assert_eq(Array(a.equipment), ["TR-061"])
+	assert_eq(st.progress_of(0), 6, "leaving by its own card costs no Energy")
+	assert_eq(_events(s, "ring_out").size(), 0)
+	assert_eq(_events(s, "went_home").size(), 1)
+	assert_eq(s.pending.size(), 0)
+
+
+func _fence(s: GameState, cards: int = 3) -> Dictionary:
+	_battle(s)
+	_hand(s, 0, ["TA-040", "TA-041", "TA-049"])
+	assert_eq(_play(s, 0, "TR-083", ALPHA), "")
+	assert_eq(_choose(s, 0, ["TA-040", "TA-041", "TA-049"].slice(0, cards)), "")
+	return _ask(s)
+
+
+func test_a_wall_line_is_laid_at_once_and_in_one_piece() -> void:
+	var s: GameState = _state()
+	var d: Dictionary = _fence(s)
+	assert_eq(str(d["kind"]), "hexes")
+	assert_eq(JsonUtil.as_int(d["max"]), 3)
+	var options: Array = JsonUtil.as_array(d["options"])
+	var a: Vector2i = s.hero(ALPHA).hex
+	for o: Variant in options:
+		assert_lte(Hex.distance(a, JsonUtil.as_hex(o)), 3)
+	var one: Array = Hex.to_json(a + Hex.DIRECTIONS[2])
+	var two: Array = Hex.to_json(a + Hex.DIRECTIONS[2] * 2)
+	var three: Array = Hex.to_json(a + Hex.DIRECTIONS[2] * 3)
+	assert_string_contains(_choose(s, 0, [one, three]), "connected")
+	assert_ne(_choose(s, 0, []), "", "at least one")
+	assert_ne(_choose(s, 0, [one, one]), "")
+	assert_ne(_choose(s, 0, [one, Hex.to_json(s.hero(ECHO).hex)]), "", "a hero stands there")
+	assert_eq(s.walls.size(), 0)
+	# In any order, as long as the whole is one piece.
+	assert_eq(_choose(s, 0, [one, three, two]), "")
+	assert_eq(s.walls.size(), 1, "one wall: a ball that hits two of its hexes hit one wall")
+	assert_eq(s.walls[0].hexes.size(), 3)
+	assert_eq(s.walls[0].until_turn, s.turn + 1)
+	engine._expire_walls(s)
+	assert_eq(s.walls.size(), 1, "it stands through the next turn")
+	s.turn += 1
+	engine._expire_walls(s)
+	assert_eq(s.walls.size(), 0)
+
+
+func test_a_wall_line_may_be_shorter_and_none_without_a_discard() -> void:
+	var s: GameState = _state()
+	var d: Dictionary = _fence(s)
+	assert_eq(_choose(s, 0, [JsonUtil.as_array(d["options"])[0]]), "")
+	assert_eq(s.walls[0].hexes.size(), 1)
+	var t: GameState = _state()
+	assert_true(_fence(t, 0).is_empty())
+	assert_eq(t.walls.size(), 0)
+
+
+func test_the_other_player_does_not_see_the_walls_being_laid() -> void:
+	var s: GameState = _state()
+	_fence(s)
+	var theirs: Dictionary = NetProtocol.redact(s.to_dict(), 1, catalog)
+	var seen: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(theirs["pending"])[0])
+	assert_eq(JsonUtil.as_array(seen["options"]).size(), 0)
+	var mine: Dictionary = NetProtocol.redact(s.to_dict(), 0, catalog)
+	assert_gt(JsonUtil.as_array(JsonUtil.as_dict(JsonUtil.as_array(mine["pending"])[0])["options"]).size(), 0)
+
+
+func test_the_clock_and_the_bot_lay_walls() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var s: GameState = _state()
+	_fence(s)
+	for level: Bot.Level in [Bot.Level.EASY, Bot.Level.HARD]:
+		var copy: GameState = GameState.from_dict(s.to_dict())
+		assert_eq(engine.apply(copy, Bot.new(1, level).next_move(engine, copy, 0, {} as Dictionary[String, Vector2], PhysicsTuning.new())), "")
+		assert_eq(copy.walls.size(), 1)
+	assert_eq(engine.apply(s, MatchClock.timeout_move(engine, s, 0, rng)), "")
+	assert_eq(s.walls[0].hexes.size(), 1, "out of time: one wall")
+
+
+func test_drain_all_takes_the_opponents_energy_everywhere() -> void:
+	var s: GameState = _state()
+	assert_ne(_play(s, 0, "TR-084", ALPHA), "", "nothing to take")
+	var one: StageState = _stage(s, "TS-003", Hex.offset_to_axial(3, 3))
+	one.progress = {0: 4, 1: 5}
+	one.glass_energy = {0: 1, 1: 2}
+	var two: StageState = _stage(s, "TS-006", Hex.offset_to_axial(12, 12))
+	two.progress = {1: 3}
+	var won: StageState = _stage(s, "TS-001", Hex.offset_to_axial(12, 3))
+	won.progress = {1: 9}
+	won.claimed_by = 1
+	assert_eq(_play(s, 0, "TR-084", ALPHA), "")
+	assert_eq([one.progress_of(0), one.progress_of(1), one.glass_energy_of(0), one.glass_energy_of(1)], [4, 0, 1, 0])
+	assert_eq(two.progress_of(1), 0)
+	assert_eq(won.progress_of(1), 9, "a claimed stage keeps what it has")
+	assert_eq(_events(s, "stage_drained").map(func(e: Dictionary) -> int: return JsonUtil.as_int(e["amount"])), [7, 3])
+
+
+func test_an_evolution_comes_out_of_the_graveyard() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	var a: HeroState = s.hero(ALPHA)
+	a.hp = 6
+	s.player(0).graveyard = PackedStringArray(["TA-013", "TA-012", "TB-012", "TA-061"])
+	var had: int = s.player(0).energy
+	assert_eq(_play(s, 0, "TR-085", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["TA-061", "TA-012"], "level 2 does not go on yet, and Echo's is not Alpha's")
+	assert_eq(_choose(s, 0, "TA-012"), "")
+	assert_eq(Array(a.evolutions), ["TA-012"])
+	assert_eq(a.hp, 8, "its damage stays")
+	assert_false(s.player(0).graveyard.has("TA-012"))
+	assert_eq(s.player(0).energy, had - 1, "only the card was paid")
+	# Now level 2 is the only one (the temporary form is out of the way): no question.
+	s.player(0).graveyard.remove_at(s.player(0).graveyard.find("TA-061"))
+	assert_eq(_play(s, 0, "TR-085", ALPHA), "")
+	assert_eq(s.pending.size(), 0)
+	assert_eq(Array(a.evolutions), ["TA-012", "TA-013"])
+
+
+func test_a_coat_against_the_opponent_only() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment = PackedStringArray(["TR-086"])
+	engine.hero_damage(s, a, 3, false, ECHO)
+	assert_eq(a.hp, 8)
+	engine.hero_damage(s, a, 1, false, ECHO)
+	assert_eq(a.hp, 7, "never under 1")
+	engine.hero_damage(s, a, 3, false, BRAVO)
+	assert_eq(a.hp, 4, "its own side's doing lands in full")
+	engine.hero_damage(s, a, 2)
+	assert_eq(a.hp, 2, "and so does nobody's")

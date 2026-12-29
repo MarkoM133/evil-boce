@@ -180,5 +180,7 @@ static func _decide(engine: RulesEngine, s: GameState, slot: int, rng: RandomNum
 				return Move.make(Move.CHOOSE, slot, {"value": give})
 			if options.is_empty():
 				return null
+			if str(d.get("kind", "")) == "hexes":
+				return Move.make(Move.CHOOSE, slot, {"value": [options[rng.randi_range(0, options.size() - 1)]]})
 			return Move.make(Move.CHOOSE, slot, {"value": options[rng.randi_range(0, options.size() - 1)]})
 	return null

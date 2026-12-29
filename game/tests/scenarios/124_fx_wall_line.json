@@ -1,0 +1,18 @@
+{
+  "name": "fx WALL_LINE (2026-12-29): a wall as long as the discard, in one piece, for this turn and the next",
+  "steps": [
+    {"setup":{"seed":1}},
+    {"move":{"type":"mulligan","player":0,"keep":true}},
+    {"move":{"type":"mulligan","player":1,"keep":true}},
+    {"set":{"heroes.p0:TA-001.zone":"map","heroes.p0:TA-001.hex":[4,8],"heroes.p1:TB-001.zone":"map","heroes.p1:TB-001.hex":[5,8],"players.p0.hand":["TG-015","TX-010","TX-010"],"players.p0.energy":5,"initiative":0}},
+    {"move":{"type":"select","player":0,"hero":"p0:TA-001","roll":false}},
+    {"move":{"type":"select","player":1,"hero":"p1:TB-001","roll":false}},
+    {"pass_round":true},
+    {"pass_round":true},
+    {"expect":{"phase":"battle"}},
+    {"move":{"type":"play_card","player":0,"card":"TG-015","hero":"p0:TA-001"}},
+    {"move":{"type":"choose","player":0,"value":["TX-010","TX-010"]}},
+    {"move":{"type":"choose","player":0,"value":[[4,9],[4,10]]}},
+    {"expect":{"walls.0.hexes":[[4,9],[4,10]],"walls.0.until":2,"players.p0.hand":[]}}
+  ]
+}

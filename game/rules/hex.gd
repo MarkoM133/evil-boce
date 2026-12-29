@@ -72,6 +72,21 @@ static func to_json(a: Vector2i) -> Array:
 	return [a.x, a.y]
 
 
+## Whether the hexes are all in one piece (none and one are).
+static func connected(cells: Array) -> bool:
+	if cells.is_empty():
+		return true
+	var seen: Array = [cells[0]]
+	var at: int = 0
+	while at < seen.size():
+		var cell: Vector2i = seen[at]
+		for n: Vector2i in neighbors(cell):
+			if cells.has(n) and not seen.has(n):
+				seen.append(n)
+		at += 1
+	return seen.size() == cells.size()
+
+
 static func neighbors(a: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	for d: Vector2i in DIRECTIONS:

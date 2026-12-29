@@ -61,7 +61,7 @@ const VERBS: Dictionary[String, Array] = {
 	"MOVE": [true, 1],          # MOVE <target> <n>  (the player picks a hex up to n away)
 	"KNOCKBACK": [true, 1],     # KNOCKBACK <target> <n> [AWAY|TOWARDS]
 	"STATUS": [true, 1],        # STATUS <target> <NAME> [turns]
-	"DAMAGE_MOD": [true, 1],    # DAMAGE_MOD <target> <n>  (added to damage taken; passive or TURN)
+	"DAMAGE_MOD": [true, 1],    # DAMAGE_MOD <target> <n> [BY_OPP]  (added to damage taken; passive or TURN; BY_OPP, passive: only to DMG of the opponent)
 	"REMOVE_EVO": [true, 0],    # REMOVE_EVO <target>
 	"WALL": [false, 0],         # WALL [n]  (player picks the hex)
 	"REVEAL_CORE": [false, 0],  # REVEAL_CORE  (pick a face-down core)
@@ -93,11 +93,11 @@ const VERBS: Dictionary[String, Array] = {
 	"HIDE": [false, 1],         # HIDE <reach> [energy]  (the Assist's companion: one hero of its player within reach hides inside, for that energy)
 	"WANDER": [false, 1],       # WANDER <n>  (END: the Assist's companion walks 1..n hexes in a direction drawn by lot)
 	"TOKEN": [true, 1],         # TOKEN <ME|OPP> <token card id> [n]  (that player gets n of that token beside the hand)
-	"TELEPORT": [true, 1],      # TELEPORT <SELF|FRIENDLY> <n|STAGE>  (to a free hex up to n away, or on a stage in SELF's range; nothing in between matters)
+	"TELEPORT": [true, 1],      # TELEPORT <SELF|FRIENDLY> <n|STAGE|BESIDE {Tag}>  (to a free hex up to n away, or on a stage in SELF's range; BESIDE, SELF only, from the start zone too: next to another friendly hero with the tag; nothing in between matters)
 	"TELEPORT_ID": [false, 2],  # TELEPORT_ID <hero id> <n|STAGE>  (the hero picked for TELEPORT FRIENDLY; written by the runtime)
 	"APPROACH": [false, 1],     # APPROACH <n>  (SELF steps up to n hexes towards the nearest opponent hero of its battle)
 	"RETURN_LATER": [true, 0],  # RETURN_LATER SELF  (as the End phase starts the hero goes back to where the Battle phase found it)
-	"DRAIN_STAGE": [false, 1],  # DRAIN_STAGE <n>  (n of the opponents' Energy leaves the stage SELF stands on)
+	"DRAIN_STAGE": [false, 1],  # DRAIN_STAGE <n|ALL>  (n of the opponents' Energy leaves the stage SELF stands on; ALL: all of it leaves every stage)
 	"REVEAL_STAGE": [false, 0], # REVEAL_STAGE  (a face-down stage of an opponent in SELF's range turns face up)
 	"CURSE_STAGE": [false, 0],  # CURSE_STAGE  (for the rest of the match no Battle Phase cards for opponents' heroes on the stage SELF stands on)
 	"NEGATE_LAST": [false, 0],  # NEGATE_LAST [{Tag}] [RANGE <n>] [COSTS_UPTO <n>] [TAKE]  (the last Battle Phase card an opponent played in this battle is undone; TAKE: SELF gets the Power of its stat box)
@@ -198,6 +198,9 @@ const VERBS: Dictionary[String, Array] = {
 	"DRAW_PLAY": [false, 2],    # DRAW_PLAY {Tag} <n>  (draw 1 card; one with the tag may be played for n this turn)
 	"LAST_STAND": [false, 2],   # LAST_STAND <reach> <n>  (passive, Equipment: SELF would be KO'd: it stays at 0 HP until the End phase, then every other hero up to <reach> hexes away takes n DMG and SELF is KO'd)
 	"REBIRTH": [true, 0],       # REBIRTH <target>  (it loses this battle and would be KO'd: it stays at 1 HP and is at full HP at the end of the turn)
+	"GO_HOME": [true, 0],       # GO_HOME SELF  (to its start zone; no ring-out: nothing falls off it, no DMG, no point)
+	"WALL_LINE": [false, 1],    # WALL_LINE <turns> PER COUNT  (up to COUNT connected wall hexes, one wall, until the end of the turns-th turn, this one the first)
+	"GRAVE_EVO": [false, 1],    # GRAVE_EVO {Name}  (that hero of the player on the map gets an Evolution it could be given now from the graveyard, free)
 	"SLEEP": [true, 2],         # SLEEP <target> DRAW <n> | HEAL <n> [NOT_IN_START]  (each End phase, this one too, until the hero is activated or enters a battle; NOT_IN_START: or is in the start zone)
 	"MARK_HITTERS": [false, 3], # MARK_HITTERS <pwr> <dmg> <turns>  (an opponent's hero that deals SELF DMG in this battle has that much less until the end of the turns-th turn, this one the first)
 	"GRUDGE": [true, 1],        # GRUDGE ENEMY <n>  (names a hero wherever it is: SELF has +n Power in a battle with it this turn)
