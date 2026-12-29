@@ -27,6 +27,7 @@ Examples: `POSTROLL ONCE OPTIONAL IF ACTIVATED: MOVE SELF 2` (Bucciarati, "If Br
 |---|---|---|---|
 | `PLAY` | runs as the card is played, in any card round | runs when the card enters play | – |
 | `START` `PREROLL` `ROLL` `POSTROLL` `BATTLE` `END` | may only be played in that phase; runs as played | fires at the start of that phase (or, with `OPTIONAL`, may be used then) | `BATTLE` only: fires at the start of every battle fought on the stage (a hero of the battle stands on it), for the players in that battle (Elbaph, 2026-11-05) |
+| `ANYTIME` | – | `ONCE OPTIONAL` only (DQ4, 2026-12-29): an ability whose text names no phase; usable in any phase its hero acts in, once for the turn as a whole | – |
 | `PASSIVE` | – | counts while the card is in play (`BUFF`, `DAMAGE_MOD`, `COST`) | counts for heroes standing on the stage |
 | `REVEAL` | – | – | runs when the stage is turned face up |
 | `WOULD_KO` | may also be played, from the hand, as its hero would be KO'd (JO1) | on an Evolution: the same, a bare line | – |
@@ -698,16 +699,16 @@ two lines, the second with `AND GRAVE {Tag} 8` for the one more: `INSTEAD` is wo
 | words | effect |
 |---|---|
 | `SEARCH ME … [OF {Hero}] [FREE]` | `OF {Hero}`: only Evolutions of that hero. `FREE`: this turn the card found is played without paying its cost (everything else about it is asked as ever, its colour too) |
-| `KO_SEARCH <ANY\|{Tag}> [TYPE] [OF {Hero}]` | if an opponent's hero is KO'd this turn, once, whoever's doing it was: a `SEARCH ME` with those words, asked when the hits and flights are over |
+| `KO_SEARCH <ANY\|{Tag}> [TYPE] [OF {Hero}] [BY {Hero}]` | if an opponent's hero is KO'd this turn, once (whoever's doing it was; with `BY {Hero}` only by that hero of the player's): a `SEARCH ME` with those words, asked when the hits and flights are over |
 | `RETRIEVE {Name} [{Name} …]` | one card with one of those names goes from the player's graveyard to the hand. With none there the effect cannot be used |
-| `GRAVE_EQUIP` | an Equipment from the player's graveyard goes on SELF without paying its cost. Like `FREE_PLAY`: its first tag, the limit and an additional cost are asked, its colour is not |
+| `GRAVE_EQUIP` | an Equipment from the player's graveyard goes on SELF without paying its cost. Its colour, first tag, the limit and an additional cost are asked (Marko 2026-12-29) |
 | `SHOW_HAND OPP` | that player shows the hand to everybody (event `hand_shown {player, hero, cards}`) |
 | `SHOW_HAND ENEMY` | names a hero wherever it is, the start zone too; its player shows the cards that could be played for that hero by colour and first tag |
 | `NEXT_CARD ANY <STAT> <n> OTHER` | the next card played in this battle for another hero of the player than SELF gives that hero n more |
 | `COST ME FREE NEXT OTHER [COSTS_UPTO <n>]` | the next card (that costs n or less, as printed) played in this battle for another hero of the player is played without paying its cost |
 | `TAX <t> <n>` | the next Battle Phase card played for that hero this turn costs n more |
 | `NEGATE_LAST … PICK` | not the last one: any card of the opponent in this battle that still counts, the player says which |
-| `UNDONE_BONUS <n>` | if a card of the player in this battle was undone, SELF gets n times what the last such card gave; else nothing |
+| `UNDONE_BONUS <n>` | if a card of the player in this battle was undone, SELF gets n times what it gave (the player picks when there are several); else nothing |
 | `TARGET_BUFF <STAT> <n>` | passive: a friendly hero picked by a card played for SELF (`FRIENDLY`, `SELF_OR_FRIENDLY`, an Equipment it hands on) gets that much this turn, once for a card. A card that works on a whole group picks nobody |
 | `STEAL_CORE ENEMY [MAY]` | one Core of that hero goes to SELF, the player says which; over the limit one is let go |
 | `MELTED {Name} <STAT> <n>` | passive, Equipment: when the card called that `MELT`s this one, the hero it works for gets that much and that card goes to the graveyard (its `TUCK` then does nothing) |

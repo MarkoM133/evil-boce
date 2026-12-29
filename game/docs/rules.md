@@ -759,7 +759,13 @@ The words are in `fx-keywords.md`, "Words that came with DQ4". What is state or 
 - **A copy** (`HeroState.copy_card`, `copy_wt`, `copy_tags`): the hero keeps its id and whose hero it is; what it is comes
   from the copied card. A token Evolution goes to no graveyard.
 - **A hero that would be KO'd** is asked about in `WOULD_KO` order: what the hero has on itself first, then a card in hand.
-- **Heroes at `HAND_FIRST`** take no DMG while the hand can pay; a hand too small is discarded and the hero is KO'd.
+- **Heroes at `HAND_FIRST`** take no DMG while the hand can pay; a hand too small is discarded and the hero is KO'd. DMG as a card's cost
+  is paid from the hand too: it needs that many other cards, whatever the HP (Marko 2026-12-29).
+- **A hero that can't take DMG can't pay with it** (`_cannot_pay_dmg`, Marko 2026-12-29): a card, a combo or an ability whose cost
+  is DMG to it is not played at all. So with `NO_DMG`, `STONE` and, in the Battle phase, `soft_body`.
+- **Other answers of 2026-12-29:** an ability whose text names no phase is `ANYTIME` (once for the turn as a whole);
+  `UNDONE_BONUS` lets the player pick among several undone cards; `GRAVE_EQUIP` asks the colour; `KO_SEARCH … BY {Hero}`
+  counts only that hero's KO.
 
 ## Assumptions
 

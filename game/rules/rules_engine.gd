@@ -1371,6 +1371,9 @@ func equip_from_grave(s: GameState, h: HeroState, cid: String) -> String:
 	var at: int = p.graveyard.rfind(cid)
 	if at < 0:
 		return "that card is not in your graveyard"
+	# Its colour is asked too: only what the hero could be given from the hand (Marko 2026-12-29).
+	if not plays_for(s, catalog.get_card(cid), h):
+		return "that hero cannot take that colour"
 	# As a card played for nothing: through the hand, so all that is asked of an Equipment is asked here too.
 	p.graveyard.remove_at(at)
 	p.hand.append(cid)
@@ -3946,7 +3949,7 @@ func fall(s: GameState, h: HeroState, by: String) -> void:
 	var tags: Array = Array(tags_now(s, h))
 	var form: String = stat_card(h).id if stat_card(h) != null else ""
 	var wt: int = card_weight(h)
-	knock_out(s, h)
+	knock_out(s, h, by)
 	var source: HeroState = s.hero(by)
 	# Whose doing it was ("if you KO'd an Opponent's Hero last turn", DQ2): the team of the hero that dealt it, or
 	# of the ball that rang the hero out when the ring-out's DMG took it (Marko 2026-12-09). A trap's, a status's
@@ -4029,7 +4032,7 @@ func to_grave(s: GameState, slot: int, cid: String) -> void:
 	s.event("back_to_hand", {"card": cid, "player": slot, "by": by})
 
 
-func knock_out(s: GameState, h: HeroState) -> void:
+func knock_out(s: GameState, h: HeroState, by: String = "") -> void:
 	# What it does as it loses its battle by a KO reaches as far as it did where it stood.
 	if s.phase == GameState.PHASE_BATTLE and h.is_on_map() and s.battle_index >= 0 and s.battle_index < s.battles.size() \
 			and JsonUtil.as_strings(s.battles[s.battle_index].get("heroes", [])).has(h.id):
@@ -4089,12 +4092,20 @@ func knock_out(s: GameState, h: HeroState) -> void:
 		if s.walls[i].until_ko.has(h.id):
 			s.event("wall_gone", {"id": s.walls[i].id, "why": "ko"})
 			s.walls.remove_at(i)
-	# "If you KO an Opponent's Hero this turn, search your deck …": asked once what is under way is over.
+	# "If X KO's an Opponent's Hero this turn, search your deck …": asked once what is under way is over. BY {Hero}: only
+	# a KO that hero of the player's dealt.
 	for i: int in range(s.turn_mods.size() - 1, -1, -1):
 		var m: Dictionary = s.turn_mods[i]
 		if str(m.get("kind", "")) == "ko_search" and s.team_of(JsonUtil.as_int(m.get("player", -1), -1)) != s.team_of(h.owner):
+			var look: PackedStringArray = JsonUtil.as_strings(m["args"])
+			var only: int = look.find("BY")
+			if only >= 0:
+				var dealt: HeroState = s.hero(by)
+				if dealt == null or dealt.owner != JsonUtil.as_int(m["player"]) or not hero_is(s, dealt, look[only + 1]):
+					continue
+				look = look.slice(0, only)
 			s.turn_mods.remove_at(i)
-			s.triggers.append({"when": "KO_SEARCH", "player": m["player"], "args": m["args"], "card": m.get("card", "")})
+			s.triggers.append({"when": "KO_SEARCH", "player": m["player"], "args": Array(look), "card": m.get("card", "")})
 	# Points: every KO is worth its points to the other side, whoever's doing it was (its own card's, a mine's).
 	# A ring-out and a KO at once count as the KO alone: the ring-out's point is no longer asked about.
 	if s.settings.points():
@@ -6666,8 +6677,9 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 				return "hero already has that equipment"
 			# "As an additional cost, your Hero takes 3 DMG" on an Equipment: the hero that takes it pays, as it goes on.
 			var gear_cost: int = _cost_damage(s, slot, takes, card)
-			if gear_cost > 0 and takes.hp <= gear_cost:
-				return "cannot pay %d damage" % gear_cost
+			var no_gear: String = _cannot_pay_dmg(s, takes, gear_cost, card)
+			if not no_gear.is_empty():
+				return no_gear
 			_trade_away(s, p, payer_hero, trade_card, trade)
 			trade_card = ""
 			_take_from_hand(p, cid)
@@ -6689,8 +6701,9 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 				return no_form
 			# "As an additional cost, X takes 3 DMG" on an Evolution: paid as it goes on.
 			var evo_cost: int = _cost_damage(s, slot, target, card)
-			if evo_cost > 0 and target.hp <= evo_cost:
-				return "cannot pay %d damage" % evo_cost
+			var no_evo: String = _cannot_pay_dmg(s, target, evo_cost, card)
+			if not no_evo.is_empty():
+				return no_evo
 			_take_from_hand(p, cid)
 			_evolve(s, target, card)
 			if evo_cost > 0:
@@ -6716,8 +6729,9 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			if card.bonus.is_empty() and card.effects.is_empty():
 				return "card effects are not ready yet"
 			var extra: int = _cost_damage(s, slot, target, card)
-			if extra > 0 and target.hp <= extra:
-				return "cannot pay %d damage" % extra
+			var no_extra: String = _cannot_pay_dmg(s, target, extra, card)
+			if not no_extra.is_empty():
+				return no_extra
 			hp_cost = extra
 			# An Action whose effect has nothing to work on (no hex for its wall, no core in reach)
 			# is not played: it stays in the hand and costs nothing.
@@ -7002,7 +7016,7 @@ func _combo_heroes(s: GameState, made: Array[Dictionary]) -> Array[HeroState]:
 func _combo_payable(s: GameState, slot: int, combo: CardDef, heroes: Array[HeroState]) -> bool:
 	for h: HeroState in heroes:
 		var n: int = _cost_damage(s, slot, h, combo)
-		if n > 0 and h.hp <= n:
+		if not _cannot_pay_dmg(s, h, n, combo).is_empty():
 			return false
 	return true
 
@@ -7409,6 +7423,25 @@ func _cost_damage(s: GameState, slot: int, target: HeroState, card: CardDef) -> 
 				var args: PackedStringArray = a["args"]
 				return args[0].to_int()
 	return 0
+
+
+## Why the hero cannot pay `n` DMG as a cost ("" when it can). A hero that takes no DMG now cannot pay with it, so the
+## card is not played at all (Marko 2026-12-29). One whose DMG the hand pays needs that many other cards, not the HP.
+func _cannot_pay_dmg(s: GameState, h: HeroState, n: int, card: CardDef) -> String:
+	if n <= 0:
+		return ""
+	if takes_no_dmg(s, h):
+		return "%s can't take DMG, so it can't pay with it" % hero_name(h)
+	if not fx.hand_first(s, h).is_empty():
+		var hand: PackedStringArray = s.player(h.owner).hand
+		var left: int = hand.size() - fx.hand_owed(s, h.owner) - (1 if hand.has(card.id) else 0)
+		return "" if left >= n else "cannot pay %d DMG from the hand" % n
+	return "cannot pay %d damage" % n if h.hp <= n else ""
+
+
+## Does the hero take no DMG at all now, its own side's included?
+func takes_no_dmg(s: GameState, h: HeroState) -> bool:
+	return h.has_status("stone") or h.has_status("no_dmg") or (h.has_status("soft_body") and s.phase == GameState.PHASE_BATTLE)
 
 
 ## Energy a card costs this player now: discounts never go below 1 (GDD 10). `hero` is the hero

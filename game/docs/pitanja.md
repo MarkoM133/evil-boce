@@ -37,40 +37,17 @@ Sve je odgovoreno (zadnje: Life Giver na mealu koji kuhar posluži, 3 DMG dobije
 
 Sve je odgovoreno (zadnje: promašaj vrijedi samo za to bacanje, mina nakon bacanja je običan izbačaj, KO u End fazi vraća se u istoj End fazi; Marko 28. 12.). Odluke su u GDD-u i u `rules.md`, "Points".
 
-## DQ3 (riječi u engineu od 29. 12. 2026)
-
-- **Karta koja se „vraća u ruku kad bi otišla u graveyard” (`TO_HAND`):** vrijedi li i kad je igrač odbaci iz ruke (kao cijenu ili umjesto DMG-a)? Engine zasad: ne, vraća se samo karta koja je bila u igri. Inače bi se ista karta mogla odbacivati bez kraja.
-
 ## DQ4 (riječi u engineu od 29. 12. 2026)
 
-Engine zasad radi kako piše; svaka stavka čeka „da” ili ispravak.
+Marko je 29. 12. odgovorio na petnaest pitanja (GDD 10b). Ovo nije bilo pitano jer slijedi iz teksta karata; engine radi kako piše, ispravi ako što ne valja.
 
-**Karte i borba**
-
-- **„Next friendly Hero”:** drugi heroj istog igrača, ne onaj za kojeg je karta odigrana.
-- **Bonus herojima koje „targeta” karta:** samo heroj kojeg igrač odabere kartom odigranom za tog heroja (i Equipment koji preda dalje), jednom po karti. Učinci na sve odjednom ne broje se.
-- **„Undone” karta:** gleda se zadnja poništena karta tog igrača u toj borbi; heroj dobije dvostruko ono što je ona dala.
-- **Heroj koji ne prima DMG do kraja faze:** ne može platiti ni trošak u DMG-u, pa mu je karta s takvim troškom besplatna. Treba li biti zabranjena?
-- **Once Per Turn bez faze u tekstu** (makni Core, pa odigraj kartu): samo u Battle fazi.
-- **Bonus po Coreovima protivnika:** broji se heroj u borbi koji ih ima najviše.
-- **„Half HP”:** kod statusa nakon borbe gleda se HP nakon udaraca, kod bonusa prije udaraca.
-- **Equipment iz graveyarda:** boja se ne gleda, prvi tag i limit da; računa se kao odigrana karta.
-- **Traženje Evolutiona nakon KO-a:** vrijedi KO bilo kojeg protivničkog heroja taj turn, jednom.
-- **Table combo** se broji i kao „activate a combo with X”.
-
-**KO**
-
-- **DMG koji plaća ruka:** i DMG kao trošak karte plaća se iz ruke, a igrač bira karte. Učinak koji izravno KO-a ne plaća se.
 - **Karta koja spašava heroja** ne može se odigrati za samog heroja koji pada.
 - **Heroj koji postane kopija** ostaje isti heroj u decku, ne dobiva Coreove, Equipment ni bonuse KO-anog heroja, a kopira samo jednom.
-
-**Mapa**
-
-- **Dva heroja u istom smjeru:** smjer bira igrač, idu polje po polje; tko dođe do zida, heroja ili ruba stane, nitko ne pada s mape.
-- **„Empty space” za skrivenu stvar:** nema heroja, zida, Corea, stagea, pratioca ni vlastite skrivene stvari. Tuđa skrivena ne smeta, jer bi zabrana odala gdje je.
-- **Skrivena oštrica** reže i vlastite i prijateljske kugle, i heroja kojeg karta stavi na nju. Ghost kugla je dira samo tamo gdje stane.
+- **Bonus po Coreovima protivnika:** broji se heroj u borbi koji ih ima najviše.
+- **Bonus za „half HP”:** gleda se HP prije udaraca (status nakon bitke gleda HP nakon udaraca, to je potvrđeno).
+- **Tuđa skrivena stvar** ne smeta da se na isto polje stavi vlastita, jer bi zabrana odala gdje je.
+- **Ghost kugla** dira skrivenu oštricu samo tamo gdje stane.
 - **Skriveni znak:** heroj ide na njega umjesto bacanja samo ako je odabrao Roll, smije rollati, ništa ga ne drži i polje je slobodno.
 - **Zidovi oko stagea:** polje na kojem već nešto stoji ne dobije zid.
 - **Otključavanje stagea:** samo otkriven stage koji nitko nije claimao.
-- **Mine i oprema koja ih gasi:** mine pod uzetim Coreom nestanu bez eksplozije.
 - **„Up to n spaces away”:** mjeri se u trenutku udarca.

@@ -28,7 +28,7 @@ extends RefCounted
 ## DISCARDED, DEALT, HURT (DQ3, 2026-12-28): the player discarded a card; SELF dealt DMG to a hero or KO'd it; SELF
 ## took DMG. They wait until everything the move set going is over (GameState.triggers). OPTIONAL on them asks.
 const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO", "CORE_USED",
-	"DISCARDED", "DEALT", "HURT", "CLAIMED", "RINGED_OUT"]
+	"DISCARDED", "DEALT", "HURT", "CLAIMED", "RINGED_OUT", "ANYTIME"]
 ## Lines of a card in play that answer something that happened: never part of what playing the card does.
 const TRIGGER_WHENS: Array[String] = ["PLAYED", "CORE_USED", "DISCARDED", "DEALT", "HURT", "CLAIMED", "RINGED_OUT"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
@@ -222,7 +222,7 @@ const VERBS: Dictionary[String, Array] = {
 	"RETRIEVE": [false, 1],     # RETRIEVE {Name} [{Name} …]  (one card called that goes from the player's graveyard to the hand)
 	"GRAVE_EQUIP": [false, 0],  # GRAVE_EQUIP  (an Equipment from the player's graveyard goes on SELF without paying its cost)
 	"TAX": [true, 1],           # TAX <target> <n>  (the next Battle Phase card played for that hero this turn costs n more)
-	"UNDONE_BONUS": [false, 1], # UNDONE_BONUS <n>  (if an opponent undid a card the player played in this battle, SELF gets n times what it gave)
+	"UNDONE_BONUS": [false, 1], # UNDONE_BONUS <n>  (if an opponent undid a card the player played in this battle, SELF gets n times what it gave; the player picks among several)
 	"TARGET_BUFF": [false, 2],  # TARGET_BUFF <STAT> <n>  (passive: a friendly hero that a card played for SELF picks gets that much this turn)
 	"STEAL_CORE": [true, 0],    # STEAL_CORE ENEMY [MAY]  (one Core of that hero goes to SELF)
 	"TAKE_CORE": [false, 1],    # TAKE_CORE <hero id>  (which Core of a STEAL_CORE; written by the runtime)
@@ -241,7 +241,7 @@ const VERBS: Dictionary[String, Array] = {
 	"SEE_MINES": [false, 0],    # SEE_MINES  (passive: while SELF is its player's activated hero, that player sees every mine)
 	"FORM_ON": [false, 2],      # FORM_ON {Card name} <token id>  (the player's hero that is that card now takes the token Evolution on)
 	"BECOME_KOED": [false, 0],  # BECOME_KOED [{Tag}...]  (SELF becomes a copy of the hero it has just KO'd until it is KO'd itself; its only tags are these)
-	"KO_SEARCH": [false, 1],    # KO_SEARCH <ANY|{Tag}> [TYPE] [OF {Hero}]  (if an opponent's hero is KO'd this turn, once: a SEARCH ME)
+	"KO_SEARCH": [false, 1],    # KO_SEARCH <ANY|{Tag}> [TYPE] [OF {Hero}] [BY {Hero}]  (if an opponent's hero is KO'd this turn, by that hero of the player's when BY names one, once: a SEARCH ME)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]
@@ -521,6 +521,9 @@ static func parse_line(line: String) -> FxEffect:
 		if a.is_empty():
 			return null
 		e.actions.append(a)
+	# ANYTIME (DQ4, 2026-12-29): an ability its player may use in any phase; nothing else has no phase of its own.
+	if e.when == "ANYTIME" and not e.optional:
+		return null
 	if NO_TOKEN_WHENS.has(e.when) and _has_verb_in(e.actions, "TOKEN"):
 		return null
 	return e

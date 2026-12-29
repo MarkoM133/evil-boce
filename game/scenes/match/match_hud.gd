@@ -2368,7 +2368,7 @@ func _ability_tabs(h: HeroState, active: bool, right: bool) -> Control:
 		if used:
 			status = "✓ USED"
 		elif not can:
-			if e.when != state.phase.to_upper():
+			if e.when != state.phase.to_upper() and e.when != "ANYTIME":
 				status = "%s PHASE ONLY" % e.when
 			elif not mine:
 				status = "THEIR ABILITY"

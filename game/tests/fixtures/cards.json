@@ -1616,6 +1616,18 @@
       ],
       "text": "x",
       "fx": "PREROLL: DAMAGE ENEMY 20"
+    },
+    {
+      "id": "TG-024",
+      "name": "Blood Price",
+      "type": "Action",
+      "color": "Green",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "Battle Phase: As an additional cost, your Hero takes 2 DMG.\nYour Hero gets +2000 Power.",
+      "fx": "BATTLE: COST_DAMAGE 2; BUFF SELF PWR 2000"
     }
   ]
 }

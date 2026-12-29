@@ -8,7 +8,9 @@
 // CORE_USED (2026-12-27): a line that fires each time a hero spends a Core or deactivates one.
 export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO', 'CORE_USED',
   // DQ3 (2026-12-28): a card in play that answers a discard, DMG its hero dealt, DMG its hero took.
-  'DISCARDED', 'DEALT', 'HURT', 'CLAIMED', 'RINGED_OUT'];
+  'DISCARDED', 'DEALT', 'HURT', 'CLAIMED', 'RINGED_OUT',
+  // DQ4 (2026-12-29): an OPTIONAL ability with no phase of its own.
+  'ANYTIME'];
 export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ1 (2026-11-22): uvjet smije imati više argumenata (GRAVE {Tag} 3), sve do dvotočke.
   'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG',
@@ -176,6 +178,7 @@ export function lineProblem(line) {
     const p = actionProblem(part.trim());
     if (p) return p;
   }
+  if (head[0] === 'ANYTIME' && !head.includes('OPTIONAL')) return 'ANYTIME is only for an OPTIONAL ability';
   if (NO_TOKEN_WHENS.includes(head[0]) && tokenIds(line).length) return `a token is never made in ${head[0] === 'END' ? 'the End phase (it would be gone at once)' : 'a PASSIVE effect'}`;
   return '';
 }

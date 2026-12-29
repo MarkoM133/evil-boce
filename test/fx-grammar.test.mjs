@@ -333,3 +333,9 @@ test('the words that came with DQ3 read (2026-12-28)', () => {
   assert.match(lineProblem('BATTLE: COST_DISCARD'), /needs 1 more argument/);
   assert.match(lineProblem('PREROLL: DRAW_PLAY {Sword}'), /needs 2 more/);
 });
+
+test('an ability with no phase of its own (ANYTIME), and a search for one hero\'s KO', () => {
+  assert.equal(lineProblem('ANYTIME ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; FREE_PLAY 3 {Mage} {Sage}'), '');
+  assert.equal(lineProblem('BATTLE: BUFF SELF DMG 3; KO_SEARCH EVOLUTION OF {Alpha} BY {Alpha}'), '');
+  assert.match(lineProblem('ANYTIME: DRAW ME 1'), /OPTIONAL/);
+});

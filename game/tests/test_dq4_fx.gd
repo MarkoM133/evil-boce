@@ -114,6 +114,14 @@ const CARDS: Array = [
 	{"id": "TV-096", "name": "Two Hats", "type": "Combo", "color": "Blue", "cost": 0, "comboKind": "table", "ingredients": ["TV-085", "TV-086"], "extraCost": 1, "traits": [],
 		"fx": "PLAY: BUFF SELF PWR 1000 TURN"},
 	{"id": "TV-100", "name": "Last Laugh", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF LOSE_BELOW 1: DAMAGE ALL_OTHER_IN_RANGE 3"},
+	# What Marko answered on 2026-12-29.
+	{"id": "TV-101", "name": "Own Price", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: COST_DAMAGE 2; BUFF SELF PWR 3000"},
+	{"id": "TV-102", "name": "Old Tricks", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "ANYTIME ONCE OPTIONAL: DEACTIVATE_CORE SELF 1; FREE_PLAY 3 {Trick}"},
+	{"id": "TV-103", "name": "Trick One", "type": "Action", "color": "Red", "cost": 3, "traits": ["General", "Trick"], "fx": "PREROLL: BUFF SELF PWR 1000 TURN"},
+	{"id": "TV-104", "name": "Trick Two", "type": "Action", "color": "Red", "cost": 3, "traits": ["General", "Trick"], "fx": "POSTROLL: BUFF SELF PWR 1000 TURN"},
+	{"id": "TV-105", "name": "His Hunt", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: KO_SEARCH EVOLUTION OF {Alpha} BY {Alpha}"},
+	{"id": "TV-106", "name": "Blue Plate", "type": "Equipment", "color": "Blue", "cost": 1, "traits": ["General"]},
 	{"id": "TV-097", "name": "Bravo Only", "type": "Action", "color": "Red", "cost": 1, "traits": ["Shade"], "fx": "PREROLL: HEAL SELF 1"},
 	{"id": "TV-098", "name": "Dark Sword", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["Shade"], "bonus": {"pwr": 1000}},
 ]
@@ -1158,3 +1166,101 @@ func test_a_loser_that_lives_or_a_winner_keeps_quiet() -> void:
 		_stronger(s, ALPHA if wins else ECHO, 30000)
 		_fight(s)
 		assert_eq(_events(s, "triggered").filter(func(e: Dictionary) -> bool: return str(e.get("card", "")) == "TV-100").size(), 0)
+
+
+# --- What was answered on 2026-12-29 ------------------------------------------------------------
+
+func _give_core(s: GameState, h: HeroState) -> void:
+	var c := CoreState.new()
+	c.id = "g%d" % s.cores.size()
+	c.place = CoreState.ON_HERO
+	c.holder = h.id
+	s.cores.append(c)
+	h.cores.append(c.id)
+
+
+func test_a_hero_that_takes_no_dmg_cannot_pay_with_it() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	assert_eq(_play(s, 0, "TV-034", ALPHA), "")
+	var had: int = s.player(0).energy
+	assert_ne(_play(s, 0, "TV-101", ALPHA), "")
+	assert_eq(s.player(0).energy, had, "nothing was paid")
+	s.hero(ALPHA).statuses.erase("no_dmg")
+	var hp: int = s.hero(ALPHA).hp
+	assert_eq(_play(s, 0, "TV-101", ALPHA), "")
+	assert_eq(s.hero(ALPHA).hp, hp - 2)
+
+
+func test_the_hand_pays_a_cost_whatever_the_hp() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	var h: HeroState = s.hero(ALPHA)
+	h.evolutions = PackedStringArray(["TV-073"])
+	h.hp = 1
+	_hand(s, 0, ["TX-010"])
+	assert_ne(_play(s, 0, "TV-101", ALPHA), "", "one other card is not two")
+	_hand(s, 0, ["TX-010", "TX-010"])
+	assert_eq(_play(s, 0, "TV-101", ALPHA), "")
+	assert_eq(h.hp, 1)
+	assert_eq(s.player(0).hand.size(), 0)
+
+
+func test_an_ability_with_no_phase_works_in_each_once_a_turn() -> void:
+	for phase: String in [GameState.PHASE_PREROLL, GameState.PHASE_POSTROLL]:
+		var s: GameState = _state(phase)
+		var h: HeroState = s.hero(ALPHA)
+		h.equipment = PackedStringArray(["TV-102"])
+		var mine: Callable = func() -> Array: return engine.fx.usable_abilities(s, 0).filter(func(x: Dictionary) -> bool: return str(x["card"]) == "TV-102")
+		_hand(s, 0, ["TV-103", "TV-104"])
+		assert_eq(JsonUtil.as_array(mine.call()).size(), 0, "no Core to give")
+		_give_core(s, h)
+		assert_eq(JsonUtil.as_array(mine.call()).size(), 1, phase)
+		var energy: int = s.player(0).energy
+		assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": ALPHA, "card": "TV-102", "index": 0})), "")
+		if not s.pending.is_empty() and str(s.pending[0].get("kind", "")) == "card":
+			_choose(s, 0, _ask(s)["options"][0])
+		var gone: String = "TV-103" if phase == GameState.PHASE_PREROLL else "TV-104"
+		assert_true(s.player(0).graveyard.has(gone), "the card of that phase")
+		assert_eq(s.player(0).energy, energy)
+		_give_core(s, h)
+		_hand(s, 0, ["TV-103", "TV-104"])
+		assert_eq(JsonUtil.as_array(mine.call()).size(), 0, "once a turn")
+	assert_null(FxEffect.parse_line("ANYTIME: DRAW ME 1"))
+
+
+func test_the_player_picks_which_undone_card() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_hand(s, 0, ["TX-010"])
+	assert_eq(_play(s, 0, "TV-008", ALPHA), "")
+	assert_eq(_play(s, 0, "TV-101", ALPHA), "")
+	_undo(s, 0)
+	_undo(s, 1)
+	var base: int = engine.stat(s, s.hero(ALPHA), "pwr")
+	assert_eq(_play(s, 0, "TV-052", ALPHA), "")
+	if str(_ask(s).get("prompt", "")) != "Which card's bonuses":
+		assert_eq(_choose(s, 0, "TX-010"), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["TV-101", "TV-008"])
+	assert_eq(_choose(s, 0, "TV-008"), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), base + 2000)
+
+
+func test_the_colour_of_equipment_from_the_graveyard() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.player(0).graveyard = PackedStringArray(["TV-106"])
+	assert_ne(_play(s, 0, "TV-043", ALPHA), "", "a red hero, a blue plate")
+	s.player(0).graveyard = PackedStringArray(["TV-106", "TV-035"])
+	assert_eq(_play(s, 0, "TV-043", ALPHA), "")
+	assert_eq(s.hero(ALPHA).equipment, PackedStringArray(["TV-035"]))
+
+
+func test_only_the_named_hero_s_ko_searches() -> void:
+	for by: String in [ALPHA, BRAVO, ""]:
+		var s: GameState = _state()
+		_battle(s)
+		s.player(0).deck = PackedStringArray(["TX-010", "TA-012"])
+		assert_eq(_play(s, 0, "TV-105", ALPHA), "")
+		engine.ko_hero(s, s.hero(ECHO), by)
+		engine.fx.fire_triggers(s)
+		assert_eq(_ask(s).has("why") if not s.pending.is_empty() else false, by == ALPHA, by)

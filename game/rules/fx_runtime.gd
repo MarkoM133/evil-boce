@@ -250,7 +250,7 @@ func usable_abilities(s: GameState, slot: int) -> Array[Dictionary]:
 			continue
 		for i: int in card.effects.size():
 			var e: FxEffect = card.effects[i]
-			if not e.optional or e.when != when or e.waits_for_battle():
+			if not e.optional or (e.when != when and e.when != "ANYTIME") or e.waits_for_battle():
 				continue
 			var key: String = "%s|%s|%d" % [h.id if h != null else "", card.id, i]
 			if e.once and s.abilities_used.has(key):
@@ -815,15 +815,17 @@ func _opp_cards(s: GameState, ctx: Dictionary, args: PackedStringArray) -> Array
 
 
 ## The last card `slot` played in this battle that an opponent undid.
-func _undone_card(s: GameState, slot: int) -> Dictionary:
+func _undone_cards(s: GameState, slot: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
-		return {}
+		return out
 	var played: Array = JsonUtil.as_array(s.battles[s.battle_index].get("played", []))
 	for i: int in range(played.size() - 1, -1, -1):
 		var x: Dictionary = played[i]
-		if JsonUtil.as_int(x.get("player", -1), -1) == slot and JsonUtil.as_bool(x.get("negated", false)):
-			return x
-	return {}
+		if JsonUtil.as_int(x.get("player", -1), -1) == slot and JsonUtil.as_bool(x.get("negated", false)) \
+				and not out.any(func(o: Dictionary) -> bool: return str(o.get("card", "")) == str(x.get("card", ""))):
+			out.append(x)
+	return out
 
 
 ## What the cards in play add for a friendly hero that a card played for `by` picks (TARGET_BUFF): once for a card.
@@ -3050,6 +3052,13 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 				return {"error": "no such card in your graveyard"}
 			if returns.size() > 1:
 				return {"player": player, "kind": "card", "options": returns, "prompt": "Which card goes to your hand"}
+		"UNDONE_BONUS":
+			var undone: Array = _undone_cards(s, player).map(func(x: Dictionary) -> String: return str(x.get("card", "")))
+			if undone.size() > 1 and me != null:
+				return {"player": player, "kind": "card", "options": undone, "prompt": "Which card's bonuses"}
+		"COST_DAMAGE":
+			if me != null and args[0].to_int() > 0 and engine.takes_no_dmg(s, me):
+				return {"error": "that hero can't take DMG, so it can't pay with it"}
 		"GRAVE_EQUIP":
 			var gear: Array = _grave_equipment(s, player, me)
 			if gear.is_empty():
@@ -4161,9 +4170,13 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				s.event("taxed", {"hero": h.id, "amount": args[0].to_int(), "card": ctx.get("card", "")})
 			return ""
 		"UNDONE_BONUS":
-			var lost_card: Dictionary = _undone_card(s, player)
-			if lost_card.is_empty() or me == null:
+			var undone: Array[Dictionary] = _undone_cards(s, player)
+			if undone.is_empty() or me == null:
 				return ""
+			var lost_card: Dictionary = undone[0]
+			for x: Dictionary in undone:
+				if answer != null and str(x.get("card", "")) == str(answer):
+					lost_card = x
 			var gave: Dictionary = {}
 			for part: String in ["gave_phase", "gave_turn"]:
 				var had: Dictionary = JsonUtil.as_dict(lost_card.get(part, {}))
