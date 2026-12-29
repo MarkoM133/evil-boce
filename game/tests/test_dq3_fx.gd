@@ -104,6 +104,24 @@ const CARDS: Array = [
 	{"id": "TR-084", "name": "Power Cut", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: DRAIN_STAGE ALL"},
 	{"id": "TR-085", "name": "Second Wind", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: GRAVE_EVO {Alpha}"},
 	{"id": "TR-086", "name": "Thick Coat", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: DAMAGE_MOD EQUIPPED -1 BY_OPP"},
+	# Stages and combos.
+	{"id": "TRS-1", "name": "Pyre", "type": "Stage", "fx": "PASSIVE: KO_DRAW 3 EACH"},
+	{"id": "TRS-2", "name": "Gate", "type": "Stage", "fx": "PASSIVE: ENERGY_NEEDS 2"},
+	{"id": "TRS-3", "name": "Hall", "type": "Stage", "fx": "BATTLE: BUFF MOST_CARDS PWR 3000 PICK"},
+	{"id": "TRS-4", "name": "Trial", "type": "Stage", "fx": "CLAIMED: SEARCH ME ANY"},
+	{"id": "TR-090", "name": "Winner Takes", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN: KO ENEMY\nBATTLE IF LOSE: KO ALL_FRIENDLY_IN_BATTLE PICK BY_OPP"},
+	{"id": "TR-091", "name": "Three Strong", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF ALLIES ANY 3: BUFF SELF DMG 3"},
+	{"id": "TR-092", "name": "Look It Up", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: SEARCH ME {Haki} EVOLUTION"},
+	{"id": "TR-096", "name": "Alpha, Haki Form", "type": "Evolution", "hero": "Alpha", "evo": 1, "color": "Red", "cost": 1, "traits": ["Haki"], "stats": HERO},
+	{"id": "TR-093", "name": "Keeper", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TR-094", "name": "Relic", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"]},
+	{"id": "TR-095", "name": "Cape", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "END IF ACTIVATED: DRAW ME 1\nPLAYED IF TAG ANY EVOLUTION FOR_SELF: SACRIFICE"},
+	{"id": "TRC-1", "name": "Never Lost", "type": "Combo", "comboKind": "table", "ingredients": ["TR-093", "TR-094"], "extraCost": 3, "text": "x",
+		"fx": "PASSIVE IF IN_PLAY {Keeper}: TO_HAND {Relic} {Alpha, Awakened}"},
+	{"id": "TRC-2", "name": "Two Assists", "type": "Combo", "comboKind": "table", "ingredients": ["TR-093", "TR-001"], "extraCost": 0, "text": "x",
+		"fx": "PASSIVE IF IN_PLAY {Keeper} {Close Order}: COST ME -1 FOR {Alpha} IN BATTLE"},
 ]
 
 
@@ -1499,3 +1517,148 @@ func test_a_coat_against_the_opponent_only() -> void:
 	assert_eq(a.hp, 4, "its own side's doing lands in full")
 	engine.hero_damage(s, a, 2)
 	assert_eq(a.hp, 2, "and so does nobody's")
+
+
+# --- Stages and combos ---------------------------------------------------------------------------------
+
+func test_a_ko_on_the_stage_draws_for_each_player() -> void:
+	var s: GameState = _state()
+	_stage(s, "TRS-1", s.hero(ALPHA).hex)
+	var had: Array = [s.player(0).hand.size(), s.player(1).hand.size()]
+	engine.ko_hero(s, s.hero(ECHO))
+	assert_eq([s.player(0).hand.size(), s.player(1).hand.size()], had, "that one was not on it")
+	engine.ko_hero(s, s.hero(ALPHA))
+	assert_eq([s.player(0).hand.size(), s.player(1).hand.size()], [had[0] + 3, had[1] + 3])
+
+
+func test_a_stage_that_wants_two_heroes_for_energy() -> void:
+	var s: GameState = _state()
+	var st: StageState = _stage(s, "TRS-2", s.hero(ALPHA).hex)
+	assert_eq(engine.energy_stages(s, 0).size(), 0)
+	_near(s, BRAVO, ALPHA, 1)
+	assert_eq(engine.energy_stages(s, 0), [st])
+	s.hero(BRAVO).zone = HeroState.ZONE_STRIP
+	st.revealed = false
+	assert_eq(engine.energy_stages(s, 0), [st], "face down it says nothing")
+
+
+func test_the_player_with_more_cards_gets_the_power() -> void:
+	var s: GameState = _state()
+	_stage(s, "TRS-3", s.hero(ALPHA).hex)
+	_hand(s, 0, ["TA-040"])
+	_hand(s, 1, ["TA-040", "TA-041"])
+	_battle(s)
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 5000)
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 2000)
+	var t: GameState = _state()
+	_stage(t, "TRS-3", t.hero(ALPHA).hex)
+	_hand(t, 0, ["TA-040"])
+	_hand(t, 1, ["TA-041"])
+	_battle(t)
+	assert_eq(engine.stat(t, t.hero(ECHO), "pwr"), 2000, "as many each: nobody")
+
+
+func test_who_claims_the_stage_searches_the_deck() -> void:
+	var s: GameState = _state()
+	var st: StageState = _stage(s, "TRS-4", s.hero(ALPHA).hex)
+	s.player(0).deck = PackedStringArray(["TX-010", "TA-041", "TX-010", "TA-040"])
+	s.player(0).hand = PackedStringArray()
+	st.progress[0] = s.settings.stage_goal
+	engine._claim_by_energy(s)
+	var d: Dictionary = _ask(s)
+	assert_eq(JsonUtil.as_int(d["player"]), 0)
+	assert_eq(JsonUtil.as_array(d["cards"]), ["TA-040", "TA-041", "TX-010"], "each once, and not in the deck's order")
+	var theirs: Dictionary = JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 1, catalog)["pending"])[0])
+	assert_eq([JsonUtil.as_array(theirs["cards"]).size(), JsonUtil.as_array(theirs["options"]).size()], [0, 0])
+	assert_eq(_choose(s, 0, 2), "")
+	assert_true(s.player(0).hand.has("TA-041"))
+	var shown: Dictionary = _events(s, "card_shown").back()
+	assert_eq(str(shown["card"]), "TA-041")
+	assert_eq(_events(s, "searched").size(), 1)
+
+
+func test_a_search_wants_the_tag_and_the_type() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	s.player(0).deck = PackedStringArray(["TA-012", "TR-043", "TR-096", "TA-013"])
+	assert_eq(_play(s, 0, "TR-092", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["cards"]), ["TA-012", "TR-096"], "level 2 has no such tag, the Action is no Evolution")
+	assert_eq(_choose(s, 0, 0), "", "it may take none")
+	assert_eq(s.player(0).deck.size(), 4)
+
+
+func test_the_winner_knocks_one_out() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_stronger(s, ALPHA)
+	assert_eq(_play(s, 0, "TR-090", ALPHA), "")
+	_fight(s)
+	assert_eq(_events(s, "ko").size(), 1)
+	assert_true(_events(s, "ko").any(func(e: Dictionary) -> bool: return str(e["hero"]) == ECHO))
+	# The opponent who wins picks one of the card's player's heroes.
+	var t: GameState = _state()
+	_battle(t, PackedStringArray([BRAVO]))
+	_stronger(t, ECHO, 20000)
+	assert_eq(_play(t, 0, "TR-090", ALPHA), "")
+	_fight(t, BRAVO, true)
+	assert_eq(JsonUtil.as_int(_ask(t)["player"]), 1)
+	assert_eq(_choose(t, 1, BRAVO), "")
+	assert_true(_events(t, "ko").any(func(e: Dictionary) -> bool: return str(e["hero"]) == BRAVO))
+
+
+func test_three_of_ones_heroes_in_the_battle() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TR-091", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "dmg"), 3)
+	var t: GameState = _state()
+	_battle(t, PackedStringArray([BRAVO, CHARLIE]))
+	assert_eq(_play(t, 0, "TR-091", ALPHA), "")
+	assert_eq(engine.stat(t, t.hero(ALPHA), "dmg"), 6)
+
+
+func test_a_table_combo_that_lasts_with_one_assist_brings_cards_back() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	s.player(0).assists.append("TR-093")
+	a.equipment = PackedStringArray(["TR-094"])
+	a.evolutions = PackedStringArray(["TA-012"])
+	assert_eq(engine.apply(s, Move.make(Move.TABLE_COMBO, 0, {"combo": "TRC-1"})), "")
+	assert_eq(s.player(0).table_combos.size(), 1)
+	s.player(0).hand = PackedStringArray()
+	s.player(0).graveyard = PackedStringArray()
+	engine.ko_hero(s, a)
+	assert_eq(Array(s.player(0).hand), ["TR-094", "TA-012"])
+	assert_eq(s.player(0).graveyard.size(), 0)
+	assert_eq(_events(s, "back_to_hand").size(), 2)
+	engine._prune_table_combos(s)
+	assert_eq(s.player(0).table_combos.size(), 1, "paid once: its hero and the Equipment are gone, the Assist is not")
+	# A card discarded from the hand was not in play.
+	engine._hand_to_grave(s, s.player(0), "TR-094")
+	assert_true(s.player(0).graveyard.has("TR-094"))
+	engine.discard_assist(s, 0, "TR-093", "sacrificed")
+	engine._prune_table_combos(s)
+	assert_eq(s.player(0).table_combos.size(), 0)
+
+
+func test_a_table_combo_of_assists_makes_one_heros_battle_cards_cheaper() -> void:
+	var s: GameState = _state()
+	s.player(0).assists = PackedStringArray(["TR-093", "TR-001"])
+	assert_eq(engine.apply(s, Move.make(Move.TABLE_COMBO, 0, {"combo": "TRC-2"})), "")
+	var dear: CardDef = catalog.get_card("TR-044")
+	assert_eq(engine.card_cost(s, s.player(0), dear, s.hero(ALPHA)), 4, "not in this phase")
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(engine.card_cost(s, s.player(0), dear, s.hero(ALPHA)), 3)
+	assert_eq(engine.card_cost(s, s.player(0), dear, s.hero(BRAVO)), 4)
+	s.hero(ALPHA).zone = HeroState.ZONE_STRIP
+	engine._prune_table_combos(s)
+	assert_eq(s.player(0).table_combos.size(), 1, "it lasts while the Assists do")
+
+
+func test_an_equipment_that_goes_when_its_hero_evolves() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.equipment = PackedStringArray(["TR-095"])
+	assert_eq(_play(s, 0, "TA-012", ALPHA), "")
+	assert_eq(a.equipment.size(), 0)
+	assert_true(s.player(0).graveyard.has("TR-095"))

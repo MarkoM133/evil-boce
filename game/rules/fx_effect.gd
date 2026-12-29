@@ -28,9 +28,9 @@ extends RefCounted
 ## DISCARDED, DEALT, HURT (DQ3, 2026-12-28): the player discarded a card; SELF dealt DMG to a hero or KO'd it; SELF
 ## took DMG. They wait until everything the move set going is over (GameState.triggers). OPTIONAL on them asks.
 const WHENS: Array[String] = ["PLAY", "START", "PREROLL", "ROLL", "POSTROLL", "BATTLE", "END", "PASSIVE", "REVEAL", "PLAYED", "WOULD_KO", "CORE_USED",
-	"DISCARDED", "DEALT", "HURT"]
+	"DISCARDED", "DEALT", "HURT", "CLAIMED"]
 ## Lines of a card in play that answer something that happened: never part of what playing the card does.
-const TRIGGER_WHENS: Array[String] = ["PLAYED", "CORE_USED", "DISCARDED", "DEALT", "HURT"]
+const TRIGGER_WHENS: Array[String] = ["PLAYED", "CORE_USED", "DISCARDED", "DEALT", "HURT", "CLAIMED"]
 const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	# DQ1 (2026-11-22), see docs/fx-keywords.md:
 	"OPP_COUNT", "OPP_PWR", "GRAVE", "GRAVE_MORE", "OPP_PLAYED", "PWR_TIED", "LOW_HP", "ON_STAGE", "CLAIMED_LAST_TURN",
@@ -155,7 +155,7 @@ const VERBS: Dictionary[String, Array] = {
 	"SOFT_WALL": [false, 0],    # SOFT_WALL  (a wall the player picks, or a new one until the end of the turn: balls that hit it this turn stop)
 	"SILENCE": [false, 0],      # SILENCE  (stage, passive: in a battle the heroes on it have no ability)
 	"KB_BONUS": [false, 1],     # KB_BONUS <n>  (stage, passive: a battle's knockback on it is n more)
-	"KO_DRAW": [false, 1],      # KO_DRAW <n>  (stage, passive: the player of a hero KO'd on it draws n)
+	"KO_DRAW": [false, 1],      # KO_DRAW <n> [EACH]  (stage, passive: the player of a hero KO'd on it draws n; EACH: every player does)
 	# DQ2 (2026-12-09), see docs/fx-keywords.md:
 	"PERMANENT": [false, 0],    # PERMANENT [RING_OUT]  (passive, on an Evolution or Equipment: no card removes it; RING_OUT: it stays through a ring-out too)
 	"REMOVE_EQUIP": [true, 1],  # REMOVE_EQUIP <target> {Tag} [ALL]  (an Equipment with the tag comes off that hero; ALL: every one)
@@ -198,6 +198,9 @@ const VERBS: Dictionary[String, Array] = {
 	"DRAW_PLAY": [false, 2],    # DRAW_PLAY {Tag} <n>  (draw 1 card; one with the tag may be played for n this turn)
 	"LAST_STAND": [false, 2],   # LAST_STAND <reach> <n>  (passive, Equipment: SELF would be KO'd: it stays at 0 HP until the End phase, then every other hero up to <reach> hexes away takes n DMG and SELF is KO'd)
 	"REBIRTH": [true, 0],       # REBIRTH <target>  (it loses this battle and would be KO'd: it stays at 1 HP and is at full HP at the end of the turn)
+	"SEARCH": [true, 1],        # SEARCH ME <ANY|{Tag}> [TYPE]  (one such card of the whole deck, or none, goes to the hand, shown to all; the deck is shuffled)
+	"ENERGY_NEEDS": [false, 1], # ENERGY_NEEDS <n>  (stage, passive: a player puts Energy into it only with n of its heroes on it)
+	"TO_HAND": [false, 1],      # TO_HAND {Name} [{Name} …]  (passive: those cards go back to the hand when they would go from play to the graveyard)
 	"GO_HOME": [true, 0],       # GO_HOME SELF  (to its start zone; no ring-out: nothing falls off it, no DMG, no point)
 	"WALL_LINE": [false, 1],    # WALL_LINE <turns> PER COUNT  (up to COUNT connected wall hexes, one wall, until the end of the turns-th turn, this one the first)
 	"GRAVE_EVO": [false, 1],    # GRAVE_EVO {Name}  (that hero of the player on the map gets an Evolution it could be given now from the graveyard, free)
@@ -213,7 +216,7 @@ const VERBS: Dictionary[String, Array] = {
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]
 const HERO_TARGETS: Array[String] = ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "ALL_FRIENDLY", "ALL_ENEMY", "CARD_HERO", "PAID",
-	"ALL_OTHER_IN_RANGE", "ALL_FRIENDLY_IN_RANGE", "ALL_ENEMY_IN_RANGE", "ALL_FRIENDLY_IN_BATTLE", "ALL_HEROES", "EACH_HERO", "MOST_HP", "MOST_PWR", "MOST_ENERGY", "MOST_ASSISTS",
+	"ALL_OTHER_IN_RANGE", "ALL_FRIENDLY_IN_RANGE", "ALL_ENEMY_IN_RANGE", "ALL_FRIENDLY_IN_BATTLE", "ALL_HEROES", "EACH_HERO", "MOST_HP", "MOST_PWR", "MOST_ENERGY", "MOST_ASSISTS", "MOST_CARDS",
 	# Team Bucciarati (2026-11-30): OTHER = one other hero the player picks, friend or foe ("another Hero in Range");
 	# the heroes of SELF's battle: the other side's, or everyone but SELF.
 	"OTHER", "ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE",

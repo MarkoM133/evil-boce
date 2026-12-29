@@ -1336,7 +1336,7 @@ func _evolve(s: GameState, target: HeroState, card: CardDef) -> void:
 		var old: String = target.temp_evo
 		target.temp_evo = ""
 		target.temp_until = 0
-		s.player(target.owner).graveyard.append(old)
+		to_grave(s, target.owner, old)
 		s.event("evolution_removed", {"card": old, "hero": target.id, "temporary": true, "why": "replaced" if card.temp_turns > 0 else "evolved"})
 	if card.temp_turns > 0:
 		target.temp_evo = card.id
@@ -1752,6 +1752,14 @@ func stage_word(s: GameState, h: HeroState, verb: String) -> int:
 			var args: PackedStringArray = a["args"]
 			return args[0].to_int() if not args.is_empty() else 1
 	return 0
+
+
+## Whether that stage word has the extra word `word` (KO_DRAW 3 EACH).
+func stage_says(s: GameState, h: HeroState, verb: String, word: String) -> bool:
+	var st: StageState = stage_under(s, h)
+	var card: CardDef = catalog.get_card(st.card_id) if st != null else null
+	var e: FxEffect = _effect_with(card, verb) if card != null else null
+	return e != null and e.actions.any(func(a: Dictionary) -> bool: return str(a["verb"]) == verb and JsonUtil.as_strings(a["args"]).has(word))
 
 
 # --- bad effects (GDD 10, JO1, 2026-11-30) -----------------------------------------------
@@ -3624,7 +3632,7 @@ func hand_over(s: GameState, from: HeroState, to: HeroState, card: String) -> vo
 	from.cores = PackedStringArray()
 	for cid: String in gear:
 		if to.equipment.has(cid):
-			s.player(from.owner).graveyard.append(cid)
+			to_grave(s, from.owner, cid)
 			continue
 		to.equipment.append(cid)
 		if not to.handed.has(cid):
@@ -3867,11 +3875,25 @@ func _hand_to_grave(s: GameState, p: PlayerState, cid: String) -> void:
 	_note_trigger(s, "DISCARDED", {"player": p.slot, "card": cid})
 
 
+## A card that was in play goes to its player's graveyard, or back to the hand when a card in play says so (TO_HAND).
+func to_grave(s: GameState, slot: int, cid: String) -> void:
+	var p: PlayerState = s.player(slot)
+	var by: String = fx.brings_back(s, slot, cid)
+	if by.is_empty():
+		p.graveyard.append(cid)
+		return
+	p.hand.append(cid)
+	s.event("back_to_hand", {"card": cid, "player": slot, "by": by})
+
+
 func knock_out(s: GameState, h: HeroState) -> void:
-	# "When a Hero on this Stage is KO'd, their player draws 2 cards" (KO_DRAW on the stage's card).
+	# "When a Hero on this Stage is KO'd, their player draws 2 cards" (KO_DRAW on the stage's card), or each player.
 	var ko_draw: int = stage_word(s, h, "KO_DRAW") if h.is_on_map() else 0
 	if ko_draw > 0:
-		draw(s, s.player(h.owner), ko_draw)
+		var each: bool = stage_says(s, h, "KO_DRAW", "EACH")
+		for who: PlayerState in s.players:
+			if each or who.slot == h.owner:
+				draw(s, who, ko_draw)
 	h.zone = HeroState.ZONE_KO
 	h.statuses.erase(GIANT)
 	# The body it wore is gone with it; the hero it swapped with is back in its own numbers.
@@ -3879,11 +3901,11 @@ func knock_out(s: GameState, h: HeroState) -> void:
 	_drop_zippers_of(s, h)
 	var p: PlayerState = s.player(h.owner)
 	for cid: String in h.equipment:
-		p.graveyard.append(cid)
+		to_grave(s, p.slot, cid)
 	for cid: String in h.evolutions:
-		p.graveyard.append(cid)
+		to_grave(s, p.slot, cid)
 	if not h.temp_evo.is_empty():
-		p.graveyard.append(h.temp_evo)
+		to_grave(s, p.slot, h.temp_evo)
 	h.equipment = PackedStringArray()
 	h.evolutions = PackedStringArray()
 	h.temp_evo = ""
@@ -3958,7 +3980,7 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 		if permanent(cid, true):
 			stays_on.append(cid)
 		else:
-			p.graveyard.append(cid)
+			to_grave(s, p.slot, cid)
 	h.equipment = stays_on
 	h.handed = PackedStringArray(Array(h.handed).filter(func(cid: String) -> bool: return stays_on.has(cid)))
 	_resize(s, h)
@@ -4991,7 +5013,7 @@ func _drop_temp_evolution(s: GameState, h: HeroState, why: String) -> void:
 	var damage: int = max_hp(s, h) - h.hp
 	h.temp_evo = ""
 	h.temp_until = 0
-	s.player(h.owner).graveyard.append(cid)
+	to_grave(s, h.owner, cid)
 	h.hp = clampi(max_hp(s, h) - damage, 1, max_hp(s, h))
 	s.event("evolution_removed", {"card": cid, "hero": h.id, "temporary": true, "why": why})
 	_resize(s, h)
@@ -5057,12 +5079,28 @@ func energy_stages(s: GameState, slot: int) -> Array[StageState]:
 		# A locked stage takes no Energy (LOCK_STAGE, DQ2).
 		if not st.placed or st.is_claimed() or contested(s, st) or st.locked_until >= s.turn:
 			continue
+		if s.heroes_on_stage(st).filter(func(h: HeroState) -> bool: return h.owner == slot).size() < energy_needs(st):
+			continue
 		for h: HeroState in s.heroes_on_stage(st):
 			# "They can't put Energy into a Stage this turn": that hero opens no stage for its player.
 			if h.owner == slot and not h.has_status("no_energy"):
 				out.append(st)
 				break
 	return out
+
+
+## How many of its heroes a player needs on the stage to put Energy into it ("only while at least 2 of their Heroes
+## are on it", ENERGY_NEEDS on the stage's card).
+func energy_needs(st: StageState) -> int:
+	var card: CardDef = catalog.get_card(st.card_id) if st.revealed else null
+	var e: FxEffect = _effect_with(card, "ENERGY_NEEDS") if card != null else null
+	if e == null:
+		return 1
+	for a: Dictionary in e.actions:
+		if str(a["verb"]) == "ENERGY_NEEDS":
+			var args: PackedStringArray = a["args"]
+			return maxi(args[0].to_int(), 1)
+	return 1
 
 
 ## An unclaimed stage with heroes of two teams on it.
@@ -5168,6 +5206,7 @@ func _claim_by_energy(s: GameState) -> void:
 			s.event("stage_claimed", {"stage": st.id, "player": slot, "energy": st.progress[slot], "heroes": Array(st.claimed_heroes)})
 			if s.settings.points():
 				_score(s, s.team_of(slot), MatchSettings.POINTS_STAGE, "stage", {"stage": st.id})
+			fx.on_claim(s, st, slot)
 			break
 
 
@@ -6045,7 +6084,7 @@ func _trade_away(s: GameState, p: PlayerState, hero: HeroState, cid: String, way
 		return
 	if way == "hero" and hero != null and hero.equipment.has(cid):
 		hero.equipment.remove_at(hero.equipment.find(cid))
-		p.graveyard.append(cid)
+		to_grave(s, p.slot, cid)
 		clamp_hp(s, hero)
 		s.event("equipment_removed", {"card": cid, "hero": hero.id, "why": "traded"})
 		_resize(s, hero)
@@ -6376,7 +6415,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 				if not p.assists.has(out):
 					return "choose an assist to replace: " + ", ".join(p.assists)
 				p.assists.remove_at(p.assists.find(out))
-				p.graveyard.append(out)
+				to_grave(s, slot, out)
 			_take_from_hand(p, cid)
 			p.assists.append(cid)
 			s.event("assist", {"card": cid, "player": slot})
@@ -6920,6 +6959,19 @@ func _fire_table_combo(s: GameState, slot: int, combo: CardDef, h: HeroState) ->
 		_resize(s, h)
 
 
+## The cards a table combo lasts with, when its text names them ("While Lucky is in play, …": PASSIVE IF IN_PLAY {Lucky});
+## empty for one that lasts while all its parts and its hero do.
+static func combo_lasts_with(combo: CardDef) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if combo != null and combo.type == "Combo":
+		for e: FxEffect in combo.effects:
+			if e.when == "PASSIVE" and e.cond == "IN_PLAY":
+				for n: String in e.cond_args:
+					if not out.has(n):
+						out.append(n)
+	return out
+
+
 ## A table combo in play ends the moment one of its cards leaves the table or its hero does: to have it again
 ## the player pays again.
 func _prune_table_combos(s: GameState) -> void:
@@ -6927,7 +6979,11 @@ func _prune_table_combos(s: GameState) -> void:
 		for held: Dictionary in p.table_combos.duplicate():
 			var combo: CardDef = catalog.get_card(str(held.get("combo", "")))
 			var h: HeroState = s.hero(str(held.get("hero", "")))
-			if combo != null and h != null and h.is_on_map() and table_combo_parts_on(s, p.slot, combo, h):
+			var lasts: PackedStringArray = combo_lasts_with(combo)
+			if not lasts.is_empty():
+				if Array(lasts).all(func(card_name: String) -> bool: return fx.in_play(s, p.slot, card_name)):
+					continue
+			elif combo != null and h != null and h.is_on_map() and table_combo_parts_on(s, p.slot, combo, h):
 				continue
 			p.table_combos.erase(held)
 			s.event("table_combo_lost", {"combo": held.get("combo", ""), "player": p.slot, "hero": held.get("hero", "")})
@@ -7283,7 +7339,7 @@ func remove_evolution(s: GameState, h: HeroState, rolled: bool = false) -> void:
 	# "If this Evolution is removed, X is KO'd": asked while the Evolution is still on.
 	var fatal: bool = not rolled and has_status(s, h, "ko_if_removed")
 	h.evolutions.remove_at(h.evolutions.size() - 1)
-	s.player(h.owner).graveyard.append(cid)
+	to_grave(s, h.owner, cid)
 	clamp_hp(s, h)
 	s.event("evolution_removed", {"card": cid, "hero": h.id})
 	_resize(s, h)
@@ -7328,7 +7384,7 @@ func remove_equipment(s: GameState, h: HeroState, cid: String) -> void:
 	h.equipment.remove_at(h.equipment.find(cid))
 	if h.handed.has(cid):
 		h.handed.remove_at(h.handed.find(cid))
-	s.player(h.owner).graveyard.append(cid)
+	to_grave(s, h.owner, cid)
 	clamp_hp(s, h)
 	s.event("equipment_removed", {"card": cid, "hero": h.id})
 	_resize(s, h)
@@ -7435,7 +7491,7 @@ func remove_companion(s: GameState, c: CompanionState, why: String) -> void:
 	var p: PlayerState = s.player(c.owner)
 	if why != "assist" and p != null and p.assists.has(c.card_id):
 		p.assists.remove_at(p.assists.find(c.card_id))
-		p.graveyard.append(c.card_id)
+		to_grave(s, p.slot, c.card_id)
 	s.event("companion_gone", {"id": c.id, "player": c.owner, "card": c.card_id, "why": why})
 
 
@@ -7684,7 +7740,7 @@ func discard_assist(s: GameState, slot: int, cid: String, why: String) -> bool:
 	if at < 0:
 		return false
 	p.assists.remove_at(at)
-	p.graveyard.append(cid)
+	to_grave(s, slot, cid)
 	s.event("assist_gone", {"card": cid, "player": slot, "why": why})
 	return true
 

@@ -62,8 +62,10 @@ func sources(s: GameState) -> Array[Dictionary]:
 		for held: Dictionary in s.player(sl).table_combos:
 			var combo: CardDef = engine.catalog.get_card(str(held.get("combo", "")))
 			var wearer: HeroState = s.hero(str(held.get("hero", "")))
-			if combo != null and wearer != null and not wearer.is_ko() and not wearer.is_hidden():
-				out.append({"card": combo, "hero": wearer, "player": sl, "stage": null})
+			var there: bool = wearer != null and not wearer.is_ko() and not wearer.is_hidden()
+			# One that lasts while named cards are in play needs no hero.
+			if combo != null and (there or not RulesEngine.combo_lasts_with(combo).is_empty()):
+				out.append({"card": combo, "hero": wearer if there else null, "player": sl, "stage": null})
 	for st: StageState in s.stages:
 		if st.placed and st.revealed and not st.is_claimed():
 			var c: CardDef = engine.catalog.get_card(st.card_id)
@@ -384,7 +386,7 @@ func equipment_saves(s: GameState, h: HeroState) -> int:
 					h.equipment.remove_at(h.equipment.find(card.id))
 					if h.handed.has(card.id):
 						h.handed.remove_at(h.handed.find(card.id))
-					s.player(h.owner).graveyard.append(card.id)
+					engine.to_grave(s, h.owner, card.id)
 					s.event("equipment_removed", {"card": card.id, "hero": h.id, "why": "saved"})
 					engine._resize(s, h)
 					return 1
@@ -863,6 +865,51 @@ func on_reveal(s: GameState, st: StageState, by: HeroState) -> void:
 		run(s, ctx, e)
 
 
+## CLAIMED on a stage's card: "The player who claims this Stage …".
+func on_claim(s: GameState, st: StageState, slot: int) -> void:
+	var card: CardDef = engine.catalog.get_card(st.card_id)
+	if card == null:
+		return
+	var by: String = st.claimed_heroes[0] if not st.claimed_heroes.is_empty() else ""
+	var ctx: Dictionary = {"player": slot, "hero": by, "card": card.id, "stage": st.id}
+	for e: FxEffect in card.effects_when("CLAIMED"):
+		if cond_ok(s, ctx, e):
+			run(s, ctx, e)
+
+
+## TO_HAND: does a card in play of that player bring this one back to the hand, when it would go from play to the
+## graveyard? The card that does, "" with none.
+func brings_back(s: GameState, slot: int, cid: String) -> String:
+	var gone: CardDef = engine.catalog.get_card(cid)
+	for src: Dictionary in sources(s):
+		var card: CardDef = src["card"]
+		if gone == null or JsonUtil.as_int(src["player"]) != slot:
+			continue
+		for e: FxEffect in card.effects_when("PASSIVE"):
+			if not e.has_verb("TO_HAND") or not cond_ok(s, _ctx_of(src), e):
+				continue
+			for a: Dictionary in e.actions:
+				var names: PackedStringArray = a["args"]
+				if str(a["verb"]) == "TO_HAND" and Array(names).any(func(n: String) -> bool: return _named(gone, n)):
+					return card.id
+	return ""
+
+
+## SEARCH: the different cards of the player's deck it may take, in the order of their ids (never the deck's).
+func _search_fits(s: GameState, player: int, args: PackedStringArray) -> Array:
+	var wanted: PackedStringArray = PackedStringArray(["0"])
+	for w: String in args:
+		if w != "ANY":
+			wanted.append(w)
+	var out: Array = []
+	for cid: String in s.player(player).deck:
+		var c: CardDef = engine.catalog.get_card(cid)
+		if c != null and not out.has(cid) and _cost_filter_ok(wanted, c):
+			out.append(cid)
+	out.sort()
+	return out
+
+
 ## WIN_FIRST ("If you win this Battle, you may …", 2026-12-27): what the winners may do once the winner is named and
 ## before their hits: lines of their cards in play, then of cards played for this battle, each once a battle and only
 ## for a winner whose hit reaches somebody. SELF is the card's own hero, for an Assist its player's activated hero when
@@ -1170,7 +1217,7 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 		"IN_PLAY":
 			# Every card named is in play on the player's side (an Assist, or on one of its heroes).
 			for name: String in args:
-				if not _in_play(s, player, name):
+				if not in_play(s, player, name):
 					return false
 			return not args.is_empty()
 		"ALLIES":
@@ -1178,7 +1225,7 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 			var with_tag: int = 0
 			for id: String in _battle_ids(s, ctx):
 				var ally: HeroState = s.hero(id)
-				if ally != null and ally.is_on_map() and s.team_of(ally.owner) == s.team_of(player) and engine.hero_is(s, ally, arg0):
+				if ally != null and ally.is_on_map() and s.team_of(ally.owner) == s.team_of(player) and (arg0 == "ANY" or engine.hero_is(s, ally, arg0)):
 					with_tag += 1
 			return with_tag >= maxi(args[1].to_int() if args.size() > 1 else 1, 1)
 		"GRAVE_CARD":
@@ -1349,7 +1396,7 @@ static func _named(card: CardDef, name: String) -> bool:
 
 ## A card called that is in play on the player's side: one of its Assists, or an Equipment or Evolution on one of
 ## its heroes.
-func _in_play(s: GameState, slot: int, name: String) -> bool:
+func in_play(s: GameState, slot: int, name: String) -> bool:
 	if slot < 0 or slot >= s.players.size():
 		return false
 	for aid: String in s.player(slot).assists:
@@ -2678,6 +2725,15 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 					"private": true, "cards": seen, "fits": fits, "tag": args[1].trim_prefix("{").trim_suffix("}"), "prompt": "Show any number of %s cards" % args[1]}
 			return {"player": player, "kind": "option", "options": take, "private": true, "cards": seen, "fits": fits, "tag": args[1].trim_prefix("{").trim_suffix("}"),
 				"prompt": "The top %d: %s" % [seen.size(), ", ".join(seen.map(func(cid: Variant) -> Variant: return _card_title(str(cid))))]}
+		"SEARCH":
+			var found: Array = _search_fits(s, player, args)
+			if found.is_empty():
+				return {}
+			var takes: Array = ["Take none"]
+			for cid: Variant in found:
+				takes.append("Take %s" % _card_title(str(cid)))
+			return {"player": player, "kind": "option", "options": takes, "private": true, "why": "search", "cards": found, "fits": range(found.size()),
+				"tag": args[0].trim_prefix("{").trim_suffix("}") if args[0].begins_with("{") else "", "prompt": "Search your deck"}
 		"SCRY":
 			var deck: PackedStringArray = s.player(player).deck
 			if deck.is_empty():
@@ -2938,7 +2994,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					dirs[args[0]] = JsonUtil.as_int(answer) - 1
 				s.battles[fought]["kb_dirs"] = dirs
 			return ""
-		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW", "SALVO", "KEEP_TOKENS", "ANY_COLOR", "BAN_TAG", "STOP_MOVES":
+		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW", "ENERGY_NEEDS", "TO_HAND", "SALVO", "KEEP_TOKENS", "ANY_COLOR", "BAN_TAG", "STOP_MOVES":
 			# Read where they count (RulesEngine.salvo, token_cap, plays_for, banned_by, _stop_offer).
 			return ""
 		# DQ2 (2026-12-09).
@@ -2998,6 +3054,20 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			engine.shuffle(s, rest)
 			pl.deck.append_array(rest)
 			s.event("dug", {"player": player, "seen": seen.size() + (1 if took >= 0 and took < fit.size() else 0), "took": took >= 0 and took < fit.size(), "card": ctx.get("card", "")})
+			return ""
+		"SEARCH":
+			var seeker: PlayerState = s.player(player)
+			var all: Array = _search_fits(s, player, args)
+			var which: int = JsonUtil.as_int(answer, 0) - 1
+			var got: String = str(all[which]) if which >= 0 and which < all.size() else ""
+			if not got.is_empty():
+				seeker.deck.remove_at(seeker.deck.find(got))
+				seeker.hand.append(got)
+				s.event("card_shown", {"player": player, "card": got, "cost": engine.catalog.get_card(got).cost, "found": true})
+			var left: PackedStringArray = seeker.deck
+			engine.shuffle(s, left)
+			seeker.deck = left
+			s.event("searched", {"player": player, "took": not got.is_empty(), "card": ctx.get("card", "")})
 			return ""
 		"DIG_TAKE":
 			var dig_p: PlayerState = s.player(player)
@@ -3125,7 +3195,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var gone: Array = ore[picked]
 			var from_hero: HeroState = s.hero(str(gone[0]))
 			from_hero.equipment.remove_at(from_hero.equipment.find(str(gone[1])))
-			s.player(from_hero.owner).graveyard.append(str(gone[1]))
+			engine.to_grave(s, from_hero.owner, str(gone[1]))
 			engine.clamp_hp(s, from_hero)
 			s.event("equipment_removed", {"card": gone[1], "hero": from_hero.id, "why": "sacrificed"})
 			engine._resize(s, from_hero)
@@ -3576,7 +3646,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var gone_card: String = str(ctx.get("card", ""))
 			if me != null and me.equipment.has(gone_card):
 				me.equipment.remove_at(me.equipment.find(gone_card))
-				s.player(me.owner).graveyard.append(gone_card)
+				engine.to_grave(s, me.owner, gone_card)
 				s.event("equipment_removed", {"card": gone_card, "hero": me.id, "why": "sacrificed"})
 				engine._resize(s, me)
 			elif not engine.discard_assist(s, player, gone_card, "sacrificed"):
@@ -4270,8 +4340,8 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 					tie = true
 			if best != null and not tie:
 				out.append(best)
-		"MOST_ENERGY", "MOST_ASSISTS":
-			# The heroes of the player with the most Energy (or Assists in play) among the players in the battle the context names
+		"MOST_ENERGY", "MOST_ASSISTS", "MOST_CARDS":
+			# The heroes of the player with the most Energy (or Assists in play, or cards in the hand) among the players in the battle the context names
 			# (else those with heroes on the stage, else everyone on the map); a tie picks nobody (Egghead, 2026-11-05).
 			var pool: Array[HeroState] = []
 			if ctx.has("battle"):
@@ -4285,7 +4355,7 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 				for h: HeroState in s.heroes:
 					if h.is_on_map() and (st == null or st.covers(h.hex)):
 						pool.append(h)
-			var richest: int = _richest_owner(s, pool, target == "MOST_ASSISTS")
+			var richest: int = _richest_owner(s, pool, target)
 			for h: HeroState in pool:
 				if richest >= 0 and h.owner == richest:
 					out.append(h)
@@ -4301,8 +4371,9 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 	return out
 
 
-## The owner with strictly the most Energy among the owners of these heroes; -1 on a tie or when empty.
-func _richest_owner(s: GameState, pool: Array[HeroState], by_assists: bool = false) -> int:
+## The owner with strictly the most Energy (or what MOST_ASSISTS, MOST_CARDS count) among the owners of these heroes;
+## -1 on a tie or when empty.
+func _richest_owner(s: GameState, pool: Array[HeroState], by: String = "MOST_ENERGY") -> int:
 	var best: int = -1
 	var best_energy: int = -1
 	var tie: bool = false
@@ -4311,7 +4382,10 @@ func _richest_owner(s: GameState, pool: Array[HeroState], by_assists: bool = fal
 		if seen.has(h.owner):
 			continue
 		seen.append(h.owner)
-		var energy: int = s.player(h.owner).assists.size() if by_assists else s.player(h.owner).energy
+		var p: PlayerState = s.player(h.owner)
+		var energy: int = p.energy
+		if by != "MOST_ENERGY":
+			energy = p.assists.size() if by == "MOST_ASSISTS" else p.hand.size()
 		if energy > best_energy:
 			best_energy = energy
 			best = h.owner

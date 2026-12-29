@@ -151,6 +151,10 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 			dec["options"] = _blank(JsonUtil.as_array(dec.get("options", [])).size())
 			dec["cards"] = _blank(JsonUtil.as_array(dec.get("cards", [])).size())
 			dec["prompt"] = "Looking at cards"
+			# A search says nothing of what the deck holds, not even how many cards would do.
+			if str(dec.get("why", "")) == "search":
+				dec["options"] = []
+				dec["cards"] = []
 			dec.erase("fits")
 			dec.erase("tag")
 			pending[i] = dec

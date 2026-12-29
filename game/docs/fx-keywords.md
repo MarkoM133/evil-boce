@@ -633,6 +633,22 @@ A card that is undone loses what still waits in its battle too: `REBIRTH`, `HIT_
 | `GRAVE_EVO {Name}` | that hero of the player on the map gets an Evolution from the graveyard that it could be given now (the next level, or a temporary one), free; its player picks when there are several, and nothing happens when there is none. It is not played: `PLAYED` does not see it |
 | `DAMAGE_MOD <t> <n> BY_OPP` | passive: only DMG that is the opponent's doing |
 
+**Stages and combos.**
+
+| words | effect |
+|---|---|
+| `PASSIVE: KO_DRAW <n> EACH` | on a stage: when a hero on it is KO'd every player draws n (without `EACH` only the hero's player) |
+| `PASSIVE: ENERGY_NEEDS <n>` | on a stage: a player puts Energy into it only while n of its heroes are on it. A claim that is due needs nobody there, as ever |
+| `BATTLE: BUFF MOST_CARDS … PICK` | like `MOST_ENERGY`, by the cards in the hand; as many each: nobody |
+| `CLAIMED: …` | on a stage: what it does for the player who claims it, as it is claimed (`ME` is that player) |
+| `SEARCH ME <ANY\|{Tag}> [TYPE]` | "Search your deck for a … card, reveal it and put it into your hand": the player sees the different cards that fit, in the order of their ids, and takes one or none; everyone sees the one taken (`card_shown`), and the deck is shuffled (event `searched`). The others learn nothing else, not even how many would fit |
+| `IF ALLIES ANY <n>` | n of the player's heroes are in the battle, whatever their tags, SELF among them ("If 2 other friendly Heroes are in this Battle" is 3) |
+| `PASSIVE IF IN_PLAY {Name} …` on a Table combo | it lasts while those cards are in play, whatever becomes of its other cards and its hero (without it: while all its cards and its hero are there) |
+| `PASSIVE: TO_HAND {Name} [{Name} …]` | those cards of the player go back to the hand when they would go from play to the graveyard: a KO, a ring-out, a card that takes them off (event `back_to_hand`). A card discarded from the hand goes to the graveyard |
+
+"The player who wins this Battle KO's one of their Opponent's Heroes" is two lines: `BATTLE IF WIN: KO ENEMY` and
+`BATTLE IF LOSE: KO ALL_FRIENDLY_IN_BATTLE PICK BY_OPP`.
+
 ## Choices
 
 When an effect needs a decision, the engine pushes `{"type": "choose", "player", "kind":

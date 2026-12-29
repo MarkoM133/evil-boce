@@ -36,3 +36,7 @@ Sve je odgovoreno (zadnje: Life Giver na mealu koji kuhar posluži, 3 DMG dobije
 ## Bodovi (pravila u engineu od 28. 12. 2026, `win_rule = "points"`)
 
 Sve je odgovoreno (zadnje: promašaj vrijedi samo za to bacanje, mina nakon bacanja je običan izbačaj, KO u End fazi vraća se u istoj End fazi; Marko 28. 12.). Odluke su u GDD-u i u `rules.md`, "Points".
+
+## DQ3 (riječi u engineu od 29. 12. 2026)
+
+- **Karta koja se „vraća u ruku kad bi otišla u graveyard” (`TO_HAND`):** vrijedi li i kad je igrač odbaci iz ruke (kao cijenu ili umjesto DMG-a)? Engine zasad: ne, vraća se samo karta koja je bila u igri. Inače bi se ista karta mogla odbacivati bez kraja.

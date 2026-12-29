@@ -8,7 +8,7 @@
 // CORE_USED (2026-12-27): a line that fires each time a hero spends a Core or deactivates one.
 export const WHENS = ['PLAY', 'START', 'PREROLL', 'ROLL', 'POSTROLL', 'BATTLE', 'END', 'PASSIVE', 'REVEAL', 'PLAYED', 'WOULD_KO', 'CORE_USED',
   // DQ3 (2026-12-28): a card in play that answers a discard, DMG its hero dealt, DMG its hero took.
-  'DISCARDED', 'DEALT', 'HURT'];
+  'DISCARDED', 'DEALT', 'HURT', 'CLAIMED'];
 export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ1 (2026-11-22): uvjet smije imati više argumenata (GRAVE {Tag} 3), sve do dvotočke.
   'OPP_COUNT', 'OPP_PWR', 'GRAVE', 'GRAVE_MORE', 'OPP_PLAYED', 'PWR_TIED', 'LOW_HP', 'ON_STAGE', 'CLAIMED_LAST_TURN', 'WIN_ALLY', 'LOSE_BELOW', 'TAG',
@@ -59,13 +59,14 @@ export const VERBS = {
   // DQ3 (2026-12-28): game/docs/fx-keywords.md, "Words that came with DQ3".
   COST_DISCARD: [false, 1], DISCARD_ANY: [false, 0], PAY_UPTO: [false, 1], SHUFFLE_THIS: [false, 0], DRAW_PLAY: [false, 2], DIG_TAKE: [false, 0],
   LAST_STAND: [false, 2], REBIRTH: [true, 0], HIT_BACK: [false, 1],
+  SEARCH: [true, 1], ENERGY_NEEDS: [false, 1], TO_HAND: [false, 1],
   GO_HOME: [true, 0], WALL_LINE: [false, 1], GRAVE_EVO: [false, 1],
   SLEEP: [true, 2], MARK_HITTERS: [false, 3], GRUDGE: [true, 1], HAND_OVER: [false, 1], KEEP_GEAR: [false, 1], LET_CORE_GO: [false, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];
 export const HERO_TARGETS = ['SELF', 'EQUIPPED', 'ENEMY', 'FRIENDLY', 'ALL_FRIENDLY', 'ALL_ENEMY', 'CARD_HERO', 'PAID', 'ALL_OTHER_IN_RANGE',
-  'ALL_FRIENDLY_IN_RANGE', 'ALL_ENEMY_IN_RANGE', 'ALL_FRIENDLY_IN_BATTLE', 'ALL_HEROES', 'EACH_HERO', 'MOST_HP', 'MOST_PWR', 'MOST_ENERGY', 'MOST_ASSISTS',
+  'ALL_FRIENDLY_IN_RANGE', 'ALL_ENEMY_IN_RANGE', 'ALL_FRIENDLY_IN_BATTLE', 'ALL_HEROES', 'EACH_HERO', 'MOST_HP', 'MOST_PWR', 'MOST_ENERGY', 'MOST_ASSISTS', 'MOST_CARDS',
   // JO1 (2026-11-30).
   'OTHER', 'ALL_ENEMY_IN_BATTLE', 'ALL_OTHER_IN_BATTLE', 'SELF_OR_FRIENDLY', 'LAST', 'ALL_HIDDEN'];
 export const PLAYER_TARGETS = ['ME', 'OPP'];

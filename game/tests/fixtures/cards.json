@@ -1489,6 +1489,18 @@
       "fx": "PASSIVE: LAST_STAND 5 5"
     },
     {
+      "id": "TG-016",
+      "name": "Look It Up",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: SEARCH ME ACTION"
+    },
+    {
       "id": "TG-015",
       "name": "Fence",
       "type": "Action",
