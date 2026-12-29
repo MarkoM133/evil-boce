@@ -113,6 +113,7 @@ const CARDS: Array = [
 		"fx": "PLAY: REQUIRE IN_FORM {Alpha, Iron King}; FORM_ON {Alpha, Iron King} TV-095-1; HEAL SELF FULL\nPLAYED IF TAG ANY COMBO FOR_SELF: BUFF SELF PWR 2000; BUFF SELF DMG 2\nPASSIVE: PERMANENT"},
 	{"id": "TV-096", "name": "Two Hats", "type": "Combo", "color": "Blue", "cost": 0, "comboKind": "table", "ingredients": ["TV-085", "TV-086"], "extraCost": 1, "traits": [],
 		"fx": "PLAY: BUFF SELF PWR 1000 TURN"},
+	{"id": "TV-100", "name": "Last Laugh", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF LOSE_BELOW 1: DAMAGE ALL_OTHER_IN_RANGE 3"},
 	{"id": "TV-097", "name": "Bravo Only", "type": "Action", "color": "Red", "cost": 1, "traits": ["Shade"], "fx": "PREROLL: HEAL SELF 1"},
 	{"id": "TV-098", "name": "Dark Sword", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["Shade"], "bonus": {"pwr": 1000}},
 ]
@@ -1127,3 +1128,33 @@ func test_a_combo_with_the_hero_gives_more() -> void:
 	engine._set_phase(s, GameState.PHASE_POSTROLL)
 	assert_eq(engine.stat(s, s.hero(BRAVO), "pwr"), pwr + 3000)
 	assert_eq(engine.stat(s, s.hero(BRAVO), "dmg"), dmg + 2)
+
+
+# --- What a hero does as it falls ---
+
+func test_a_ko_d_loser_still_hits_everybody_that_was_in_its_range() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_near(s, BRAVO, ALPHA, 2, engine.stat(s, s.hero(ALPHA), "rng"))
+	_near(s, FOXTROT, ALPHA, 3, engine.stat(s, s.hero(ALPHA), "rng") + 1)
+	var hp: Dictionary = {}
+	for h: HeroState in s.heroes:
+		hp[h.id] = h.hp
+	s.hero(ALPHA).hp = 1
+	assert_eq(_play(s, 0, "TV-100", ALPHA), "")
+	_stronger(s, ECHO, 30000)
+	_fight(s)
+	assert_true(s.hero(ALPHA).is_ko())
+	assert_eq(s.hero(ECHO).hp, JsonUtil.as_int(hp[ECHO]) - 3)
+	assert_eq(s.hero(BRAVO).hp, JsonUtil.as_int(hp[BRAVO]) - 3, "friends too")
+	assert_eq(s.hero(FOXTROT).hp, JsonUtil.as_int(hp[FOXTROT]), "out of its range")
+
+
+func test_a_loser_that_lives_or_a_winner_keeps_quiet() -> void:
+	for wins: bool in [true, false]:
+		var s: GameState = _state()
+		_battle(s)
+		assert_eq(_play(s, 0, "TV-100", ALPHA), "")
+		_stronger(s, ALPHA if wins else ECHO, 30000)
+		_fight(s)
+		assert_eq(_events(s, "triggered").filter(func(e: Dictionary) -> bool: return str(e.get("card", "")) == "TV-100").size(), 0)

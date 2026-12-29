@@ -4030,6 +4030,12 @@ func to_grave(s: GameState, slot: int, cid: String) -> void:
 
 
 func knock_out(s: GameState, h: HeroState) -> void:
+	# What it does as it loses its battle by a KO reaches as far as it did where it stood.
+	if s.phase == GameState.PHASE_BATTLE and h.is_on_map() and s.battle_index >= 0 and s.battle_index < s.battles.size() \
+			and JsonUtil.as_strings(s.battles[s.battle_index].get("heroes", [])).has(h.id):
+		var fell_at: Dictionary = JsonUtil.as_dict(s.battles[s.battle_index].get("fell", {}))
+		fell_at[h.id] = [Hex.to_json(h.hex), stat(s, h, "rng"), h.big]
+		s.battles[s.battle_index]["fell"] = fell_at
 	# "When a Hero on this Stage is KO'd, their player draws 2 cards" (KO_DRAW on the stage's card), or each player.
 	var ko_draw: int = stage_word(s, h, "KO_DRAW") if h.is_on_map() else 0
 	if ko_draw > 0:

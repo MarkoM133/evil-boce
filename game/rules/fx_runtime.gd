@@ -1201,13 +1201,32 @@ func _melt_worth(cid: String, args: PackedStringArray) -> int:
 	return 2 if args.size() > 1 and c != null and c.has_trait(args[1].trim_prefix("{").trim_suffix("}")) else 1
 
 
+## Whether `h` stands in the range the KO'd hero of `ctx` had where it fell (ctx.fell: [hex, range, big]).
+static func _reached_as_it_fell(ctx: Dictionary, h: HeroState) -> bool:
+	var at: Array = JsonUtil.as_array(ctx.get("fell", []))
+	if at.size() < 3 or not h.is_on_map():
+		return false
+	return Hex.distance(JsonUtil.as_hex(at[0]), h.hex) - (1 if JsonUtil.as_bool(at[2]) else 0) - (1 if h.big else 0) <= JsonUtil.as_int(at[1])
+
+
 ## After a battle: deferred "if you win" effects of the winners run, the losers' are dropped.
 func on_battle_done(s: GameState, winners: Array[HeroState], members: Array[HeroState]) -> void:
 	var keep: Array[Dictionary] = []
 	var due: Array[Dictionary] = []
+	var fell: Dictionary = {}
+	if s.battle_index >= 0 and s.battle_index < s.battles.size():
+		fell = JsonUtil.as_dict(s.battles[s.battle_index].get("fell", {}))
 	for d: Dictionary in s.deferred:
 		var h: HeroState = s.hero(str(d.get("hero", "")))
-		if h == null or not members.has(h):
+		if h != null and h.is_ko() and fell.has(h.id) and str(d.get("fx", "")).contains(" LOSE_BELOW ") \
+				and not winners.any(func(w: HeroState) -> bool: return s.same_team(w, h)):
+			# "If you lose this Battle and your Hero has 0 HP": it is out by now, and it still goes off where it fell.
+			var last: Dictionary = d.duplicate(true)
+			var its: Dictionary = JsonUtil.as_dict(last.get("ctx", {}))
+			its["fell"] = fell[h.id]
+			last["ctx"] = its
+			due.append(last)
+		elif h == null or not members.has(h):
 			keep.append(d)
 		else:
 			due.append(d)
@@ -4951,7 +4970,7 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 		"ALL_OTHER_IN_RANGE":
 			if me != null:
 				for h: HeroState in s.heroes:
-					if h != me and engine.in_range(s, me, h):
+					if h != me and (engine.in_range(s, me, h) or _reached_as_it_fell(ctx, h)):
 						out.append(h)
 		"ALL_FRIENDLY_IN_RANGE":
 			if me != null:
