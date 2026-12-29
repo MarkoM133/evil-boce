@@ -98,6 +98,11 @@ const CARDS: Array = [
 		"fx": "POSTROLL ONCE OPTIONAL: COST_DISCARD 1; DAMAGE ENEMY 1 REACHED_BY {Bravo} MORE 1 GRAVE {Sword} 2"},
 	{"id": "TV-088", "name": "Shove", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: KNOCKBACK ENEMY 2"},
 	{"id": "TV-089", "name": "Gate", "type": "Stage", "color": "None", "cost": 0, "traits": ["General"], "fx": "PASSIVE: ENERGY_NEEDS 2"},
+	# Hidden on the map.
+	{"id": "TV-090", "name": "Hat", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL ONCE OPTIONAL RANGE: PAY 2; BLADE 2 2"},
+	{"id": "TV-091", "name": "Seed", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: BLOOM"},
+	{"id": "TV-092", "name": "Glasses", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: SEE_MINES"},
+	{"id": "TV-093", "name": "Hop", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: MOVE SELF 1"},
 ]
 
 
@@ -894,3 +899,143 @@ func test_dmg_in_a_friends_range() -> void:
 		assert_eq(s.pending.size(), 0, "only Echo is in Bravo's range")
 		assert_eq(s.hero(ECHO).hp, 8 if swords == 1 else 9, "the discarded card counts")
 		assert_eq(s.hero(FOXTROT).hp, 10)
+
+
+# --- S5: hidden on the map -----------------------------------------------------------------------
+
+## A blade of `id` at `hex`.
+func _blade(s: GameState, id: String, hex: Vector2i) -> void:
+	engine.hide_thing(s, "blade", s.hero(id), "TV-090", hex, 2, 2)
+
+
+## What player 0 may use of that card now ({}: nothing).
+func _ability(s: GameState, card: String) -> Dictionary:
+	for a: Dictionary in engine.fx.usable_abilities(s, 0):
+		if str(a["card"]) == card:
+			return a
+	return {}
+
+
+func _rolls(s: GameState, id: String, end: Vector2i, touches: Array = []) -> RollOutcome:
+	s.phase = GameState.PHASE_ROLL
+	s.awaiting_roll = true
+	return RollOutcome.from_dict({"thrower": id, "results": [{"ball": id, "thrown": true, "end_area": 0, "end_hex": Hex.to_json(end)}],
+		"blade_touches": touches})
+
+
+func test_a_blade_is_put_down_by_an_ability() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-090"])
+	var a: Dictionary = _ability(s, "TV-090")
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": a["hero"], "card": a["card"], "index": a["index"]})), "")
+	assert_eq(s.player(0).energy, 8)
+	var at: Array = JsonUtil.as_array(JsonUtil.as_array(_ask(s)["options"])[0])
+	var for_other: Dictionary = NetProtocol.redact(s.to_dict(), 1, catalog)
+	assert_eq(JsonUtil.as_array(JsonUtil.as_dict(JsonUtil.as_array(for_other["pending"])[0])["options"]).size(), 0)
+	assert_eq(_choose(s, 0, at), "")
+	assert_eq(s.hidden.size(), 1)
+	assert_eq(JsonUtil.as_hex(s.hidden[0]["hex"]), JsonUtil.as_hex(at))
+	assert_false(JsonUtil.as_dict(_events(s, "hidden_put")[0]).has("hex"), "the log does not say where")
+	assert_true(_ability(s, "TV-090").is_empty(), "once a turn")
+
+
+func test_the_other_seat_learns_that_it_lies_there_not_where() -> void:
+	var s: GameState = _state()
+	_blade(s, ALPHA, Hex.offset_to_axial(5, 5))
+	engine.hide_thing(s, "bloom", s.hero(ALPHA), "TV-091", Hex.offset_to_axial(6, 6), 1)
+	for slot: int in [1, -1]:
+		var seen: Array = JsonUtil.as_array(NetProtocol.redact(s.to_dict(), slot, catalog)["hidden"])
+		assert_eq(seen, [{"id": "hidden:1", "kind": "blade", "owner": 0}, {"id": "hidden:2", "kind": "bloom", "owner": 0}])
+	assert_eq(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["hidden"]).size(), 2)
+	assert_true(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["hidden"])[0]).has("hex"))
+	# What a guest holds is a state like any other.
+	var guest: GameState = GameState.from_dict(NetProtocol.redact(s.to_dict(), 1, catalog))
+	assert_eq(guest.hidden.size(), 2)
+	engine.fx.usable_abilities(guest, 1)
+
+
+func test_a_third_blade_replaces_the_oldest() -> void:
+	var s: GameState = _state()
+	for i: int in 3:
+		_blade(s, ALPHA, Hex.offset_to_axial(3 + i, 5))
+	_blade(s, ECHO, Hex.offset_to_axial(3, 9))
+	assert_eq(engine.hidden_of(s, 0, "blade").map(func(x: Dictionary) -> String: return str(x["id"])), ["hidden:2", "hidden:3"])
+	assert_eq(engine.hidden_of(s, 1, "blade").size(), 1)
+	assert_eq(_events(s, "hidden_gone").size(), 1)
+	assert_eq(GameState.from_dict(s.to_dict()).hidden, s.hidden)
+
+
+func test_the_ball_that_touched_a_blade_takes_its_dmg_and_rolls_on() -> void:
+	var s: GameState = _state()
+	var there: Vector2i = Hex.offset_to_axial(8, 6)
+	_blade(s, ALPHA, there)
+	_blade(s, ALPHA, Hex.offset_to_axial(3, 3))
+	var dealt: int = s.hero(ALPHA).dealt
+	assert_eq(engine.apply_roll(s, _rolls(s, ECHO, Hex.offset_to_axial(8, 7), [{"id": "hidden:1", "ball": ECHO}])), "")
+	assert_eq(s.hero(ECHO).hp, 8)
+	assert_eq(s.hero(ECHO).hex, Hex.offset_to_axial(8, 7))
+	assert_eq(s.hero(ALPHA).dealt, dealt + 2, "it counts as that hero's")
+	assert_eq(s.hidden.size(), 1)
+	assert_eq(_events(s, "blade_cut").size(), 1)
+
+
+func test_a_ball_that_stops_on_a_blade_or_is_put_on_it() -> void:
+	var s: GameState = _state()
+	_blade(s, ALPHA, Hex.offset_to_axial(8, 6))
+	assert_eq(engine.apply_roll(s, _rolls(s, ALPHA, Hex.offset_to_axial(8, 6))), "")
+	assert_eq(s.hero(ALPHA).hp, 8, "friend or foe, its own hero too")
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	var at: Vector2i = t.hero(ALPHA).hex + Hex.DIRECTIONS[1]
+	_blade(t, ECHO, at)
+	assert_eq(_play(t, 0, "TV-093", ALPHA), "")
+	assert_eq(_choose(t, 0, Hex.to_json(at)), "")
+	assert_eq(t.hero(ALPHA).hp, 8)
+	assert_eq(t.hero(ALPHA).hex, at)
+	assert_eq(t.hidden.size(), 0)
+
+
+func test_a_mark_to_move_to_instead_of_the_throw() -> void:
+	var s: GameState = _state()
+	assert_eq(_play(s, 0, "TV-091", ALPHA), "")
+	var first: Array = JsonUtil.as_array(JsonUtil.as_array(_ask(s)["options"])[0])
+	assert_eq(_choose(s, 0, first), "")
+	s.to_act = 0
+	assert_eq(_play(s, 0, "TV-091", ALPHA), "")
+	assert_false(JsonUtil.as_array(_ask(s)["options"]).any(func(x: Variant) -> bool: return JsonUtil.as_hex(x) == JsonUtil.as_hex(first)), "not where one of its own lies")
+	var to: Array = JsonUtil.as_array(JsonUtil.as_array(_ask(s)["options"])[1])
+	assert_eq(_choose(s, 0, to), "")
+	assert_eq(s.hidden.size(), 1, "one per player")
+	assert_true(_ability(s, "TV-091").is_empty(), "in the Preroll phase")
+	s.phase = GameState.PHASE_PREROLL
+	s.to_act = 0
+	s.choices = {0: false, 1: true}
+	assert_true(_ability(s, "TV-091").is_empty(), "it Stays: nothing to do it instead of")
+	s.choices = {0: true, 1: true}
+	var a: Dictionary = _ability(s, "TV-091")
+	assert_eq(JsonUtil.as_int(a["index"]), -1)
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": ALPHA, "card": a["card"], "index": -1})), "")
+	assert_eq(s.hero(ALPHA).hex, JsonUtil.as_hex(to))
+	assert_eq(s.hidden.size(), 0)
+	assert_true(engine.no_roll(s, s.hero(ALPHA)))
+
+
+func test_balls_do_not_touch_a_mark() -> void:
+	var s: GameState = _state()
+	engine.hide_thing(s, "bloom", s.hero(ALPHA), "TV-091", Hex.offset_to_axial(8, 6), 1)
+	assert_eq(engine.apply_roll(s, _rolls(s, ECHO, Hex.offset_to_axial(8, 6))), "")
+	assert_eq(s.hero(ECHO).hp, 10)
+	assert_eq(s.hidden.size(), 1)
+	assert_true(engine.bloom_for(s, s.hero(ALPHA)).is_empty())
+
+
+func test_the_activated_heros_player_sees_every_mine() -> void:
+	var s: GameState = _state()
+	s.mines = [{"id": "mine:1", "owner": 1, "kind": "bomb", "core": "x", "shown": false}]
+	assert_false(engine.sees_mines(s, 0))
+	s.hero(BRAVO).equipment = PackedStringArray(["TV-092"])
+	assert_false(engine.sees_mines(s, 0), "not while another hero is activated")
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-092"])
+	assert_true(engine.sees_mines(s, 0))
+	assert_false(engine.sees_mines(s, 1))
+	assert_true(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["mines"])[0]).has("kind"))
+	assert_false(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), -1, catalog)["mines"])[0]).has("kind"))

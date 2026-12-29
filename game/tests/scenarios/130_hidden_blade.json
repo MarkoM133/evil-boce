@@ -1,0 +1,15 @@
+{
+  "name": "hidden blade (2026-12-29): the ball that touched it takes 2 DMG and lies where it stopped; the other blade stays",
+  "steps": [
+    {"setup":{"seed":1}},
+    {"move":{"type":"mulligan","player":0,"keep":true}},
+    {"move":{"type":"mulligan","player":1,"keep":true}},
+    {"set":{"heroes.p0:TA-001.zone":"map","heroes.p0:TA-001.hex":[4,10],"heroes.p1:TB-001.zone":"map","heroes.p1:TB-001.hex":[4,2],"initiative":0,"hidden":[{"id":"hidden:1","kind":"blade","owner":1,"hero":"p1:TB-001","card":"","hex":[4,7],"dmg":2},{"id":"hidden:2","kind":"blade","owner":1,"hero":"p1:TB-001","card":"","hex":[8,7],"dmg":2}]}},
+    {"move":{"type":"select","player":0,"hero":"p0:TA-001","roll":true}},
+    {"move":{"type":"select","player":1,"hero":"p1:TB-001","roll":false}},
+    {"pass_round":true},
+    {"move":{"type":"aim","player":0,"dir":[0,-1],"power":0.4}},
+    {"roll":{"thrower":"p0:TA-001","results":[{"ball":"p0:TA-001","thrown":true,"end_area":0,"end_hex":[4,6]}],"blade_touches":[{"id":"hidden:1","ball":"p0:TA-001","hex":[4,7]}]}},
+    {"expect":{"heroes.p0:TA-001.hp":8,"heroes.p0:TA-001.hex":[4,6],"hidden":{"$size":1}}}
+  ]
+}

@@ -1582,7 +1582,7 @@
         "General"
       ],
       "text": "x",
-      "fx": "POSTROLL RANGE: MOVE_PAIR ENEMY 3"
+      "fx": "PREROLL RANGE: MOVE_PAIR ENEMY 3"
     }
   ]
 }

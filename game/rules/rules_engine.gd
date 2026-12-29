@@ -1194,6 +1194,7 @@ func apply_knockback(s: GameState, o: RollOutcome) -> String:
 	_mine_hold -= 1
 	_apply_cores_moved(s, o)
 	_resolve_mines(s, o.core_touches)
+	_resolve_blades(s, o)
 	# A knocked hero the table did not report at all (it never stirred) has still been knocked: a Virus Cloud it
 	# stands in hurts it.
 	for id: Variant in asked:
@@ -1267,6 +1268,7 @@ func apply_roll(s: GameState, o: RollOutcome) -> String:
 	_mine_hold -= 1
 	_apply_cores_moved(s, o)
 	_resolve_mines(s, o.core_touches)
+	_resolve_blades(s, o)
 	_thrown = PackedStringArray()
 	_unstack_companions(s)
 	# A thrown hero that never left its start strip (too weak a throw) throws again, as if
@@ -1529,6 +1531,9 @@ func _place_result(s: GameState, h: HeroState, r: RollResult, knocked: bool = fa
 func land_on_cores(s: GameState, h: HeroState) -> void:
 	if h == null or not h.is_on_map():
 		return
+	touch_blades(s, h)
+	if h.is_ko() or not h.is_on_map():
+		return
 	for a: Vector2i in s.footprint(h):
 		var c: CoreState = s.core_at(a)
 		if c != null:
@@ -1789,7 +1794,7 @@ func stage_says(s: GameState, h: HeroState, verb: String, word: String) -> bool:
 # --- bad effects (GDD 10, JO1, 2026-11-30) -----------------------------------------------
 
 ## Statuses that are bad effects when an opponent put them on: they hurt or limit a hero over time.
-const BAD_STATUSES: Array[String] = ["infected", "no_roll", "no_claim", "no_energy", "no_battle", "stun", "doomed", "no_cards"]
+const BAD_STATUSES: Array[String] = ["infected", "no_roll", "held", "no_claim", "no_energy", "no_battle", "stun", "doomed", "no_cards"]
 
 
 ## Takes every bad effect an opponent's card or ability put on `h` off: the statuses above and half speed. What its
@@ -4723,7 +4728,7 @@ func look_for_mines(s: GameState, slot: int, cores: Array) -> int:
 	for id: Variant in cores:
 		for m: Dictionary in mines_under(s, str(id)):
 			# A find is a mine it did not know of: not its own, nor one it has looked at before (Marko 2026-12-27).
-			if not mine_known(m, slot):
+			if not mine_known(m, slot) and not sees_mines(s, slot):
 				if not JsonUtil.as_bool(m.get("shown", false)):
 					found += 1
 				var seen: Array = JsonUtil.as_array(m.get("seen_by", []))
@@ -4740,6 +4745,81 @@ static func mine_known(m: Dictionary, slot: int) -> bool:
 		return false
 	return JsonUtil.as_int(m.get("owner", -1), -1) == slot \
 		or JsonUtil.as_array(m.get("seen_by", [])).any(func(x: Variant) -> bool: return JsonUtil.as_int(x, -1) == slot)
+
+
+## SEE_MINES: "While the equipped Hero is activated, you see all Mines on the map."
+func sees_mines(s: GameState, slot: int) -> bool:
+	var h: HeroState = s.active_hero(slot) if slot >= 0 else null
+	return h != null and not h.is_ko() and fx.passive_word(s, h, "SEE_MINES")
+
+
+# --- Hidden things on the map (GDD 10b, DQ4) ----------------------------------------------
+
+func hidden_of(s: GameState, slot: int, kind: String) -> Array[Dictionary]:
+	return s.hidden.filter(func(x: Dictionary) -> bool: return str(x.get("kind", "")) == kind and JsonUtil.as_int(x.get("owner", -1), -1) == slot)
+
+
+## Puts one down at `hex`: with `most` of the kind out already, the player's oldest goes. The log says that one was put
+## down, and by whom, never where.
+func hide_thing(s: GameState, kind: String, h: HeroState, card: String, hex: Vector2i, most: int, dmg: int = 0) -> void:
+	var mine: Array[Dictionary] = hidden_of(s, h.owner, kind)
+	while mine.size() >= maxi(most, 1):
+		var old: Dictionary = mine.pop_front()
+		s.hidden.erase(old)
+		s.event("hidden_gone", {"id": old["id"], "kind": kind, "player": h.owner, "why": "replaced"})
+	s.hidden_made += 1
+	var thing: Dictionary = {"id": "hidden:%d" % s.hidden_made, "kind": kind, "owner": h.owner, "hero": h.id, "card": card, "hex": Hex.to_json(hex)}
+	if dmg > 0:
+		thing["dmg"] = dmg
+	s.hidden.append(thing)
+	s.event("hidden_put", {"id": thing["id"], "kind": kind, "player": h.owner, "hero": h.id, "card": card})
+
+
+func hidden_thing(s: GameState, id: String) -> Dictionary:
+	for x: Dictionary in s.hidden:
+		if str(x.get("id", "")) == id:
+			return x
+	return {}
+
+
+## A ball that came to stand on a hidden blade (a card put it there, or it stopped on it) touches it.
+func touch_blades(s: GameState, h: HeroState) -> void:
+	for x: Dictionary in s.hidden.duplicate():
+		if h.is_on_map() and not h.is_ko() and str(x["kind"]) == "blade" and s.footprint(h).has(JsonUtil.as_hex(x["hex"])):
+			_cut(s, x, h.id)
+
+
+## The blades the balls of a roll touched, once every ball lies where it stopped, then those a ball lies on.
+func _resolve_blades(s: GameState, o: RollOutcome) -> void:
+	for t: Dictionary in o.blade_touches:
+		var x: Dictionary = hidden_thing(s, str(t.get("id", "")))
+		if not x.is_empty():
+			_cut(s, x, str(t.get("ball", "")))
+	for r: RollResult in o.results:
+		var h: HeroState = s.hero(r.ball_id)
+		if h != null:
+			touch_blades(s, h)
+
+
+## A blade cuts the ball that touched it: its DMG counts as the DMG of the hero that put it there. A companion's ball only
+## makes it go.
+func _cut(s: GameState, x: Dictionary, ball: String) -> void:
+	s.hidden.erase(x)
+	var h: HeroState = s.hero(ball)
+	s.event("blade_cut", {"id": x["id"], "player": x["owner"], "hex": x["hex"], "hero": h.id if h != null else "", "by": x.get("hero", ""), "card": x.get("card", "")})
+	if h != null and not h.is_ko():
+		hero_damage(s, h, JsonUtil.as_int(x.get("dmg", 0)), false, str(x.get("hero", "")), str(x.get("card", "")), s.team_of(JsonUtil.as_int(x["owner"])))
+
+
+## The mark `h` may move to instead of its throw: its own, in the Preroll phase, activated and about to roll. {} when
+## there is none, it cannot be moved, or something lies on it.
+func bloom_for(s: GameState, h: HeroState) -> Dictionary:
+	if h == null or s.phase != GameState.PHASE_PREROLL or s.active_hero(h.owner) != h or not s.choices.get(h.owner, false) or no_roll(s, h) or held(s, h):
+		return {}
+	for x: Dictionary in hidden_of(s, h.owner, "bloom"):
+		if str(x.get("hero", "")) == h.id and s.is_free(JsonUtil.as_hex(x["hex"]), h.big, h):
+			return x
+	return {}
 
 
 # --- Bochet's cores (GDD 10a) -------------------------------------------------------------

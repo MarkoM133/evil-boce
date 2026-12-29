@@ -121,12 +121,17 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 	d["cores"] = cores
 	# A mine is a secret of its owner and of whoever looked under its core (Observation Haki): the others learn only that it lies somewhere (its id and whose
 	# it is), not under which core nor of what kind.
+	var sees_mines: bool = _sees_mines(state_dict, slot, catalog)
 	var mines: Array = JsonUtil.as_array(d.get("mines", []))
 	for i: int in mines.size():
 		var mine: Dictionary = JsonUtil.as_dict(mines[i])
-		if not RulesEngine.mine_known(mine, slot) and not JsonUtil.as_bool(mine.get("shown", false)):
+		if not sees_mines and not RulesEngine.mine_known(mine, slot) and not JsonUtil.as_bool(mine.get("shown", false)):
 			mines[i] = {"id": mine.get("id", ""), "owner": mine.get("owner", -1), "shown": false}
 	d["mines"] = mines
+	# A hidden blade or mark: the others learn that it lies somewhere and whose it is, nothing more.
+	d["hidden"] = JsonUtil.as_array(d.get("hidden", [])).map(func(v: Variant) -> Dictionary:
+		var x: Dictionary = JsonUtil.as_dict(v)
+		return x if JsonUtil.as_int(x.get("owner", -1), -1) == slot else {"id": x.get("id", ""), "kind": x.get("kind", ""), "owner": x.get("owner", -1)})
 	# Decisions of the others may list their hand (a discard): keep only that one is pending.
 	var pending: Array = JsonUtil.as_array(d.get("pending", []))
 	for i: int in pending.size():
@@ -145,6 +150,11 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and str(dec.get("kind", "")) == "hexes":
 			dec["options"] = []
 			dec["prompt"] = "Placing walls"
+			pending[i] = dec
+		# Where a hidden thing could go says where the player's others lie: only that it is being put down.
+		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and str(dec.get("why", "")) == "hide":
+			dec["options"] = []
+			dec["prompt"] = "Hiding something on the map"
 			pending[i] = dec
 		# A look at cards of the deck (DIG, SCRY) is for the player who looks: the others learn only that it waits.
 		if JsonUtil.as_int(dec.get("player", -1), -1) != slot and JsonUtil.as_bool(dec.get("private", false)):
@@ -170,6 +180,13 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 		var mod: Dictionary = JsonUtil.as_dict(m)
 		return not JsonUtil.as_bool(mod.get("secret", false)) or JsonUtil.as_int(mod.get("player", -1), -1) == slot)
 	return d
+
+
+## Does a card in play show this seat every mine now (SEE_MINES)?
+static func _sees_mines(full: Dictionary, slot: int, catalog: CardCatalog) -> bool:
+	if slot < 0 or catalog == null or JsonUtil.as_array(full.get("mines", [])).is_empty():
+		return false
+	return RulesEngine.new(catalog).sees_mines(GameState.from_dict(full), slot)
 
 
 static func _blank(n: int) -> Array:

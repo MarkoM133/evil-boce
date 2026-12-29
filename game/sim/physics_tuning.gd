@@ -66,6 +66,10 @@ extends Resource
 ## Share of its speed the ball that bumped a planted one goes on with.
 @export var planted_hitter_keep: float = 0.5
 
+@export_group("Hidden blades")
+## How far from its middle a hidden blade is touched (hex size 1): a ball that rolls over any of it, not one that only passes by.
+@export var blade_reach: float = 0.3
+
 @export_group("Ring-out")
 ## A ball below this height (m) has fallen off the table.
 @export var fell_below_y: float = -3.0

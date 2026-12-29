@@ -224,7 +224,9 @@ func _energy_value(engine: RulesEngine, s: GameState, p: PlayerState) -> float:
 ## the bot sits by the full state, but tries its moves knowing no more than a player would.
 func _try(engine: RulesEngine, s: GameState, m: Move) -> GameState:
 	var trial: GameState = GameState.from_dict(s.to_dict())
-	trial.mines = trial.mines.filter(func(x: Dictionary) -> bool: return RulesEngine.mine_known(x, m.player))
+	var sees: bool = engine.sees_mines(s, m.player)
+	trial.mines = trial.mines.filter(func(x: Dictionary) -> bool: return sees or RulesEngine.mine_known(x, m.player))
+	trial.hidden = trial.hidden.filter(func(x: Dictionary) -> bool: return JsonUtil.as_int(x.get("owner", -1), -1) == m.player)
 	return trial if engine.apply(trial, m).is_empty() else null
 
 
@@ -366,7 +368,7 @@ func _known_mines(engine: RulesEngine, s: GameState, h: HeroState, c: CoreState)
 	if not hard():
 		return v
 	for m: Dictionary in engine.mines_under(s, c.id):
-		if not RulesEngine.mine_known(m, h.owner):
+		if not RulesEngine.mine_known(m, h.owner) and not engine.sees_mines(s, h.owner):
 			continue
 		var kind: String = str(m.get("kind", ""))
 		var cost: float = MINE_COST.get(kind, 0.0)

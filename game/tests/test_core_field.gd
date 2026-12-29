@@ -201,3 +201,23 @@ func test_a_shown_roll_gives_the_meal_to_whom_its_outcome_says() -> void:
 	field.served.connect(func(_core: String, _by: String, to: String) -> void: got.append(to))
 	field.touch("cook", Vector3(4, 0, 0), 0.6)
 	assert_eq(got, ["far"])
+
+
+## Hidden blades (GDD 10b): the ball that rolls over one touches it once and goes exactly as far as without it.
+func test_a_ball_rolls_on_over_a_hidden_blade() -> void:
+	var blades := BladeField.new(world)
+	var a: BallBody = _ball("a", Vector3.ZERO)
+	blades.put("hidden:1", Vector2i(2, 0), Vector3(4, 0, 0))
+	blades.put("hidden:2", Vector2i(2, 3), Vector3(4, 0, 6))
+	runner.start(a, Vector3.RIGHT, 0.4)
+	for i: int in 900:
+		await wait_physics_frames(1)
+		if outcome != null:
+			break
+		blades.step(balls)
+	assert_not_null(outcome)
+	blades.report(outcome)
+	assert_eq(outcome.blade_touches, [{"id": "hidden:1", "ball": "a", "hex": Hex.to_json(Vector2i(2, 0))}] as Array[Dictionary])
+	assert_gt(a.global_position.x, 5.0)
+	assert_true(blades.has("hidden:2"))
+	assert_eq(RollOutcome.from_dict(outcome.to_dict()).blade_touches.size(), 1)

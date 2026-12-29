@@ -235,6 +235,10 @@ const VERBS: Dictionary[String, Array] = {
 	"MOVE_PAIR": [true, 1],     # MOVE_PAIR ENEMY <n>  (SELF and that hero move n spaces in one direction the player picks; each stops at what is in its way)
 	"PAIR_DIR": [false, 2],     # PAIR_DIR <hero id> <n>  (which way a MOVE_PAIR goes; written by the runtime)
 	"WALL_STAGE": [false, 0],   # WALL_STAGE  (walls on the free hexes all around the stage SELF stands on, until SELF or an opponent's hero on it now is KO'd)
+	"BLADE": [false, 2],        # BLADE <n> <most>  (a hidden blade on an empty hex: the first ball to touch it takes n DMG from SELF; the player's most+1st replaces its oldest)
+	"BLOOM": [false, 0],        # BLOOM  (a hidden mark on an empty hex, one per player: in the Preroll phase SELF, activated and about to roll, may move to it instead)
+	"GO_TO_BLOOM": [false, 1],  # GO_TO_BLOOM <mark id>  (SELF moves to it and is not thrown this turn; written by the runtime)
+	"SEE_MINES": [false, 0],    # SEE_MINES  (passive: while SELF is its player's activated hero, that player sees every mine)
 	"KO_SEARCH": [false, 1],    # KO_SEARCH <ANY|{Tag}> [TYPE] [OF {Hero}]  (if an opponent's hero is KO'd this turn, once: a SEARCH ME)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).

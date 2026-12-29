@@ -265,7 +265,29 @@ func usable_abilities(s: GameState, slot: int) -> Array[Dictionary]:
 			if _comes_to_nothing(s, ctx, e):
 				continue
 			out.append({"hero": h.id if h != null else "", "card": card.id, "index": i, "effect": e, "key": key})
+	# A hidden mark the activated hero may move to instead of its throw. It is no line of a card in play: the index is -1.
+	var goes: HeroState = s.active_hero(slot)
+	var bloom: Dictionary = engine.bloom_for(s, goes)
+	if not bloom.is_empty():
+		var there := FxEffect.new()
+		there.when = "PREROLL"
+		there.optional = true
+		there.actions = [{"verb": "GO_TO_BLOOM", "target": "", "args": PackedStringArray([str(bloom["id"])])}]
+		there.line = there.to_fx()
+		out.append({"hero": goes.id, "card": str(bloom.get("card", "")), "index": -1, "effect": there, "key": "%s|%s|-1" % [goes.id, bloom.get("card", "")]})
 	return out
+
+
+## Has the hero a passive line with that word that holds now?
+func passive_word(s: GameState, h: HeroState, verb: String) -> bool:
+	for src: Dictionary in sources(s):
+		if src["hero"] != h or src["stage"] != null:
+			continue
+		var card: CardDef = src["card"]
+		for e: FxEffect in card.effects_when("PASSIVE"):
+			if e.has_verb(verb) and cond_ok(s, _ctx_of(src), e):
+				return true
+	return false
 
 
 ## An ability that would do nothing (Marko 2026-12-19), so it is not offered: one that starts with "deactivate up to n
@@ -1541,7 +1563,7 @@ func tag_passive(s: GameState, h: HeroState, verb: String, card: CardDef) -> boo
 	return false
 
 
-const MOVERS: Array[String] = ["KNOCKBACK", "MOVE", "SWAP", "TELEPORT", "REWIND", "JOIN", "REVERSE_ROLL", "MOVE_STAGE", "MOVE_PAIR"]
+const MOVERS: Array[String] = ["KNOCKBACK", "MOVE", "SWAP", "TELEPORT", "REWIND", "JOIN", "REVERSE_ROLL", "MOVE_STAGE", "MOVE_PAIR", "GO_TO_BLOOM"]
 
 ## The heroes these effects of `ctx`'s card could move, as far as can be told before anything is picked: every
 ## hero a moving action could be pointed at.
@@ -1567,7 +1589,7 @@ func could_move(s: GameState, ctx: Dictionary, effects: Array) -> Array[HeroStat
 				last = aimed
 			if not MOVERS.has(verb):
 				continue
-			if me != null and ["SWAP", "JOIN", "REVERSE_ROLL", "MOVE_PAIR"].has(verb):
+			if me != null and ["SWAP", "JOIN", "REVERSE_ROLL", "MOVE_PAIR", "GO_TO_BLOOM"].has(verb):
 				aimed = aimed + ([me] as Array[HeroState])
 			if verb == "MOVE_STAGE" and me != null and engine.stage_under(s, me) != null:
 				for h: HeroState in s.heroes:
@@ -2910,6 +2932,11 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 				return {"error": "your hero is not on the map"}
 			if engine.held(s, me):
 				return {"error": "no card or ability can move it this turn"}
+		"BLADE", "BLOOM":
+			var empties: Array = _hiding_places(s, me, player, e.range)
+			if empties.is_empty():
+				return {"error": "no empty space in range"}
+			return {"player": player, "kind": "hex", "options": empties, "why": "hide", "prompt": "Where to hide it"}
 		"UNLOCK_STAGE":
 			var shut_ones: Array = engine.locked_stages(s).map(func(st: StageState) -> Variant: return Hex.to_json(st.center))
 			if shut_ones.is_empty():
@@ -3376,7 +3403,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 					dirs[args[0]] = JsonUtil.as_int(answer) - 1
 				s.battles[fought]["kb_dirs"] = dirs
 			return ""
-		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW", "ENERGY_NEEDS", "TO_HAND", "SALVO", "KEEP_TOKENS", "ANY_COLOR", "BAN_TAG", "STOP_MOVES":
+		"MIN_COST", "CORE_LIMIT", "SILENCE", "KB_BONUS", "KO_DRAW", "ENERGY_NEEDS", "TO_HAND", "SALVO", "KEEP_TOKENS", "ANY_COLOR", "BAN_TAG", "STOP_MOVES", "SEE_MINES":
 			# Read where they count (RulesEngine.salvo, token_cap, plays_for, banned_by, _stop_offer).
 			return ""
 		# DQ2 (2026-12-09).
@@ -3975,6 +4002,23 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if hidden.is_empty():
 				return "no face-down stage in range"
 			engine.reveal_stage(s, s.stage_at(JsonUtil.as_hex(answer if answer != null else hidden[0])), me)
+		"BLADE", "BLOOM":
+			if me == null or answer == null:
+				return ""
+			if verb == "BLADE":
+				engine.hide_thing(s, "blade", me, str(ctx.get("card", "")), JsonUtil.as_hex(answer), args[1].to_int(), args[0].to_int())
+			else:
+				engine.hide_thing(s, "bloom", me, str(ctx.get("card", "")), JsonUtil.as_hex(answer), 1)
+			return ""
+		"GO_TO_BLOOM":
+			var mark: Dictionary = engine.hidden_thing(s, args[0])
+			if me == null or mark.is_empty():
+				return ""
+			s.hidden.erase(mark)
+			s.event("bloomed", {"id": mark["id"], "player": mark["owner"], "hero": me.id, "from": Hex.to_json(me.hex), "from_zone": me.zone, "hex": mark["hex"], "card": mark.get("card", "")})
+			me.statuses["no_roll"] = 1
+			_put_hero(s, me, JsonUtil.as_hex(mark["hex"]), s.team_of(player))
+			return ""
 		"UNLOCK_STAGE":
 			var shut_ones: Array[StageState] = engine.locked_stages(s)
 			if shut_ones.is_empty():
@@ -4993,6 +5037,15 @@ func _in_reach_of(s: GameState, ctx: Dictionary, h: HeroState) -> bool:
 	var name: String = str(ctx.get("reached_by", ""))
 	return name.is_empty() or s.heroes_of(JsonUtil.as_int(ctx.get("player", 0))).any(func(o: HeroState) -> bool:
 		return o.is_on_map() and not o.is_hidden() and engine.hero_is(s, o, name) and engine.in_range(s, o, h))
+
+
+## The hexes a hidden thing may go on: empty ones (no hero, companion, wall, Core or stage), and none of the player's own
+## already there. Another player's is no reason to refuse: that would tell where it lies.
+func _hiding_places(s: GameState, me: HeroState, player: int, in_reach: bool) -> Array:
+	var room := FxEffect.new()
+	room.range = in_reach
+	return _wall_options(s, {"hero": me.id if me != null else "", "player": player}, room).filter(func(at: Variant) -> bool:
+		return not s.hidden.any(func(x: Dictionary) -> bool: return JsonUtil.as_int(x["owner"]) == player and JsonUtil.as_hex(x["hex"]) == JsonUtil.as_hex(at)))
 
 
 ## The middles of the stages that lie face up and are not claimed.

@@ -17,6 +17,10 @@ var cores_moved: Dictionary = {}
 ## Mirror stages: every glass a ball broke by rolling into the hero on it: {"hero": who stood there, "ball": which ball}.
 var glass_hits: Array[Dictionary] = []
 
+## Every hidden blade a ball touched, in the order it happened: {"id": the blade, "ball": which ball, "hex": where it lay}.
+## The ball rolls on; the DMG is the rules' business afterwards.
+var blade_touches: Array[Dictionary] = []
+
 
 func result_for(ball_id: String) -> RollResult:
 	for r: RollResult in results:
@@ -82,6 +86,8 @@ func to_dict() -> Dictionary:
 		out["cores_moved"] = cores_moved.duplicate(true)
 	if not glass_hits.is_empty():
 		out["glass_hits"] = glass_hits.duplicate(true)
+	if not blade_touches.is_empty():
+		out["blade_touches"] = blade_touches.duplicate(true)
 	return out
 
 
@@ -98,4 +104,6 @@ static func from_dict(d: Dictionary) -> RollOutcome:
 	o.cores_moved = JsonUtil.as_dict(d.get("cores_moved", {}))
 	for x: Variant in JsonUtil.as_array(d.get("glass_hits", [])):
 		o.glass_hits.append(JsonUtil.as_dict(x))
+	for x: Variant in JsonUtil.as_array(d.get("blade_touches", [])):
+		o.blade_touches.append(JsonUtil.as_dict(x))
 	return o

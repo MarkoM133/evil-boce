@@ -70,6 +70,7 @@ export const VERBS = {
   DMG_CAP: [true, 1], SHOW_HAND: [true, 0], RETRIEVE: [false, 1], GRAVE_EQUIP: [false, 0], TAX: [true, 1], UNDONE_BONUS: [false, 1],
   TARGET_BUFF: [false, 2], STEAL_CORE: [true, 0], TAKE_CORE: [false, 1], MELTED: [false, 3], CLEAR_ASSISTS: [false, 0], KO_SEARCH: [false, 1],
   UNLOCK_STAGE: [false, 0], MOVE_PAIR: [true, 1], PAIR_DIR: [false, 2], WALL_STAGE: [false, 0],
+  BLADE: [false, 2], BLOOM: [false, 0], GO_TO_BLOOM: [false, 1], SEE_MINES: [false, 0],
   SAVE: [true, 1], HAND_FIRST: [true, 0], HAND_PAYS: [false, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).

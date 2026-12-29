@@ -738,6 +738,14 @@ What waits for a later card (`NEXT_CARD … OTHER`, `COST … OTHER`) goes when 
 | `HURT IF FOR {Name} AND BY_OPP AND HIT_WITHIN n: DAMAGE HITTER k` | "Whenever an Opponent's Hero up to n spaces away deals DMG to Name, that Hero takes k DMG." The distance is the one as the hit landed; HITTER is the hero that dealt it |
 | `DAMAGE ENEMY n REACHED_BY {Name} MORE k GRAVE {Tag} m` | "an Opponent's Hero in Name's Range takes n DMG. If you have at least m {Tag} cards in your graveyard, they take n + k instead." |
 
+**Hidden on the map.** `GameState.hidden`; the other seats get only the id, the kind and the owner (`NetProtocol.redact`).
+
+| words | effect |
+|---|---|
+| `BLADE n k` | "place a (hidden blade) on an empty space": no hero, companion, wall, Core or stage there, and none of the player's own hidden things. The first ball that touches it, whoever's, takes n DMG as if from the hero that put it there and rolls on; then it is gone. It counts for a throw, a knockback and a hero a card puts on the hex; a ghost ball touches it only where it stops. The player's k+1st takes its oldest away. The DMG is dealt when every ball lies still, after the Mines. Neither a Core nor a Mine |
+| `BLOOM` | "place a (hidden mark) on an empty space", one per player; balls don't touch it. In the Preroll phase the hero that put it there, activated and about to roll, may move to it instead of the throw (an ability with index -1, `GO_TO_BLOOM`), and it is gone. Not while the hero Stays, can't Roll, is held, or something stands there |
+| `PASSIVE: SEE_MINES` | "While the equipped Hero is activated, you see all Mines on the map." |
+
 <!-- dq4 -->
 
 ## Choices
