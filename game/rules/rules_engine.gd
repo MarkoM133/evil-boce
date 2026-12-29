@@ -2557,13 +2557,14 @@ func held(s: GameState, h: HeroState) -> bool:
 	return h != null and has_status(s, h, "held")
 
 
-## The stages UNLOCK_STAGE can do something about: face up, not claimed, with whole glass, a lock, a curse, a terrain a
-## card put there, or a card that asks for more before Energy goes in.
+## The stages UNLOCK_STAGE can do something about: face up, with whole glass, a lock, a curse, a terrain a card put
+## there, or a card that asks for more before Energy goes in. A claimed one too (Marko 2026-12-29), but not for that last
+## reason alone: no Energy goes into it any more.
 func locked_stages(s: GameState) -> Array[StageState]:
 	var out: Array[StageState] = []
 	for st: StageState in s.stages:
-		if st.placed and st.revealed and not st.is_claimed() and (whole_glass(st) or st.locked_until >= s.turn or st.cursed_by >= 0 \
-				or not st.terrain_override.is_empty() or energy_needs(st) > 1):
+		if st.placed and st.revealed and (whole_glass(st) or st.locked_until >= s.turn or st.cursed_by >= 0 \
+				or not st.terrain_override.is_empty() or (energy_needs(st) > 1 and not st.is_claimed())):
 			out.append(st)
 	return out
 

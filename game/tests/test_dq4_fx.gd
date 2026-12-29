@@ -782,6 +782,25 @@ func test_a_stage_is_unlocked() -> void:
 	assert_true(StageState.from_dict(plain.to_dict()).opened)
 
 
+func test_a_claimed_stage_is_unlocked_too() -> void:
+	var s: GameState = _state()
+	var gate: StageState = _stage(s, "TV-089", Hex.offset_to_axial(3, 5))
+	gate.claimed_by = 1
+	assert_ne(_play(s, 0, "TV-080", ALPHA), "", "what it asked for Energy matters to nobody now")
+	gate.cursed_by = 1
+	gate.terrain_override = "Mud"
+	assert_eq(_play(s, 0, "TV-080", ALPHA), "")
+	assert_eq(gate.cursed_by, -1)
+	assert_eq(gate.terrain_override, "")
+	assert_eq(gate.claimed_by, 1, "still theirs")
+	var glass: StageState = _stage(s, "TS-003", Hex.offset_to_axial(11, 5))
+	glass.claimed_by = 1
+	glass.terrain_override = "Mirror"
+	assert_eq(_play(s, 0, "TV-080", ALPHA), "")
+	assert_false(engine.whole_glass(glass))
+	assert_eq(glass.claimed_by, 1)
+
+
 func test_the_glass_of_an_unlocked_stage_breaks() -> void:
 	var s: GameState = _state()
 	var st: StageState = _stage(s, "TS-003", s.hero(ECHO).hex)

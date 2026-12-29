@@ -729,7 +729,7 @@ What waits for a later card (`NEXT_CARD … OTHER`, `COST … OTHER`) goes when 
 
 | words | effect |
 |---|---|
-| `UNLOCK_STAGE` | "Unlock a Stage." A face-up, unclaimed one the player picks: its whole glass breaks and the Energy in it is lost, a lock and a curse on it end, a terrain a card put there goes and its own is back, and what its card asks before Energy goes in (`ENERGY_NEEDS`) is off for the match. Its other text stays |
+| `UNLOCK_STAGE` | "Unlock a Stage." A face-up one the player picks, claimed or not: its whole glass breaks and the Energy in it is lost, a lock and a curse on it end, a terrain a card put there goes and its own is back, and what its card asks before Energy goes in (`ENERGY_NEEDS`) is off for the match. Its other text stays |
 | `TERRAIN <T> PICK` | "The Terrain of a Stage becomes …": any face-up, unclaimed stage |
 | `MOVE_PAIR ENEMY n` | "Your Hero and an Opponent's Hero in Range move n spaces in the same direction." The player picks the hero, then the direction (first option: straight away from its own hero). They go a hex at a time together; the one that has a wall, a hero or the map's edge before it stays there, and nobody falls off |
 | `STATUS ENEMY HELD TURN` | "cards and abilities can't move them this turn": no move, swap, teleport or knockback by a card; the knockback of a battle still moves it. It cannot be picked by words that would move it |
