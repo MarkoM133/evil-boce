@@ -75,6 +75,16 @@ static func _icon(key: String, col: Color) -> Texture2D:
 		"half_hp":
 			# A heart, its left half filled (Galdandy, pick H1).
 			sign = '<path d="M0 7L-6.5 0.5A3.8 3.8 0 0 1 0 -4A3.8 3.8 0 0 1 6.5 0.5Z" fill="none" stroke="%s" stroke-width="1.8"/><path d="M0 7L-6.5 0.5A3.8 3.8 0 0 1 0 -4Z" fill="%s"/>' % [c, c]
+		"asleep":
+			sign = '<path d="M-5 -5H1L-5 2H1M2 1H6L2 6H6" fill="none" stroke="%s" stroke-width="2"/>' % c
+		"marked":
+			sign = '<circle r="5.5" fill="none" stroke="%s" stroke-width="1.8"/><circle r="1.8" fill="%s"/><path d="M0 -8V-4M0 4V8M-8 0H-4M4 0H8" stroke="%s" stroke-width="1.8"/>' % [c, c, c]
+		"last_stand":
+			sign = '<circle cx="-1" cy="1.5" r="4.6" fill="%s"/><path d="M2.4 -2L5 -5M5 -7.5V-5H7.5" fill="none" stroke="%s" stroke-width="1.8"/>' % [c, c]
+		"grudge":
+			sign = '<path d="M-6 6L5 -5M-6 -5L5 6M5 -5V-1.5M5 -5H1.5M-6 -5V-1.5M-6 -5H-2.5" fill="none" stroke="%s" stroke-width="2"/>' % c
+		"no_dmg":
+			sign = '<path d="M0 -7L6 -4V1C6 4 3 6 0 7C-3 6 -6 4 -6 1V-4Z" fill="%s"/>' % c
 		"doomed":
 			sign = '<text y="5" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="14" fill="%s">!</text>' % c
 		_:

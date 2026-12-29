@@ -2280,6 +2280,21 @@ static func pay_question(decision: Dictionary) -> Dictionary:
 	return out
 
 
+## What each card or Energy picked in this question gives, for the window that asks it: {"stat", "amount", "target"} of
+## the BUFF … PER COUNT that follows it, {} when nothing there can be shown as numbers.
+static func gain_per_count(decision: Dictionary) -> Dictionary:
+	var r: Dictionary = JsonUtil.as_dict(decision.get("resume", {}))
+	var e: FxEffect = FxEffect.parse_line(str(r.get("fx", "")))
+	if e == null:
+		return {}
+	for i: int in range(JsonUtil.as_int(r.get("action", 0)) + 1, e.actions.size()):
+		var args: PackedStringArray = e.actions[i]["args"]
+		var per: int = args.find("PER")
+		if str(e.actions[i]["verb"]) == "BUFF" and per >= 0 and per + 1 < args.size() and args[per + 1] == "COUNT" and args[1].is_valid_int():
+			return {"stat": args[0].to_lower(), "amount": args[1].to_int(), "target": str(e.actions[i]["target"])}
+	return {}
+
+
 ## Continues an effect after a `choose` answer.
 func resume(s: GameState, decision: Dictionary, value: Variant) -> String:
 	var r: Dictionary = JsonUtil.as_dict(decision.get("resume", {}))
@@ -3536,6 +3551,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			for at: Variant in JsonUtil.as_array(answer):
 				line.hexes.append(JsonUtil.as_hex(at))
 			line.until_turn = s.turn + args[0].to_int() - 1
+			line.kind = "line"
 			s.walls.append(line)
 			s.event("wall", {"id": line.id, "hex": Hex.to_json(line.hexes[0]), "hexes": answer, "until": line.until_turn, "card": ctx.get("card", "")})
 			return ""

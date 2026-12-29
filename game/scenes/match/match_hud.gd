@@ -25,6 +25,10 @@ signal card_pressed(slot: int, card_id: String, hero_id: String)
 signal salvo_pressed(slot: int, card_id: String, hero_id: String, count: int)
 ## Choosing a hero for a card started, changed or ended (target_heroes empty).
 signal targeting_changed
+## The hexes a wall is being laid on changed (`laid`).
+signal laid_changed
+## A hero took the Power of a card it undid (the event).
+signal power_taken(e: Dictionary)
 ## The battle camera switch (next to the battle bar) was clicked.
 signal battle_cam_pressed
 ## A battle was decided (the BATTLE! banner): its index and the winning team (-1: a tie).
@@ -168,6 +172,7 @@ const LOOK_ONE_H: float = 330.0
 const LOOK_LYING_H: float = 297.0
 const LOOK_GAP: int = 16
 const LOOK_ROW_W: float = 1240.0
+const LOOK_PER_ROW: int = 9
 ## A card's way from the deck to its place (it turns over on the way), the wait between two cards, and the way back.
 const LOOK_FLY_TIME: float = 0.4
 const LOOK_STEP_TIME: float = 0.09
@@ -229,6 +234,8 @@ const HAND_LEAVE_MAX: int = 2
 const BANNER_EVENTS: Array[String] = ["battle", "battle_locked", "battle_tie_break", "ko", "stage_claimed", "triggered",
 	"damage", "deck_damage", "hand_damage", "stage_knocked_off", "combo", "table_combo", "glass_broken", "glass_gone"]
 ## DQ1 moments said in a toast (2026-11-23): they leave nothing on the table to see.
+const DQ3_TOASTS: Array[String] = ["asleep", "awake", "sleep_draw", "marked", "grudge", "grudge_met", "handed_over", "hit_back", "last_stand_blast",
+	"back_to_hand", "card_shuffled", "searched", "paid", "went_home"]
 const DQ1_TOASTS: Array[String] = ["burn", "saved", "card_undone", "stage_cursed", "terrain", "stage_drained", "stunned", "released",
 	"doomed", "tag_gained", "card_shown", "assist_gone"]
 
@@ -496,6 +503,14 @@ var _pay_gone_at: int = 0
 var _hit_key: String = ""
 var _hit_total: int = 0
 var damage_cards: PackedInt32Array = PackedInt32Array()
+## The hexes picked so far for the walls a card lets this player lay (a `hexes` choice, pick W1): each click puts one
+## down or takes it away, CONFIRM sends them all; the other player sees nothing until then.
+var laid: Array[Vector2i] = []
+## How much Energy is picked in the window that asks for it (a `number` choice, pick E1), and the cards of a window
+## that takes more than one (places in its options). All three start again with a new question (_ask_key).
+var number_pick: int = 0
+var window_cards: PackedInt32Array = PackedInt32Array()
+var _ask_key: String = ""
 ## Which hit the picks belong to (slot, hitter, targets): a new hit starts with nothing picked,
 ## a band passing over the same hit keeps them.
 var _damage_key: String = ""
@@ -636,6 +651,41 @@ func _dial_slot() -> int:
 	return mine
 
 
+## Power on its way to a side of the battle bar (P7): taken from an undone card and not counted until it lands.
+var _power_away: Array[int] = [0, 0]
+
+
+func hold_power(team: int, amount: int) -> void:
+	_power_away[team] += amount
+	_refresh_battle_bar()
+
+
+## The number stands over the hero for a moment (`at` on the screen), then flies into its side of the bar.
+func power_lands(team: int, amount: int, at: Vector2) -> void:
+	var k: float = GameSettings.anim_scale()
+	var chip: UiShape = UiShape.chip("%+d" % amount, Palette.team(team), Palette.FG, 26, 40.0, 26.0)
+	chip.size = chip.custom_minimum_size
+	chip.pivot_offset = chip.size * 0.5
+	var from: Vector2 = at - chip.size * 0.5
+	chip.position = from
+	chip.scale = Vector2.ONE * 0.05
+	add_child(chip)
+	var bar: Rect2 = _battle_tug.get_global_rect()
+	var to := Vector2(_battle_tug.position.x + (_battle_tug.global_position.x - _battle_tug.position.x) + (90.0 if team == 0 else _battle_tug.bar_width - 90.0 - chip.size.x), bar.position.y)
+	var bow: float = -46.0 if team == 0 else 46.0
+	var t: Tween = chip.create_tween()
+	t.tween_property(chip, "scale", Vector2.ONE * 1.15, 0.27 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_interval(0.28 * k)
+	if _battle_tug.visible:
+		t.tween_method(func(f: float) -> void:
+			var e: float = f * f * (2.2 - 1.2 * f)
+			chip.position = from.lerp(to, e) + Vector2(bow * sin(PI * e), 0)
+			chip.scale = Vector2.ONE * lerpf(1.15, 0.9, e), 0.0, 1.0, 0.36 * k)
+	t.tween_callback(func() -> void:
+		hold_power(team, -amount)
+		chip.queue_free())
+
+
 ## "BATTLE 1 / 2 · LUFFY 5000 VS GIORNO 4000", each side in its team's colour.
 func _refresh_battle_bar() -> void:
 	for c: Node in _battle_bar.get_children():
@@ -692,7 +742,7 @@ func _refresh_battle_bar() -> void:
 			get_tree().create_timer(on_way / 1000.0 + 0.02).timeout.connect(_refresh_battle_bar, CONNECT_ONE_SHOT)
 		else:
 			var more: Array[int] = _core_preview()
-			_battle_tug.show_totals(totals[0] + more[0], totals[1] + more[1])
+			_battle_tug.show_totals(totals[0] + more[0] - _power_away[0], totals[1] + more[1] - _power_away[1])
 	# The camera switch: on the battle, or the whole table (key in Settings → Keys).
 	var cam_key: String = GameSettings.key_name(GameSettings.key("battle_cam"))
 	var sw: UiShape = UiShape.chip(("● BATTLE CAM" if battle_cam else "○ TABLE") + "  ·  " + cam_key,
@@ -2454,8 +2504,10 @@ const EFFECT_CHIPS_MAX: int = 3
 const EFFECT_NO_CHIP: Array[String] = ["no_claim", "soft_body", "no_ko", "double_kb", "spare_friends", "no_infect", "dying"]
 const EFFECT_NAMES: Dictionary = {"immune_kb": "IMMUNE TO KB", "stun": "STUNNED", "hold_hit": "NO HIT, DOUBLE KB",
 	"stone": "STONE · NO POWER, NO DMG", "doomed": "KO AT END OF TURN", "flee": "LEAVES THE BATTLE", "no_roll": "NO ROLL",
-	"infected": "INFECTED", "no_battle": "NO BATTLE", "no_energy": "NO ENERGY"}
+	"infected": "INFECTED", "no_battle": "NO BATTLE", "no_energy": "NO ENERGY",
+	"no_dmg": "TAKES NO DMG"}
 const EFFECT_COLORS: Dictionary = {"infected": Color("c77dff"), "ghost": Color("bfe6ff")}
+const ASLEEP := Color("bfe0ff")
 ## What each does, for the box a chip opens under the mouse (Marko 2026-12-21). One that is a rule term of the cards
 ## (Infected, swap bodies) says what the Card Studio's text says, see _effect_help.
 const EFFECT_HELP: Dictionary = {
@@ -2470,6 +2522,11 @@ const EFFECT_HELP: Dictionary = {
 	"no_energy": "This Hero can't put Energy into a Stage.",
 	"ghost": "When this Hero Rolls, its ball passes through other balls and Walls and doesn't pick up Cores.",
 	"warded": "Outside the Battle Phase, the Opponent can't damage this Hero or knock it back.",
+	"no_dmg": "This Hero takes no DMG.",
+	"asleep": "In each End Phase, this Hero's card gives what it says. It wakes when it is activated or enters a Battle.",
+	"marked": "An Opponent's card weakened this Hero because it dealt DMG.",
+	"last_stand": "This Hero stays at 0 HP. In the End Phase it goes off: every other Hero inside the red line takes the DMG, then it is KO'd.",
+	"grudge": "This Hero gets the Power in its next Battle against that Hero this turn.",
 	"undead": "This Hero stays at 0 HP and can't heal. It is KO'd if it loses a Battle or leaves the map, or when its Evolution ends.",
 	"half_speed": "This Hero's ball goes half as far as it would, in a Roll and in a Knockback.",
 	"swapped": "This Hero has the other one's HP, DMG, Power, Range, Knockback and ball weight.",
@@ -2507,6 +2564,27 @@ func lasting_effects(h: HeroState) -> Array[Array]:
 			var by_h: int = JsonUtil.as_int(m.get("by", -1), -1)
 			items.append(["HALF SPEED", Color("7fd8ff"), by_h >= 0 and state.team_of(by_h) != state.team_of(h.owner), "half_speed"])
 			break
+	# What cards of DQ3 leave on a hero for longer than a battle.
+	for m: Dictionary in state.lasting:
+		if str(m.get("hero", "")) != h.id:
+			continue
+		if str(m.get("kind", "")) == "sleep":
+			items.append(["ASLEEP · +%d %s A TURN" % [JsonUtil.as_int(m.get("amount", 0)), "CARD" if str(m.get("what", "")) == "draw" else "HP"], ASLEEP, false, "asleep"])
+		elif str(m.get("kind", "")) == "mark":
+			var bits := PackedStringArray()
+			for key: String in ["pwr", "dmg"]:
+				if JsonUtil.as_int(m.get(key, 0)) != 0:
+					bits.append("%+d %s" % [JsonUtil.as_int(m.get(key, 0)), key.to_upper()])
+			var more_turns: int = JsonUtil.as_int(m.get("until", state.turn)) - state.turn + 1
+			items.append(["MARKED · %s · %d TURN%s" % [", ".join(bits), more_turns, "" if more_turns == 1 else "S"], Palette.ACCENT, true, "marked"])
+	for m: Dictionary in state.turn_mods:
+		if str(m.get("hero", "")) != h.id:
+			continue
+		if str(m.get("kind", "")) == "last_stand":
+			items.append(["0 HP · GOES OFF THIS TURN", Palette.ACCENT, false, "last_stand"])
+		elif str(m.get("kind", "")) == "grudge" and not JsonUtil.as_bool(m.get("used", false)):
+			var rival: HeroState = state.hero(str(m.get("against", "")))
+			items.append(["%+d PWR AGAINST %s" % [JsonUtil.as_int(m.get("pwr", 0)), hero_name(rival).get_slice(",", 0).to_upper() if rival != null else "?"], Palette.GOLD, false, "grudge"])
 	if not h.swap_with.is_empty():
 		var other: HeroState = state.hero(h.swap_with)
 		items.append(["SWAPPED · %s" % (hero_name(other).to_upper() if other != null else "?"), Palette.FG, false, "swapped"])
@@ -2815,6 +2893,8 @@ func _refresh_prompt() -> void:
 		elif str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "card" and not choice_cards.is_empty():
 			_prompt.text = str(d.get("prompt", "Choose a card"))
 			_detail.text = _choice_detail(d, who, "click a lit card in your hand.")
+		elif not hexes_asked().is_empty():
+			_lay_prompt(d, who)
 		elif str(d.get("type", "")) == RulesEngine.DECISION_ROLL_OFFER:
 			_roll_offer_prompt(d, who)
 		elif str(d.get("type", "")) == RulesEngine.DECISION_COMBO or str(d.get("type", "")) == RulesEngine.DECISION_STOP:
@@ -4023,7 +4103,7 @@ func _hand_card(slot: int, cid: String, playable: bool, my_round: bool, why: Str
 		root.tooltip_text = _card_tip("%s  ·  %s %s  ·  cost %d\n%s" % [c.name, c.color, c.type, c.cost, c.text])
 		if hurting:
 			# Picked cards and the ones that may still be picked stay in colour; a token never pays damage.
-			root.modulate = Color.WHITE if not c.token and (hurt_it or damage_cards.size() < damage_spare()) else Color(0.35, 0.35, 0.35)
+			root.modulate = Color.WHITE if not c.token and _may_pick(cid) and (hurt_it or damage_cards.size() < damage_spare()) else Color(0.35, 0.35, 0.35)
 		elif picking:
 			root.modulate = Color.WHITE if picks_it else Color(0.35, 0.35, 0.35)
 		elif my_round and not playable:
@@ -4052,7 +4132,7 @@ func _hand_card(slot: int, cid: String, playable: bool, my_round: bool, why: Str
 			face.add_child(halo)
 			face.move_child(cost_node, -1)
 		# Above the card: the bottom of the hand is off the screen.
-		var hit_it: bool = hurt_it and str(state.pending[0].get("type", "")) != RulesEngine.DECISION_RING_OUT
+		var hit_it: bool = hurt_it and str(state.pending[0].get("type", "")) == RulesEngine.DECISION_DAMAGE
 		var chip: UiShape = UiShape.chip("1 DMG" if hit_it else ("DISCARD" if hurt_it else "PICK"), Palette.ACCENT if hit_it else Palette.GOLD,
 			Palette.FG if hit_it else Color.BLACK, 14, 24.0, 8.0)
 		chip.position = Vector2(CARD_SIZE.x * 0.5 - chip.custom_minimum_size.x * 0.5, pic.position.y - 30.0)
@@ -5055,8 +5135,95 @@ func _energy_step(id: String, by: int, ids: PackedStringArray, who: int) -> void
 
 ## Whether `slot` is picking hand cards for a lost battle's hit now.
 func damage_picking(slot: int) -> bool:
-	return slot >= 0 and slot == choice_slot and not damage_heroes.is_empty() and damage_spare() > 0
+	return slot >= 0 and slot == choice_slot and (not damage_heroes.is_empty() or not hand_pick().is_empty()) and damage_spare() > 0
 
+
+## The question for more cards of the hand at once that a local player answers now (`cards`: discard 2, discard any
+## number), else {}. Its window (_discard_dialog) says how many; the cards are clicked in the hand.
+func hand_pick() -> Dictionary:
+	if state == null or state.pending.is_empty():
+		return {}
+	var d: Dictionary = state.pending[0]
+	if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or str(d.get("kind", "")) != "cards" or not ["cost", "any"].has(str(d.get("why", ""))):
+		return {}
+	var who: int = JsonUtil.as_int(d.get("player", -1), -1)
+	# The hand is away while the balls are aimed: a window with the cards asks then.
+	if not local_slots.has(who) or (state.phase == GameState.PHASE_ROLL and not state.rolled) or not _all_in_hand(who, JsonUtil.as_strings(d.get("options", []))):
+		return {}
+	return d
+
+
+## The question for more hexes at once that a local player answers now, else {}.
+func hexes_asked() -> Dictionary:
+	if state == null or state.pending.is_empty():
+		return {}
+	var d: Dictionary = state.pending[0]
+	if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or str(d.get("kind", "")) != "hexes" or not local_slots.has(JsonUtil.as_int(d.get("player", -1), -1)):
+		return {}
+	return d
+
+
+## Where the next wall may go: every offered hex at first, then only those that touch the ones laid; none once all are.
+func hexes_open() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var d: Dictionary = hexes_asked()
+	if d.is_empty() or laid.size() >= JsonUtil.as_int(d.get("max", 0)):
+		return out
+	for o: Variant in JsonUtil.as_array(d.get("options", [])):
+		var a: Vector2i = JsonUtil.as_hex(o)
+		if laid.has(a):
+			continue
+		if laid.is_empty() or not JsonUtil.as_bool(d.get("connected", false)) or laid.any(func(b: Vector2i) -> bool: return Hex.distance(a, b) == 1):
+			out.append(a)
+	return out
+
+
+## A click on a hex while walls are laid: puts one there, or takes the one there away when the rest stay connected.
+func lay_click(a: Vector2i) -> void:
+	var d: Dictionary = hexes_asked()
+	if d.is_empty():
+		return
+	if laid.has(a):
+		var rest: Array[Vector2i] = laid.duplicate()
+		rest.erase(a)
+		if JsonUtil.as_bool(d.get("connected", false)) and not Hex.connected(rest):
+			toast("The others would come apart: take one at the end", Palette.FG)
+			return
+		laid = rest
+	elif hexes_open().has(a):
+		laid.append(a)
+	elif laid.size() >= JsonUtil.as_int(d.get("max", 0)):
+		toast("All of them stand. Click one to move it", Palette.FG)
+		return
+	else:
+		toast("Click one of the yellow hexes", Palette.FG)
+		return
+	Sound.play(get_tree(), "click")
+	refresh()
+	laid_changed.emit()
+
+
+## W1: which wall of how many comes next, a bar for each, and in PASS's place CONFIRM, which works from the first one
+## on and says how many are left (Marko 2026-12-29: fewer are allowed).
+func _lay_prompt(d: Dictionary, who: int) -> void:
+	var most: int = JsonUtil.as_int(d.get("max", 0))
+	var least: int = JsonUtil.as_int(d.get("min", 0))
+	var left: int = most - laid.size()
+	_prompt.text = "Place wall %d of %d" % [laid.size() + 1, most] if left > 0 else ("The wall stands" if most == 1 else "All %d walls stand" % most)
+	_detail.text = _choice_detail(d, who, "click a lit hex." if laid.is_empty() else "click a wall to take it away." if left == 0 else "next to the walls already placed. Click a wall to take it away.")
+	var bars := HBoxContainer.new()
+	bars.add_theme_constant_override("separation", 0)
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var wide: float = minf(76.0, 290.0 / maxi(1, most))
+	for i: int in most:
+		bars.add_child(UiShape.make(UiShape.Kind.SLANT, Palette.GOLD if i < laid.size() else (Color("6b5a24") if i == laid.size() else Color("2c2a28")), Vector2(wide, 14)))
+	_actions.add_child(bars)
+	var ok: Button = _action("CONFIRM" if left == 0 else "CONFIRM  %d LEFT" % left, func() -> void:
+		var out: Array = []
+		for a: Vector2i in laid:
+			out.append(Hex.to_json(a))
+		choose_pressed.emit(who, out), &"Primary")
+	ok.disabled = laid.size() < least
 
 ## How many DMG of the pending hit may go on hand cards (the part above the hero's share).
 func damage_spare() -> int:
@@ -5066,6 +5233,9 @@ func damage_spare() -> int:
 	# Points: the cards that stop a ring-out's point, all of them or none.
 	if str(d.get("type", "")) == RulesEngine.DECISION_RING_OUT:
 		return JsonUtil.as_int(d.get("cards", 0)) if engine.ring_out_can_pay(state, d) else 0
+	# A card effect that takes cards of the hand.
+	if not hand_pick().is_empty():
+		return JsonUtil.as_int(d.get("max", 0))
 	if str(d.get("type", "")) != RulesEngine.DECISION_DAMAGE:
 		return 0
 	var amount: int = JsonUtil.as_int(d.get("amount", 0))
@@ -5090,6 +5260,8 @@ func toggle_damage_card(index: int) -> void:
 	var slot: int = hand_slot()
 	if slot < 0 or index < 0 or index >= state.player(slot).hand.size():
 		return
+	if not _may_pick(state.player(slot).hand[index]):
+		return
 	var at: int = damage_cards.find(index)
 	if at >= 0:
 		damage_cards.remove_at(at)
@@ -5098,6 +5270,12 @@ func toggle_damage_card(index: int) -> void:
 	else:
 		return
 	refresh()
+
+
+## Whether this card of the hand is one the question takes (a hit and a ring-out take any).
+func _may_pick(cid: String) -> bool:
+	var d: Dictionary = hand_pick()
+	return d.is_empty() or JsonUtil.as_strings(d.get("options", [])).has(cid)
 
 
 ## Whether every option is a card in that player's hand (a choice from the graveyard or the opponent's Assists is
@@ -5148,6 +5326,16 @@ func _refresh_choice() -> void:
 	elif not state.pending.is_empty() and str(state.pending[0].get("type", "")) == RulesEngine.DECISION_DAMAGE:
 		var d0: Dictionary = state.pending[0]
 		key = "%s|%s|%s" % [str(d0.get("player", "")), str(d0.get("winner", "")), ",".join(JsonUtil.as_strings(d0.get("targets", [])))]
+	elif not hand_pick().is_empty():
+		key = "pick|" + _choice_now()
+	var asked: String = _choice_now()
+	if asked != _ask_key:
+		_ask_key = asked
+		number_pick = 0
+		window_cards = PackedInt32Array()
+		if not laid.is_empty():
+			laid = []
+			laid_changed.emit()
 	if key != _damage_key:
 		# A new hit: nothing picked yet (the only hero in reach picks itself).
 		_damage_key = key
@@ -5194,9 +5382,21 @@ func _choose_dialog(d: Dictionary, who: int) -> void:
 	if JsonUtil.as_bool(d.get("private", false)) and not JsonUtil.as_array(d.get("cards", [])).is_empty():
 		_look_dialog(d, who)
 		return
+	# The walls are laid on the table, with their count and CONFIRM bottom right.
+	if kind == "hexes":
+		return
 	var pay: Dictionary = FxRuntime.pay_question(d)
 	if not pay.is_empty():
 		_pay_dialog(d, who, pay)
+		return
+	if kind == "number":
+		_number_dialog(d, who)
+		return
+	if kind == "cards":
+		if hand_pick().is_empty():
+			_cards_dialog(d, who)
+		else:
+			_discard_dialog(d, who)
 		return
 	if JsonUtil.as_bool(d.get("grave", false)):
 		_grave_pick(d, who)
@@ -5249,6 +5449,171 @@ func _open_choice(d: Dictionary, who: int) -> void:
 		get_tree().create_timer(LOOK_ANSWER_MS * 0.001).timeout.connect(func() -> void:
 			if is_instance_valid(win) and win == _choice_win:
 				win.unpick()))
+
+
+## The window of a card that takes something from its player: its picture on the left, and a column with its name, the
+## question and a note under it. The caller fills the rest of the column.
+func _card_window(source: String, who: int, title: String, note: String, wide: float) -> VBoxContainer:
+	_small_dialog(Palette.GOLD)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	_dialog_box.add_child(row)
+	var pic: Control = _combo_pic(source)
+	if pic != null:
+		row.add_child(pic)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 7)
+	col.custom_minimum_size.x = wide
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(col)
+	col.add_child(UiTheme.label(_card_name(source).to_upper() + ("  ·  %s" % player_name(who).to_upper() if local_slots.size() > 1 else ""), 13, Palette.GOLD))
+	var head: Label = UiTheme.label(title, 28)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(head)
+	if not note.is_empty():
+		col.add_child(_damage_note(note, 14, Palette.MUTED))
+	return col
+
+
+## The card that asks, and its hero.
+func _asks(d: Dictionary) -> Dictionary:
+	return JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {}))
+
+
+## "YOUR SIDE 2000 → 8000" for `n` cards or Energy that each give a stat, or null when they give no number.
+func _gain_line(d: Dictionary, n: int) -> Control:
+	var gain: Dictionary = FxRuntime.gain_per_count(d)
+	var h: HeroState = state.hero(str(_asks(d).get("hero", "")))
+	if gain.is_empty() or h == null:
+		return null
+	var stat: String = gain["stat"]
+	var more: int = JsonUtil.as_int(gain["amount"]) * n
+	if stat == "pwr" and engine.in_a_battle(state, h) and state.battle_index >= 0:
+		var side: int = _pay_side_power(h)
+		return _pay_change("YOUR SIDE", side, side + more, 26)
+	var is_now: int = engine.stat(state, h, stat)
+	return _pay_change(str(PAY_STAT_NAMES.get(stat, stat.to_upper())), is_now, is_now + more, 26)
+
+
+## "+2000 Power for each." when each card or Energy gives a stat.
+func _gain_note(d: Dictionary) -> String:
+	var gain: Dictionary = FxRuntime.gain_per_count(d)
+	if gain.is_empty():
+		return ""
+	return "%+d %s for each" % [gain["amount"], str(PAY_STAT_NAMES.get(gain["stat"], str(gain["stat"]).to_upper())).capitalize()]
+
+
+## D1: cards of the hand go for a card's effect, any number of them or a price. They are clicked in the hand.
+func _discard_dialog(d: Dictionary, who: int) -> void:
+	var least: int = JsonUtil.as_int(d.get("min", 0))
+	var most: int = JsonUtil.as_int(d.get("max", 0))
+	var n: int = damage_cards.size()
+	var note: String = "Click %s in your hand." % ("the cards" if least == most and least > 1 else ("a card" if least == most else "cards"))
+	if not _gain_note(d).is_empty():
+		note += " %s." % _gain_note(d)
+	var col: VBoxContainer = _card_window(str(_asks(d).get("card", "")), who, str(d.get("prompt", "Discard")).to_upper(), note, 380.0)
+	var line: Control = _gain_line(d, n)
+	if line != null:
+		col.add_child(line)
+	var ok: Button = _pay_button("DISCARD NONE" if n == 0 and least == 0 else ("DISCARD %d" % n if n >= least else "%d LEFT TO PICK" % (least - n)), 52, 26, true, func() -> void:
+		var hand: PackedStringArray = state.player(who).hand
+		var cards: Array = []
+		for i: int in damage_cards:
+			if i >= 0 and i < hand.size():
+				cards.append(hand[i])
+		choose_pressed.emit(who, cards))
+	ok.disabled = n < least
+	col.add_child(ok)
+
+
+## E1: how much Energy goes, a diamond for each that may; the last one clicked says how many, a second click on it one
+## fewer.
+func _number_dialog(d: Dictionary, who: int) -> void:
+	var most: int = JsonUtil.as_array(d.get("options", [])).size() - 1
+	number_pick = clampi(number_pick, 0, most)
+	var note: String = "You have %d." % state.player(who).energy
+	if not _gain_note(d).is_empty():
+		note = "%s. %s" % [_gain_note(d), note]
+	var col: VBoxContainer = _card_window(str(_asks(d).get("card", "")), who, "HOW MUCH ENERGY?", note, 400.0)
+	var pips := GridContainer.new()
+	pips.columns = 8
+	pips.add_theme_constant_override("h_separation", 8)
+	pips.add_theme_constant_override("v_separation", 8)
+	col.add_child(pips)
+	for i: int in range(1, most + 1):
+		var on: bool = i <= number_pick
+		var pip: UiShape = UiShape.make(UiShape.Kind.DIAMOND, Palette.GOLD if on else Color(0, 0, 0, 0), Vector2(42, 42), str(i), 21, Color.BLACK if on else Palette.MUTED)
+		pip.outline = Palette.GOLD if on else Palette.DIM
+		pip.mouse_filter = Control.MOUSE_FILTER_STOP
+		pip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		pip.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				number_pick = i - 1 if number_pick == i else i
+				refresh())
+		pips.add_child(pip)
+	var line: Control = _gain_line(d, number_pick)
+	if line != null:
+		col.add_child(line)
+	if number_pick > 0:
+		col.add_child(_pay_button("PAY %d" % number_pick, 52, 26, true, func() -> void: choose_pressed.emit(who, number_pick)))
+	var none: Button = _pay_button("DON'T PAY", 40 if number_pick > 0 else 52, 18 if number_pick > 0 else 24, false, func() -> void: choose_pressed.emit(who, 0))
+	col.add_child(none)
+
+
+## More cards at once that do not lie in the hand (which Equipment stays), or the hand while it is away: the cards
+## themselves, a click picks one, the button under them sends them.
+func _cards_dialog(d: Dictionary, who: int) -> void:
+	var options: PackedStringArray = JsonUtil.as_strings(d.get("options", []))
+	var least: int = JsonUtil.as_int(d.get("min", 0))
+	var most: int = JsonUtil.as_int(d.get("max", options.size()))
+	_small_dialog(Palette.GOLD)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 12)
+	_dialog_box.add_child(col)
+	var h: HeroState = state.hero(str(d.get("hero", _asks(d).get("hero", ""))))
+	var over: String = _card_name(str(_asks(d).get("card", ""))).to_upper()
+	if h != null:
+		over += "  ·  %s" % hero_name(h).to_upper()
+	col.add_child(_centred(over, 13, Palette.GOLD))
+	col.add_child(_centred(str(d.get("prompt", "Pick cards")).to_upper(), 28, Palette.FG))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	col.add_child(row)
+	for i: int in options.size():
+		var on: bool = window_cards.has(i)
+		var frame := PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Palette.GOLD if on else Color(0, 0, 0, 0)
+		sb.set_corner_radius_all(12)
+		sb.set_content_margin_all(5)
+		frame.add_theme_stylebox_override("panel", sb)
+		var pic: Control = _combo_pic(options[i])
+		if pic == null:
+			pic = UiShape.chip(_card_name(options[i]).to_upper(), Palette.SURFACE_2, Palette.FG, 18, 60.0)
+			pic.mouse_filter = Control.MOUSE_FILTER_STOP
+		pic.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		pic.modulate = Color.WHITE if on or window_cards.size() < most else Color(0.4, 0.4, 0.4)
+		pic.gui_input.connect(func(e: InputEvent) -> void:
+			if not (e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
+				return
+			if window_cards.has(i):
+				window_cards.remove_at(window_cards.find(i))
+			elif window_cards.size() < most:
+				window_cards.append(i)
+			refresh())
+		frame.add_child(pic)
+		row.add_child(frame)
+	var n: int = window_cards.size()
+	var ok: Button = _pay_button("CONFIRM" if n >= least else "%d LEFT TO PICK" % (least - n), 52, 26, true, func() -> void:
+		var cards: Array = []
+		for i: int in window_cards:
+			cards.append(options[i])
+		choose_pressed.emit(who, cards))
+	ok.disabled = n < least
+	ok.custom_minimum_size.x = 290
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(ok)
 
 
 ## An opponent's card would move somebody near a hero its opponent guards (STOP_MOVES): both cards, and pay or let it
@@ -5643,20 +6008,29 @@ func _look_dialog(d: Dictionary, who: int) -> void:
 	head.add_theme_constant_override("separation", 0)
 	col.add_child(head)
 	var over: String = _card_name(source).to_upper()
-	if search:
+	# The whole deck is searched (SEARCH), or only the top of it; one card is taken, or any number shown.
+	var all_deck: bool = str(d.get("why", "")) == "search"
+	var show_any: bool = str(d.get("kind", "")) == "cards"
+	if all_deck:
+		over += "  ·  YOUR DECK"
+	elif search:
 		over += "  ·  TOP %d CARDS OF YOUR DECK" % cards.size() if cards.size() > 1 else "  ·  LAST CARD OF YOUR DECK"
 	if local_slots.size() > 1:
 		over += "  ·  %s" % player_name(who).to_upper()
 	head.add_child(_centred(over, 15, Palette.GOLD))
 	var title: String = "TOP CARD OF YOUR DECK"
 	if search:
-		title = ("TAKE ONE %s CARD" if not fits.is_empty() else "NO %s CARD") % str(d.get("tag", "")).to_upper()
+		var tagged: String = "%s CARD" % str(d.get("tag", "")).to_upper() if not str(d.get("tag", "")).is_empty() else "CARD"
+		title = "NO %s" % tagged if fits.is_empty() else ("SHOW ANY NUMBER OF %sS" if show_any else "TAKE ONE %s") % tagged
 	var title_l: Label = _centred(title, 34, Palette.FG)
 	head.add_child(title_l)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", LOOK_GAP)
 	col.add_child(row)
+	# A searched deck has more cards than one row can show big enough to read: rows of at most LOOK_PER_ROW.
+	var per_row: int = LOOK_PER_ROW if cards.size() > LOOK_PER_ROW else maxi(1, cards.size())
+	var rows: int = ceili(float(cards.size()) / per_row)
 	# What shows once the cards lie there: what to do with them.
 	var after := VBoxContainer.new()
 	after.add_theme_constant_override("separation", 14)
@@ -5671,21 +6045,51 @@ func _look_dialog(d: Dictionary, who: int) -> void:
 		buttons.add_child(_look_button("PUT ON THE BOTTOM", false, who, 1, "bottom"))
 	else:
 		# As big as the row lets them be: five stand at full size, more of them shrink together.
-		var room: float = minf(size.x - 80.0, LOOK_ROW_W) - LOOK_GAP * (cards.size() - 1)
-		var h: float = minf(LOOK_H, room / cards.size() * CARD_SIZE.y / CARD_SIZE.x)
+		var room: float = minf(size.x - 80.0, LOOK_ROW_W) - LOOK_GAP * (per_row - 1)
+		var h: float = minf(LOOK_H, room / per_row * CARD_SIZE.y / CARD_SIZE.x)
+		if rows > 1:
+			# In the middle of the whole screen: two rows would reach the battle strip from their usual height.
+			_dialog_center.offset_bottom = 0.0
+			h = minf(h, (size.y - 330.0) / rows - LOOK_GAP)
+		var ok: Button = null
 		for i: int in cards.size():
 			var nth: int = fits.find(i)
 			var seat: Control = _look_card(cards[i], h, false)
+			if i > 0 and i % per_row == 0:
+				row = HBoxContainer.new()
+				row.alignment = BoxContainer.ALIGNMENT_CENTER
+				row.add_theme_constant_override("separation", LOOK_GAP)
+				col.add_child(row)
+				col.move_child(row, after.get_index())
 			row.add_child(seat)
 			seat.set_meta("fits", nth >= 0)
 			if nth >= 0:
 				seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 				seat.gui_input.connect(func(e: InputEvent) -> void:
 					if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-						_look_answer(who, nth + 1, "bottom", seat))
-		buttons.add_child(_look_button("TAKE NONE" if not fits.is_empty() else "PUT THEM ON THE BOTTOM", fits.is_empty(), who, 0, "bottom"))
-		after.add_child(_centred("%s to the bottom of your deck in a random order   ·   %s: see a card big" % [
-			"The rest go" if not fits.is_empty() else "They go", GameSettings.key_name(GameSettings.key("card_zoom")).to_upper()], 15, Palette.MUTED))
+						if not show_any:
+							_look_answer(who, nth + 1, "top" if all_deck else "bottom", seat)
+							return
+						# Shown or not: the ones that will be stand up out of the row.
+						if window_cards.has(i):
+							window_cards.remove_at(window_cards.find(i))
+						else:
+							window_cards.append(i)
+						var lifted: Control = seat.get_meta("mover")
+						lifted.position.y = -26.0 if window_cards.has(i) else 0.0
+						if ok != null:
+							ok.text = "SHOW %d" % window_cards.size() if not window_cards.is_empty() else "SHOW NONE")
+		if show_any and not fits.is_empty():
+			ok = _option_button("SHOW NONE", func() -> void: _look_answer(who, Array(window_cards).map(func(i: int) -> String: return cards[i]), "bottom"))
+			_dialog_box.remove_child(ok)
+			ok.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			ok.custom_minimum_size = Vector2(290, 50)
+			ok.theme_type_variation = &"Gold"
+			buttons.add_child(ok)
+		else:
+			buttons.add_child(_look_button("TAKE NONE" if not fits.is_empty() else "PUT THEM ON THE BOTTOM", fits.is_empty(), who, 0, "top" if all_deck else "bottom"))
+		after.add_child(_centred("%s   ·   %s: see a card big" % [
+			"Your deck is shuffled after" if all_deck else ("They go" if fits.is_empty() or show_any else "The rest go") + " to the bottom of your deck in a random order", GameSettings.key_name(GameSettings.key("card_zoom")).to_upper()], 15, Palette.MUTED))
 	_look_arrive(after, who)
 
 
@@ -5742,7 +6146,7 @@ func _look_arrive(after: Control, who: int) -> void:
 
 ## The answer is given: the card taken goes to the hand, the others turn over and go back to the deck, under it
 ## ("bottom") or on it ("top"). Not before they have all come.
-func _look_answer(who: int, answer: int, back_to: String, taken: Control = null) -> void:
+func _look_answer(who: int, answer: Variant, back_to: String, taken: Control = null) -> void:
 	if Time.get_ticks_msec() < _look_ready_at or _look_key.is_empty():
 		return
 	var stage := Control.new()
@@ -6270,7 +6674,9 @@ func _scan_log() -> void:
 		elif t == "stage_buff":
 			# A stage's bonus is easy to miss on the table: say it.
 			toast(_describe(e))
-		elif DQ1_TOASTS.has(t) or JO1_TOASTS.has(t):
+		elif t == "power_taken":
+			power_taken.emit(e)
+		elif DQ1_TOASTS.has(t) or JO1_TOASTS.has(t) or DQ3_TOASTS.has(t):
 			# DQ1 moments that leave nothing on the table to see (2026-11-23).
 			var said: String = _describe(e)
 			if not said.is_empty():
@@ -7554,6 +7960,36 @@ func _describe(e: Dictionary) -> String:
 			return "%s goes down" % hero_l
 		"tag_gained":
 			return "%s gains %s" % [hero_l, str(e.get("tag", ""))]
+		"asleep":
+			return "%s falls asleep: +%d %s every End phase" % [hero_l, JsonUtil.as_int(e.get("amount", 0)), "card" if str(e.get("what", "")) == "draw" else "HP"]
+		"awake":
+			return "%s wakes up" % hero_l
+		"sleep_draw":
+			return "%s sleeps: %s draws %d" % [hero_l, player_name(JsonUtil.as_int(e.get("player", 0))), JsonUtil.as_int(e.get("amount", 0))]
+		"marked":
+			return "%s is marked: %s" % [hero_l, _mark_says(e)]
+		"grudge":
+			return "%s waits for a battle with %s" % [hero_l, _hero_label(str(e.get("against", "")))]
+		"grudge_met":
+			return "%s meets %s: %+d Power" % [hero_l, _hero_label(str(e.get("against", ""))), JsonUtil.as_int(e.get("pwr", 0))]
+		"handed_over":
+			return "%s leaves everything to %s" % [_hero_label(str(e.get("from", ""))), _hero_label(str(e.get("to", "")))]
+		"hit_back":
+			return "%s gives back %d DMG to %s" % [_hero_label(str(e.get("by", ""))), JsonUtil.as_int(e.get("amount", 0)), hero_l]
+		"last_stand_blast":
+			return "%s goes off: %d DMG up to %d hexes away" % [hero_l, JsonUtil.as_int(e.get("amount", 0)), JsonUtil.as_int(e.get("reach", 0))]
+		"power_taken":
+			return "%s takes %d Power from %s" % [hero_l, JsonUtil.as_int(e.get("amount", 0)), _card_name(str(e.get("card", "")))]
+		"back_to_hand":
+			return "%s goes back to %s's hand" % [_card_name(str(e.get("card", ""))), player_name(JsonUtil.as_int(e.get("player", 0)))]
+		"card_shuffled":
+			return "%s is shuffled into the deck" % _card_name(str(e.get("card", "")))
+		"searched":
+			return "" if JsonUtil.as_bool(e.get("took", false)) else "%s searches the deck and takes nothing" % player_name(JsonUtil.as_int(e.get("player", 0)))
+		"paid":
+			return "%s pays %d energy for %s" % [player_name(JsonUtil.as_int(e.get("player", 0))), JsonUtil.as_int(e.get("energy", 0)), _card_name(str(e.get("card", "")))]
+		"went_home":
+			return "%s goes back to its start zone" % hero_l
 		"card_shown":
 			return "%s shows %s (cost %d)" % [player_name(JsonUtil.as_int(e.get("player", 0))), _card_name(str(e.get("card", ""))), JsonUtil.as_int(e.get("cost", 0))]
 		"assist_gone":
@@ -7572,7 +8008,8 @@ func _describe(e: Dictionary) -> String:
 			var name: String = _triggered_name(e)
 			return "%s: %s" % [_trigger_owner(e), name if not name.is_empty() else _card_name(str(e.get("card", "")))]
 		"wall":
-			return "Wall placed"
+			var hexes_w: int = JsonUtil.as_array(e.get("hexes", [])).size()
+			return "%d walls placed" % hexes_w if hexes_w > 1 else "Wall placed"
 		"fx_skipped":
 			return "%s: %s" % [_card_name(str(e.get("card", ""))), str(e.get("why", ""))]
 		"roll_again":
@@ -7658,6 +8095,16 @@ func _card_b(cid: String) -> String:
 
 static func _esc(s: String) -> String:
 	return s.replace("[", "[lb]")
+
+
+## "−2000 Power, −1 DMG" of a mark.
+func _mark_says(e: Dictionary) -> String:
+	var out := PackedStringArray()
+	if JsonUtil.as_int(e.get("pwr", 0)) != 0:
+		out.append("%+d Power" % JsonUtil.as_int(e.get("pwr", 0)))
+	if JsonUtil.as_int(e.get("dmg", 0)) != 0:
+		out.append("%+d DMG" % JsonUtil.as_int(e.get("dmg", 0)))
+	return ", ".join(out)
 
 
 func _meal_name(kind: String) -> String:
@@ -8011,6 +8458,38 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			return dot + ("The higher cost: %s." % _who(dw) if dw >= 0 else "Same cost: nobody gets the bonus.")
 		"duel_buff":
 			return dot + "%s gets +%d %s." % [_hero_b(hero), JsonUtil.as_int(e.get("amount", 0)), str(e.get("stat", "")).to_upper()]
+		"asleep":
+			return dot + "%s puts %s to sleep: +%d %s every End phase, until it is activated or fights." % [_card_b(str(e.get("card", ""))), _hero_b(hero), JsonUtil.as_int(e.get("amount", 0)),
+				"card" if str(e.get("what", "")) == "draw" else "HP"]
+		"awake":
+			return dot + "%s wakes up." % _hero_b(hero)
+		"sleep_draw":
+			return dot + "%s sleeps: %s draws %d." % [_hero_b(hero), _who(slot), JsonUtil.as_int(e.get("amount", 0))]
+		"marked":
+			return dot + "%s marks %s: %s." % [_card_b(str(e.get("card", ""))), _hero_b(hero), _mark_says(e)]
+		"mark_ended":
+			return dot + "The mark on %s is gone." % _hero_b(hero)
+		"grudge":
+			return dot + "%s: %s is stronger against %s this turn." % [_card_b(str(e.get("card", ""))), _hero_b(hero), _hero_b(str(e.get("against", "")))]
+		"grudge_met":
+			return dot + "%s meets %s: %+d Power." % [_hero_b(hero), _hero_b(str(e.get("against", ""))), JsonUtil.as_int(e.get("pwr", 0))]
+		"handed_over":
+			return dot + "%s leaves its Equipment (%d) and Cores (%d) to %s." % [_hero_b(str(e.get("from", ""))), JsonUtil.as_array(e.get("equipment", [])).size(),
+				JsonUtil.as_array(e.get("cores", [])).size(), _hero_b(str(e.get("to", "")))]
+		"hit_back":
+			return dot + "%s gives back %d DMG to %s." % [_hero_b(str(e.get("by", ""))), JsonUtil.as_int(e.get("amount", 0)), _hero_b(hero)]
+		"last_stand_blast":
+			return dot + "%s goes off: %d DMG to every other hero up to %d hexes away." % [_hero_b(hero), JsonUtil.as_int(e.get("amount", 0)), JsonUtil.as_int(e.get("reach", 0))]
+		"power_taken":
+			return dot + "%s takes %d Power from %s." % [_hero_b(hero), JsonUtil.as_int(e.get("amount", 0)), _card_b(str(e.get("card", "")))]
+		"back_to_hand":
+			return dot + "%s goes back to %s's hand." % [_card_b(str(e.get("card", ""))), _who(slot)]
+		"card_shuffled":
+			return dot + "%s shuffles %s into the deck." % [_who(slot), _card_b(str(e.get("card", "")))]
+		"searched":
+			return dot + ("%s searches the deck%s." % [_who(slot), "" if JsonUtil.as_bool(e.get("took", false)) else " and takes nothing"])
+		"went_home":
+			return dot + "%s goes back to its start zone." % _hero_b(hero)
 		"tag_gained":
 			return dot + "%s gains %s." % [_hero_b(hero), "[color=#e9d8a6]%s[/color]" % _esc(str(e.get("tag", "")))]
 		"paid":

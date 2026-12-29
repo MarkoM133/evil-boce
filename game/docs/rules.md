@@ -434,6 +434,11 @@ The same evening the cards got their words (`docs/fx-keywords.md`, "Words that c
   gets one damage decision for every loser it reaches.
 - **Walls** may end with a turn (`WallState.until_turn`) and be soft for a turn (`soften_wall`, `soft_walls`):
   the match scene marks the wall body, and a ball that hits a marked body stops in its next physics step.
+  `WallState.kind` says what it is made of for the table to draw ("" stone, "line" the flames of a WALL_LINE).
+- **Choices of more things at once** (`kind: "cards"` or `"hexes"`, answered with a list) and `"number"` have their
+  windows in `MatchHud` (`_discard_dialog`, `_cards_dialog`, `_lay_prompt`, `_number_dialog`). What is picked so far
+  lives only on that screen; nothing is sent before the button. `FxRuntime.gain_per_count` tells the window what each
+  card or Energy gives.
 - **Small ones:** `stays`, `in_a_battle`, `_late_draws`, `_pair_bonus`, `stage_word` (SILENCE, KB_BONUS, KO_DRAW
   on the card of the stage a hero stands on), a card's own cost floor (`FxRuntime.min_cost`), and a turn's cost
   change marked NEXT being used up by the first card it fits.

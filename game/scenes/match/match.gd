@@ -170,6 +170,11 @@ var _stage_locks_seen: bool = false
 ## Walks in place of a throw (Knight Armor, Marko's picks W1 and W6). The hex picked and not yet confirmed is drawn
 ## here (prints and a dashed ring only this screen sees); the walks made this turn leave their prints here too.
 var _walk_pick: Node3D
+var _laid_walls: Node3D
+var _dq3: DQ3Fx
+## A wall of flames that has just been laid -> when (ms): it rises, on every screen but the one that laid it.
+var _wall_born: Dictionary[String, int] = {}
+const WALL_RISE: float = 0.45
 var _walk_marks: Node3D
 var _walk_marks_turn: int = -1
 ## Hero id -> [from, to] of a walk the table has not shown yet; "turn|hero|log index" of those it has.
@@ -532,6 +537,19 @@ func _ready() -> void:
 	_walk_pick = Node3D.new()
 	_walk_pick.name = "WalkPick"
 	add_child(_walk_pick)
+	_laid_walls = Node3D.new()
+	_laid_walls.name = "LaidWalls"
+	add_child(_laid_walls)
+	_dq3 = DQ3Fx.new()
+	_dq3.name = "DQ3Fx"
+	_dq3.where = func(id: String) -> Array:
+		var b: BallBody = _bodies.get(id)
+		var v: BallView = _views.get(id)
+		if b == null or v == null:
+			return [Vector3.ZERO, 0.6, Vector3.ZERO, false]
+		return [b.global_position, b.radius(), v.head_top(), b.visible]
+	_dq3.burst.connect(func() -> void: cam.shake(0.8, 0.5))
+	add_child(_dq3)
 	_move_pick = Node3D.new()
 	_move_pick.name = "StageMovePick"
 	add_child(_move_pick)
@@ -909,6 +927,10 @@ func _build_hud() -> void:
 		hud.pick_rolls.erase(slot)
 		hud.pick_exits.erase(slot)
 		_apply(Move.make(Move.SELECT, slot, data)))
+	hud.laid_changed.connect(func() -> void:
+		_range_key = "-"
+		_draw_laid()
+		_draw_marks())
 	hud.battle_cam_pressed.connect(_toggle_battle_cam)
 	hud.battle_resolved.connect(_on_battle_resolved)
 	hud.shown_battle_changed.connect(_on_shown_battle_changed)
@@ -923,6 +945,7 @@ func _build_hud() -> void:
 	# does (Marko 2026-11-06).
 	hud.hero_hovered.connect(func(id: String) -> void: _set_hover(id, true))
 	hud.card_played.connect(_ghost_card)
+	hud.power_taken.connect(_power_flies)
 	hud.ability_fired.connect(_ability_fx)
 	hud.board_hovered.connect(func(hexes: Array[Vector2i]) -> void:
 		_board_marks = hexes
@@ -1816,7 +1839,10 @@ func _sync() -> void:
 			_bodies[h.id].ghost = engine.ghost_roll(state, h)
 			if _views.has(h.id):
 				_views[h.id].set_ghost(_bodies[h.id].ghost and not h.is_ko() and not h.is_hidden())
+	_note_walls()
 	_rebuild_tokens()
+	_dq3.map = arena.map
+	_dq3.sync(state, engine, _quiet)
 	while not _stage_move_due.is_empty():
 		var flight: Dictionary = _stage_move_due.pop_front()
 		_fly_stage(flight)
@@ -2630,7 +2656,17 @@ func _hex_choice() -> Dictionary:
 	if state == null:
 		return {}
 	var d: Dictionary = _local_decision()
-	return d if str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "hex" else {}
+	return d if str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and ["hex", "hexes"].has(str(d.get("kind", ""))) else {}
+
+
+## The walls being laid (hud.laid): the flames they will be, seen only on this screen until CONFIRM.
+func _draw_laid() -> void:
+	for c: Node in _laid_walls.get_children():
+		c.queue_free()
+	for i: int in hud.laid.size():
+		var f: Node3D = DQ3Looks.flame(tuning.hex_size, DQ3Looks.FLAME_TALL, i)
+		f.position = arena.hex_center(hud.laid[i])
+		_laid_walls.add_child(f)
 
 
 ## The new middle of a stage a player at this screen picks now (a hex choice that names its stage), else {}.
@@ -3774,7 +3810,19 @@ func _rebuild_tokens() -> void:
 			cyl.height = 1.2
 			shape.shape = cyl
 			body.add_child(shape)
-			body.add_child(_hex_prism(tuning.hex_size * 0.92, 1.2, JO1Looks.SOFT_TOP if is_soft else Color("5a5049"), JO1Looks.SOFT_SIDE if is_soft else Color("6d625a")))
+			if w.kind == "line" and not is_soft:
+				var fire: Node3D = DQ3Looks.flame(tuning.hex_size, DQ3Looks.FLAME_TALL, w.hexes.find(a), 0.0)
+				fire.position.y = -0.6
+				body.add_child(fire)
+				# Drawn anew while it still rises: it goes on from where it was, one hex after the other.
+				var age: float = (Time.get_ticks_msec() - _wall_born.get(w.id, -100000)) * 0.001 - 0.09 * w.hexes.find(a)
+				if age < WALL_RISE:
+					fire.scale.y = maxf(0.02, age / WALL_RISE)
+					var up: Tween = fire.create_tween()
+					up.tween_interval(maxf(0.001, -age))
+					up.tween_property(fire, "scale:y", 1.0, WALL_RISE - maxf(age, 0.0)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			else:
+				body.add_child(_hex_prism(tuning.hex_size * 0.92, 1.2, JO1Looks.SOFT_TOP if is_soft else Color("5a5049"), JO1Looks.SOFT_SIDE if is_soft else Color("6d625a")))
 			# Soft this turn (pick A): a padded pink top with a stitched seam and its words.
 			if is_soft:
 				body.add_child(JO1Looks.soft_pad(tuning.hex_size * 0.92, 1.2))
@@ -4091,6 +4139,48 @@ func _note_spends() -> void:
 		_boomed.erase(core)
 		_mines_told.erase(core)
 	_spend_log = n
+
+
+var _wall_log: int = -1
+
+
+## Walls laid since the last look (WALL_LINE). The screen that laid them has them standing already.
+func _note_walls() -> void:
+	var n: int = state.log.size()
+	if not _quiet and _wall_log >= 0 and hud.laid.is_empty():
+		for i: int in range(mini(_wall_log, n), n):
+			if str(state.log[i].get("type", "")) == "wall" and state.log[i].has("hexes"):
+				_wall_born[str(state.log[i].get("id", ""))] = Time.get_ticks_msec()
+	_wall_log = n
+
+
+## P7: the undone card's Power leaves it as sparks, goes into the hero that took it, and from over that hero its number
+## goes up into the bar, which counts it only then.
+func _power_flies(e: Dictionary) -> void:
+	var id: String = str(e.get("hero", ""))
+	var h: HeroState = state.hero(id)
+	if h == null or not _bodies.has(id):
+		return
+	var team: int = clampi(state.team_of(h.owner), 0, 1)
+	var amount: int = JsonUtil.as_int(e.get("amount", 0))
+	hud.hold_power(team, amount)
+	# The band of the card comes first, but the number never waits long.
+	var waited: float = 0.0
+	while is_inside_tree() and hud.is_announcing() and waited < 4.0:
+		await get_tree().create_timer(0.05).timeout
+		waited += 0.05
+	await get_tree().create_timer(0.35 * GameSettings.anim_scale()).timeout
+	if not is_inside_tree() or not _bodies.has(id):
+		hud.hold_power(team, -amount)
+		return
+	var from: Vector3 = _bodies[id].global_position + Vector3(0, 2.5, 0)
+	for g: Dictionary in _ghosts:
+		if str(g["hero"]) == str(e.get("from", "")) and str(g["card"]) == str(e.get("card", "")) and is_instance_valid(g["node"]):
+			var card: Sprite3D = g["node"]
+			from = card.global_position
+	_dq3.take_power(from, id, func() -> void:
+		var over: Vector3 = _bodies[id].global_position + Vector3(0, 2.55, 0) if _bodies.has(id) else Vector3.ZERO
+		hud.power_lands(team, amount, cam.camera.unproject_position(over)))
 
 
 ## Which way is down the screen along the table.
@@ -4911,11 +5001,14 @@ func _refresh_range() -> void:
 		if hud.pick_exits.has(slot_x):
 			marked.append(hud.pick_exits[slot_x])
 		key += "exit:%s:%s" % [str(exits), str(hud.pick_exits.get(slot_x, ""))]
-	elif str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "hex":
+	elif str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and ["hex", "hexes"].has(str(d.get("kind", ""))):
 		key += "choose:%d" % state.pending.size()
 		cells.clear()
 		for o: Variant in JsonUtil.as_array(d.get("options", [])):
 			cells.append(JsonUtil.as_hex(o))
+		if str(d.get("kind", "")) == "hexes":
+			cells = hud.hexes_open()
+			key += ":laid%s" % str(hud.laid)
 		# A stage's new middle (P2): the seven hexes it would lie on light up under the mouse.
 		if d.has("stage") and cells.has(_move_hover):
 			marked = Hex.spiral(_move_hover, 1)
@@ -6208,6 +6301,12 @@ func _on_left(pressed: bool) -> void:
 				else:
 					hud.toast("Click one of the yellow hexes", Palette.FG)
 			return
+		if not hud.hexes_asked().is_empty():
+			var gl: Variant = _ground_under_mouse()
+			if gl != null:
+				var glp: Vector3 = gl
+				hud.lay_click(arena.hex_at(glp))
+			return
 		if not hud.choice_cores.is_empty():
 			var g: Variant = _ground_under_mouse()
 			if g != null:
@@ -6476,7 +6575,8 @@ func _update_status_arcs() -> void:
 		var h: HeroState = state.hero(id)
 		if h == null or not _views.has(id) or not _bodies.has(id) or not _bodies[id].visible or h.is_ko():
 			continue
-		var items: Array[Array] = hud.lasting_effects(h)
+		# The core over a hero on its last stand says that by itself, right where its icon would be.
+		var items: Array[Array] = hud.lasting_effects(h).filter(func(it: Array) -> bool: return it[3] != "last_stand")
 		if items.is_empty():
 			continue
 		var v: BallView = _views[id]

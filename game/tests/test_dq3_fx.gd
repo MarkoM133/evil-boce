@@ -1427,6 +1427,7 @@ func test_a_wall_line_is_laid_at_once_and_in_one_piece() -> void:
 	assert_eq(s.walls.size(), 1, "one wall: a ball that hits two of its hexes hit one wall")
 	assert_eq(s.walls[0].hexes.size(), 3)
 	assert_eq(s.walls[0].until_turn, s.turn + 1)
+	assert_eq(WallState.from_dict(s.walls[0].to_dict()).kind, "line", "the table draws it as flames, after a load too")
 	engine._expire_walls(s)
 	assert_eq(s.walls.size(), 1, "it stands through the next turn")
 	s.turn += 1
@@ -1653,6 +1654,38 @@ func test_a_table_combo_of_assists_makes_one_heros_battle_cards_cheaper() -> voi
 	s.hero(ALPHA).zone = HeroState.ZONE_STRIP
 	engine._prune_table_combos(s)
 	assert_eq(s.player(0).table_combos.size(), 1, "it lasts while the Assists do")
+
+
+# --- the windows that ask ---
+
+func test_the_table_lights_only_hexes_that_touch_the_walls_laid() -> void:
+	var s: GameState = _state()
+	var d: Dictionary = _fence(s)
+	var hud: MatchHud = autofree(MatchHud.new())
+	hud.state = s
+	hud.local_slots = PackedInt32Array([1])
+	assert_true(hud.hexes_asked().is_empty(), "the other player is not asked")
+	hud.local_slots = PackedInt32Array([0])
+	assert_eq(hud.hexes_open().size(), JsonUtil.as_array(d["options"]).size())
+	var first: Vector2i = s.hero(ALPHA).hex + Hex.DIRECTIONS[2]
+	hud.laid = [first]
+	for a: Vector2i in hud.hexes_open():
+		assert_eq(Hex.distance(a, first), 1)
+	hud.laid = [first, first + Hex.DIRECTIONS[2], first + Hex.DIRECTIONS[2] * 2]
+	assert_eq(hud.hexes_open().size(), 0, "all of them stand")
+
+
+func test_a_window_knows_what_each_card_gives() -> void:
+	var s: GameState = _state()
+	var each: Dictionary = FxRuntime.gain_per_count({"resume": {"fx": "BATTLE: DISCARD_ANY; BUFF SELF PWR 2000 PER COUNT", "action": 0}})
+	assert_eq(each, {"stat": "pwr", "amount": 2000, "target": "SELF"})
+	var four: Dictionary = FxRuntime.gain_per_count({"resume": {"fx": "POSTROLL: PAY_UPTO 4; BUFF SELF RNG 1 TURN IF_COUNT 4", "action": 0}})
+	assert_eq(four, {}, "not one for each")
+	var hud: MatchHud = autofree(MatchHud.new())
+	hud.state = s
+	hud.local_slots = PackedInt32Array([0])
+	_fence(s)
+	assert_true(hud.hand_pick().is_empty(), "the walls come after the cards")
 
 
 func test_an_equipment_that_goes_when_its_hero_evolves() -> void:
