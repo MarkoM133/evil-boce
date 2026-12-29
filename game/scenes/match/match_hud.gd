@@ -184,6 +184,8 @@ const LOOK_ANSWER_MS: int = 1500
 ## A card found in a search, as the others see it.
 const FOUND_H: float = 270.0
 const FOUND_TIME: float = 1.5
+const FOUND_MORE: float = 0.7
+const FOUND_ROW: float = 0.56
 ## The battle's balance bar: how far down, and how far it keeps from what stands beside it.
 const TUG_Y: float = 106.0
 const TUG_CLEAR: float = 14.0
@@ -236,6 +238,8 @@ const BANNER_EVENTS: Array[String] = ["battle", "battle_locked", "battle_tie_bre
 ## DQ1 moments said in a toast (2026-11-23): they leave nothing on the table to see.
 const DQ3_TOASTS: Array[String] = ["asleep", "awake", "sleep_draw", "marked", "grudge", "grudge_met", "handed_over", "hit_back", "last_stand_blast",
 	"back_to_hand", "card_shuffled", "searched", "paid", "went_home"]
+const DQ4_TOASTS: Array[String] = ["stage_unlocked", "mines_smashed", "dmg_capped", "hand_shown", "taxed", "undone_bonus", "core_taken", "hand_first",
+	"hidden_put", "hidden_gone", "blade_cut", "bloomed", "copied_hero"]
 const DQ1_TOASTS: Array[String] = ["burn", "saved", "card_undone", "stage_cursed", "terrain", "stage_drained", "stunned", "released",
 	"doomed", "tag_gained", "card_shown", "assist_gone"]
 
@@ -2505,7 +2509,7 @@ const EFFECT_NO_CHIP: Array[String] = ["no_claim", "soft_body", "no_ko", "double
 const EFFECT_NAMES: Dictionary = {"immune_kb": "IMMUNE TO KB", "stun": "STUNNED", "hold_hit": "NO HIT, DOUBLE KB",
 	"stone": "STONE · NO POWER, NO DMG", "doomed": "KO AT END OF TURN", "flee": "LEAVES THE BATTLE", "no_roll": "NO ROLL",
 	"infected": "INFECTED", "no_battle": "NO BATTLE", "no_energy": "NO ENERGY",
-	"no_dmg": "TAKES NO DMG"}
+	"no_dmg": "TAKES NO DMG", "held": "CAN'T MOVE", "no_cards": "NO CARDS", "no_point": "NO POINT FOR A RING-OUT"}
 const EFFECT_COLORS: Dictionary = {"infected": Color("c77dff"), "ghost": Color("bfe6ff")}
 const ASLEEP := Color("bfe0ff")
 ## What each does, for the box a chip opens under the mouse (Marko 2026-12-21). One that is a rule term of the cards
@@ -2523,6 +2527,12 @@ const EFFECT_HELP: Dictionary = {
 	"ghost": "When this Hero Rolls, its ball passes through other balls and Walls and doesn't pick up Cores.",
 	"warded": "Outside the Battle Phase, the Opponent can't damage this Hero or knock it back.",
 	"no_dmg": "This Hero takes no DMG.",
+	"held": "This Hero can't Roll, and cards and abilities don't move it. The Knockback of a Battle still does.",
+	"no_cards": "No cards can be played for this Hero.",
+	"no_point": "Ringing this Hero out gives no point.",
+	"jewel": "This Hero is shut in a jewel: it can't be activated, be in a Battle or put Energy into a Stage.",
+	"taxed": "The next card played for this Hero in a Battle this turn costs more.",
+	"hidden": "Hidden on the map by this Hero. Only its player sees where.",
 	"asleep": "In each End Phase, this Hero's card gives what it says. It wakes when it is activated or enters a Battle.",
 	"marked": "An Opponent's card weakened this Hero because it dealt DMG.",
 	"last_stand": "This Hero stays at 0 HP. In the End Phase it goes off: every other Hero inside the red line takes the DMG, then it is KO'd.",
@@ -2543,18 +2553,20 @@ var _effect_tip_of: Control = null
 func lasting_effects(h: HeroState) -> Array[Array]:
 	var items: Array[Array] = []
 	var walked: bool = h.statuses.has("no_roll") and walked_this_turn(h)
+	# In its jewel three things are barred at once: one chip says so.
+	var shut: bool = DQ4Fx.shut_away(h)
 	for k: String in h.statuses:
-		if EFFECT_NO_CHIP.has(k):
+		if EFFECT_NO_CHIP.has(k) or (shut and ["no_battle", "no_energy"].has(k)) or (k == "no_roll" and h.statuses.has("held")):
 			continue
 		# A walk in place of the throw (Knight Armor) is why it is not thrown, not a status on it.
 		if k == "no_roll" and walked:
 			continue
 		var turns: int = h.statuses[k]
-		var label: String = str(EFFECT_NAMES.get(k, k.to_upper()))
+		var label: String = "JEWEL" if shut and k == "stun" else str(EFFECT_NAMES.get(k, k.to_upper()))
 		var by: int = h.status_from.get(k, -1)
 		var foe: bool = by >= 0 and state.team_of(by) != state.team_of(h.owner)
 		items.append([label if turns < 0 else "%s · %d TURN%s" % [label, turns, "" if turns == 1 else "S"],
-			EFFECT_COLORS.get(k, Palette.GOLD), foe, k])
+			EFFECT_COLORS.get(k, Palette.GOLD), foe, "jewel" if shut and k == "stun" else k])
 	# Borrowed Time: at 0 HP until it ends (red).
 	if engine.has_status(state, h, "undead"):
 		var left: int = h.temp_until - state.turn + 1 if not h.temp_evo.is_empty() and h.temp_until > 0 else -1
@@ -2585,6 +2597,16 @@ func lasting_effects(h: HeroState) -> Array[Array]:
 		elif str(m.get("kind", "")) == "grudge" and not JsonUtil.as_bool(m.get("used", false)):
 			var rival: HeroState = state.hero(str(m.get("against", "")))
 			items.append(["%+d PWR AGAINST %s" % [JsonUtil.as_int(m.get("pwr", 0)), hero_name(rival).get_slice(",", 0).to_upper() if rival != null else "?"], Palette.GOLD, false, "grudge"])
+	for m: Dictionary in state.turn_mods:
+		if str(m.get("kind", "")) == "cost" and str(m.get("for_hero", "")) == h.id and JsonUtil.as_int(m.get("amount", 0)) > 0:
+			items.append(["NEXT BATTLE CARD +%d COST" % JsonUtil.as_int(m["amount"]), Palette.ACCENT, true, "taxed"])
+	# What it has hidden on the map; the other side sees how many, not where.
+	var lies: Dictionary[String, int] = {}
+	for x: Dictionary in state.hidden:
+		if str(x.get("hero", "")) == h.id:
+			lies[str(x.get("card", ""))] = JsonUtil.as_int(lies.get(str(x.get("card", "")), 0)) + 1
+	for cid: String in lies:
+		items.append(["%d %s%s HIDDEN" % [lies[cid], DQ4Looks.hidden_name(engine.catalog.get_card(cid)).to_upper(), "" if lies[cid] == 1 else "S"], Palette.GOLD, false, "hidden"])
 	if not h.swap_with.is_empty():
 		var other: HeroState = state.hero(h.swap_with)
 		items.append(["SWAPPED · %s" % (hero_name(other).to_upper() if other != null else "?"), Palette.FG, false, "swapped"])
@@ -3058,6 +3080,9 @@ func _refresh_prompt() -> void:
 					if not c.ability_name(n).is_empty():
 						title = c.ability_name(n)
 				var text: String = "%s: %s" % [hero_name(h) if h != null else (c.name if c != null else "?"), title]
+				# The hidden mark it may go to instead of its throw.
+				if e.has_verb("GO_TO_BLOOM") and h != null and c != null:
+					text = "%s TO THE %s" % [hero_name(h).get_slice(",", 0).to_upper(), DQ4Looks.hidden_name(c).to_upper()]
 				# A companion's shelter (GDD 10, 2026-11-21): "HIDE IN COCO JUMBO · 1 ENERGY".
 				if e.has_verb("HIDE") and c != null:
 					var hide_args: PackedStringArray = e.actions[0]["args"]
@@ -4865,6 +4890,15 @@ func _mines_found(e: Dictionary) -> String:
 	return "No enemy mines under the cores in Range" if n == 0 else "%d enemy mine%s found" % [n, "" if n == 1 else "s"]
 
 
+func _hidden_name(e: Dictionary) -> String:
+	return DQ4Looks.hidden_name(engine.catalog.get_card(str(e.get("card", ""))))
+
+
+## The HP a hero was saved at: a form or a last stand holds it at 0, a card says how many.
+func _saved_at(e: Dictionary) -> int:
+	return JsonUtil.as_int(e.get("hp", 0 if ["undead", "last_stand"].has(str(e.get("by", ""))) else 1))
+
+
 func _describe_glass(e: Dictionary) -> String:
 	var st: StageState = state.stage(str(e.get("stage", "")))
 	var name: String = _card_name(st.card_id if st != null else "")
@@ -5144,7 +5178,7 @@ func hand_pick() -> Dictionary:
 	if state == null or state.pending.is_empty():
 		return {}
 	var d: Dictionary = state.pending[0]
-	if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or str(d.get("kind", "")) != "cards" or not ["cost", "any"].has(str(d.get("why", ""))):
+	if str(d.get("type", "")) != FxRuntime.DECISION_CHOOSE or str(d.get("kind", "")) != "cards" or not ["cost", "any", "hand_pays"].has(str(d.get("why", ""))):
 		return {}
 	var who: int = JsonUtil.as_int(d.get("player", -1), -1)
 	# The hand is away while the balls are aimed: a window with the cards asks then.
@@ -5346,7 +5380,8 @@ func _refresh_choice() -> void:
 		kb_wheel_hero = wheel
 		kb_wheel_aimer = aimer
 		if not wheel.is_empty():
-			toast("CLICK WHICH WAY %s FLIES" % hero_name(state.hero(wheel)).to_upper(), Palette.GOLD, 6.0)
+			var both: bool = str(state.pending[0].get("why", "")) == "pair_dir"
+			toast(("CLICK WHICH WAY %s GOES, WITH YOUR HERO" if both else "CLICK WHICH WAY %s FLIES") % hero_name(state.hero(wheel)).to_upper(), Palette.GOLD, 6.0)
 		choice_heroes = heroes
 		choice_cores = cores
 		choice_cards = cards
@@ -5357,7 +5392,7 @@ func _refresh_choice() -> void:
 
 ## Whether a choice is the one about which way a loser flies (an AIM_KNOCKBACK's KB_DIR).
 static func is_kb_dir(d: Dictionary) -> bool:
-	return str(d.get("kind", "")) == "option" and str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KB_DIR")
+	return str(d.get("kind", "")) == "option" and (str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KB_DIR") or d.get("why", "") == "pair_dir")
 
 
 ## Cores held by a hero have no hex of their own to click: those are asked in the dialog.
@@ -6234,9 +6269,10 @@ func _look_to_hand(mover: Control, who: int) -> void:
 
 ## A card found in a search, for those who did not look: it comes out of its player's column, turns over, stays to
 ## be read and goes back.
-func _show_found(cid: String, slot: int) -> void:
-	if slot < 0 or slot >= _rosters.size() or cid.is_empty():
+func _show_found(cards: Array, slot: int) -> void:
+	if slot < 0 or slot >= _rosters.size() or cards.is_empty() or str(cards[0]).is_empty():
 		return
+	var cid: String = ",".join(PackedStringArray(cards))
 	# After the banner that is up; one at a time (a replay jumping ahead shows only the last).
 	_found_cid = cid
 	while _banner_busy:
@@ -6245,8 +6281,21 @@ func _show_found(cid: String, slot: int) -> void:
 		return
 	if is_instance_valid(_found):
 		_found.queue_free()
-	var mover: Control = _look_mover(cid, Vector2(FOUND_H * CARD_SIZE.x / CARD_SIZE.y, FOUND_H), false)
+	var many: int = cards.size()
+	# Side by side, all as big as the row lets them be.
+	var tall: float = minf(FOUND_H, ((size.x * FOUND_ROW - LOOK_GAP * (many - 1)) / many) * CARD_SIZE.y / CARD_SIZE.x)
+	var one := Vector2(tall * CARD_SIZE.x / CARD_SIZE.y, tall)
+	var mover := Control.new()
+	mover.size = Vector2(one.x * many + LOOK_GAP * (many - 1), one.y)
+	mover.pivot_offset = mover.size * 0.5
+	mover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mover.z_index = 40
+	var faces: Array[Control] = []
+	for i: int in many:
+		var face: Control = _look_mover(str(cards[i]), one, false)
+		face.position.x = i * (one.x + LOOK_GAP)
+		mover.add_child(face)
+		faces.append(face)
 	add_child(mover)
 	_found = mover
 	var column: Rect2 = _rosters[slot].get_global_rect()
@@ -6256,12 +6305,14 @@ func _show_found(cid: String, slot: int) -> void:
 	mover.position = from
 	mover.scale = Vector2.ONE * 0.22
 	mover.modulate.a = 0.0
-	_look_turn(mover, true, 0.12 * k, 0.24 * k)
+	for i: int in many:
+		_look_turn(faces[i], true, (0.12 + 0.05 * i) * k, 0.24 * k)
 	var t: Tween = mover.create_tween()
 	t.tween_property(mover, "position", to, 0.45 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(mover, "scale", Vector2.ONE, 0.45 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(mover, "modulate:a", 1.0, 0.1 * k)
-	t.tween_interval(FOUND_TIME)
+	# A hand takes longer to read than a card.
+	t.tween_interval(FOUND_TIME + FOUND_MORE * (many - 1))
 	t.tween_property(mover, "position", from, 0.35 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	t.parallel().tween_property(mover, "scale", Vector2.ONE * 0.22, 0.35 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	t.parallel().tween_property(mover, "modulate:a", 0.0, 0.15 * k).set_delay(0.2 * k)
@@ -6676,14 +6727,17 @@ func _scan_log() -> void:
 			toast(_describe(e))
 		elif t == "power_taken":
 			power_taken.emit(e)
-		elif DQ1_TOASTS.has(t) or JO1_TOASTS.has(t) or DQ3_TOASTS.has(t):
+		elif DQ1_TOASTS.has(t) or JO1_TOASTS.has(t) or DQ3_TOASTS.has(t) or DQ4_TOASTS.has(t):
 			# DQ1 moments that leave nothing on the table to see (2026-11-23).
 			var said: String = _describe(e)
 			if not said.is_empty():
 				toast(said)
 			# A card found in a search is shown to whoever did not look.
 			if t == "card_shown" and JsonUtil.as_bool(e.get("found", false)) and not local_slots.has(JsonUtil.as_int(e.get("player", -1), -1)):
-				_show_found(str(e.get("card", "")), JsonUtil.as_int(e.get("player", -1), -1))
+				_show_found([str(e.get("card", ""))], JsonUtil.as_int(e.get("player", -1), -1))
+			# A hand laid open: everyone sees it but the only player here whose hand it is.
+			elif t == "hand_shown" and not (local_slots.size() == 1 and local_slots.has(JsonUtil.as_int(e.get("player", -1), -1))):
+				_show_found(Array(JsonUtil.as_strings(e.get("cards", []))), JsonUtil.as_int(e.get("player", -1), -1))
 	_log_seen = n
 	# The moment's sounds (Sound.LOG_SOUNDS): a few at most, so a replay jumping ahead stays quiet enough.
 	Sound.from_log(get_tree(), heard, local_slots[0] if not local_slots.is_empty() else 0)
@@ -7917,7 +7971,38 @@ func _describe(e: Dictionary) -> String:
 			return "%s's ball is kicked" % hero_l
 		"saved":
 			# A form that keeps the hero at 0 HP (Borrowed Time) saves it at 0, not at 1.
-			return "%s is saved: %d HP" % [hero_l, 0 if ["undead", "last_stand"].has(str(e.get("by", ""))) else 1]
+			return "%s is saved: %d HP" % [hero_l, _saved_at(e)]
+		"stage_unlocked":
+			var us: StageState = state.stage(str(e.get("stage", "")))
+			return "%s is unlocked" % _card_name(us.card_id if us != null else "")
+		"mines_smashed":
+			return "%s doesn't set off the mine%s under a core" % [hero_l, "" if JsonUtil.as_int(e.get("count", 1)) == 1 else "s"]
+		"dmg_capped":
+			return "%s hits for %d DMG, not %d" % [hero_l, JsonUtil.as_int(e.get("to", 0)), JsonUtil.as_int(e.get("from", 0))]
+		"hand_shown":
+			var whose: String = player_name(JsonUtil.as_int(e.get("player", 0)))
+			var held: PackedStringArray = JsonUtil.as_strings(e.get("cards", []))
+			return "%s has no such card in hand" % whose if held.is_empty() else "%s shows %d card%s of the hand" % [whose, held.size(), "" if held.size() == 1 else "s"]
+		"taxed":
+			return "The next Battle card for %s costs %d more" % [hero_l, JsonUtil.as_int(e.get("amount", 0))]
+		"undone_bonus":
+			return "%s gets %s from %s" % [hero_l, _mark_says(JsonUtil.as_dict(e.get("bonus", {}))), _card_name(str(e.get("from", "")))]
+		"core_taken":
+			return "%s takes a Core from %s" % [_hero_label(str(e.get("to", ""))), _hero_label(str(e.get("from", "")))]
+		"hand_first":
+			if JsonUtil.as_bool(e.get("enough", true)):
+				return "%d cards of the hand take the DMG for %s" % [JsonUtil.as_int(e.get("amount", 0)), hero_l] if JsonUtil.as_int(e.get("amount", 0)) != 1 else "A card of the hand takes the DMG for %s" % hero_l
+			return "Not enough cards in the hand for %s" % hero_l
+		"hidden_put":
+			return "%s hides a %s on the map" % [hero_l, _hidden_name(e)]
+		"hidden_gone":
+			return "The oldest one hidden is gone"
+		"blade_cut":
+			return "%s runs into a %s" % [hero_l, _hidden_name(e)]
+		"bloomed":
+			return "%s appears where the %s was" % [hero_l, _hidden_name(e)]
+		"copied_hero":
+			return "%s becomes %s" % [_card_name(state.hero(str(e.get("hero", ""))).card_id if state.hero(str(e.get("hero", ""))) != null else ""), _card_name(str(e.get("form", "")))]
 		"card_undone":
 			return "%s is undone" % _card_name(str(e.get("card", "")))
 		# The second quest set (2026-12-09).
@@ -8436,7 +8521,15 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 		"released":
 			return dot + "%s is free again: %s left the map." % [_hero_b(hero), _hero_b(str(e.get("by", "")))]
 		"saved":
-			return dot + "[color=#%s]SAVED[/color]: %s stays at %d HP." % [Palette.GOLD.to_html(false), _hero_b(hero), 0 if ["undead", "last_stand"].has(str(e.get("by", ""))) else 1]
+			return dot + "[color=#%s]SAVED[/color]: %s stays at %d HP." % [Palette.GOLD.to_html(false), _hero_b(hero), _saved_at(e)]
+		"stage_unlocked", "mines_smashed", "dmg_capped", "taxed", "undone_bonus", "core_taken", "hand_first", "hidden_put", "hidden_gone", "blade_cut", \
+				"bloomed", "copied_hero":
+			return dot + _esc(_describe(e)) + "."
+		"hand_shown":
+			var open_hand := PackedStringArray()
+			for shown: String in JsonUtil.as_strings(e.get("cards", [])):
+				open_hand.append(_card_b(shown))
+			return dot + ("%s shows: %s." % [_who(slot), ", ".join(open_hand)] if not open_hand.is_empty() else _esc(_describe(e)) + ".")
 		"doomed":
 			return ""
 		"card_undone":

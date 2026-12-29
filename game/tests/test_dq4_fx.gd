@@ -957,7 +957,7 @@ func test_the_other_seat_learns_that_it_lies_there_not_where() -> void:
 	engine.hide_thing(s, "bloom", s.hero(ALPHA), "TV-091", Hex.offset_to_axial(6, 6), 1)
 	for slot: int in [1, -1]:
 		var seen: Array = JsonUtil.as_array(NetProtocol.redact(s.to_dict(), slot, catalog)["hidden"])
-		assert_eq(seen, [{"id": "hidden:1", "kind": "blade", "owner": 0}, {"id": "hidden:2", "kind": "bloom", "owner": 0}])
+		assert_eq(seen, [{"id": "hidden:1", "kind": "blade", "owner": 0, "hero": ALPHA, "card": "TV-090"}, {"id": "hidden:2", "kind": "bloom", "owner": 0, "hero": ALPHA, "card": "TV-091"}])
 	assert_eq(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["hidden"]).size(), 2)
 	assert_true(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["hidden"])[0]).has("hex"))
 	# What a guest holds is a state like any other.

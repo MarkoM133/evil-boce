@@ -32,6 +32,7 @@ without a scene; nothing else changes.
 | host | `refused` | move, reason | the engine (or the seat check) said no |
 | host | `mines` | core, mines: [{kind, owner}] | a ball has just set off the mines under this core. Mines are their owner's secret, so a guest cannot know of the others' until now; it plays them as its own ball gets there |
 | host | `glass` | hero, ball | a ball has just run into the hero on a Mirror stage's glass: it breaks on every screen now, the state follows with the roll |
+| host | `blade` | id, ball, card, dmg | a ball has just run into a hidden blade. Where it lay was its player's secret until now, so the host tells everybody as it happens; the state follows with the roll |
 | host | `balls` | p: {hero id: [x, y, z]} | ~20 Hz while the host's physics runs (unreliable) |
 | host | `roll` | RollOutcome dict | the roll ended; the paths are for drawing |
 | both | `dice` | slot (host) | who starts: a player threw its two balls. The guest says it without a slot, the host passes every throw on to all; each screen waits for the players at other computers (a seat that says nothing is thrown for after 16 s). The numbers come from the seed |
@@ -48,6 +49,7 @@ without a scene; nothing else changes.
 The state a guest gets is the true state minus what GDD 11 keeps hidden: the opponent's hand
 (a count of `?`), every deck's order (counts only), the others' aims, face-down cores' cards,
 the others' mines (only `{id, owner, shown}` of each stays until it is shown; a spectator sees none),
+where the others hid blades and marks (`hidden`: of theirs only `{id, kind, owner, hero, card}` stays, for a spectator of all),
 and the card options of a decision that is not theirs. Token cards (`players.*.tokens`, 2026-11-14) are open to
 everyone and are not part of the hand count. Everything a guest's HUD shows comes
 from this state, so there is nothing to leak.

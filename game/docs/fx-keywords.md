@@ -738,7 +738,7 @@ What waits for a later card (`NEXT_CARD … OTHER`, `COST … OTHER`) goes when 
 | `HURT IF FOR {Name} AND BY_OPP AND HIT_WITHIN n: DAMAGE HITTER k` | "Whenever an Opponent's Hero up to n spaces away deals DMG to Name, that Hero takes k DMG." The distance is the one as the hit landed; HITTER is the hero that dealt it |
 | `DAMAGE ENEMY n REACHED_BY {Name} MORE k GRAVE {Tag} m` | "an Opponent's Hero in Name's Range takes n DMG. If you have at least m {Tag} cards in your graveyard, they take n + k instead." |
 
-**Hidden on the map.** `GameState.hidden`; the other seats get only the id, the kind and the owner (`NetProtocol.redact`).
+**Hidden on the map.** `GameState.hidden`; the other seats get everything but the hex and the DMG (`NetProtocol.redact`).
 
 | words | effect |
 |---|---|
@@ -754,7 +754,6 @@ What waits for a later card (`NEXT_CARD … OTHER`, `COST … OTHER`) goes when 
 | `DEALT IF KO_BY_SELF: BECOME_KOED {Tag} {Tag}` | "If X KO's an Opponent's Hero, he becomes a copy of that Hero for the rest of the match, but his only tags are …": its name, stats, ability and weight as it was KO'd (its Evolution too), without its Cores, Equipment and bonuses. The DMG X has taken stays, but the change never KO's him. His own ability is gone with it, so it happens once; a KO ends it. Cards for the hero's own name may still be played for him |
 | `PLAYED IF TAG ANY COMBO FOR_SELF: …` | "Whenever you activate a combo with X, he gets …": any combo a card of which was played for him, or a table combo that is for him. Outside a battle a bonus lasts for the turn, as the combo's own does |
 
-<!-- dq4 -->
 
 ## Choices
 

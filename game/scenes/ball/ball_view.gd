@@ -20,6 +20,8 @@ const CLOSE_TIME_FAST: float = 0.2
 ## Standee height and maximum width, in ball radii.
 const FIGURE_HEIGHT: float = 3.0
 const FIGURE_MAX_WIDTH: float = 3.6
+## How small the figure stands inside a jewel (DQ4Looks.jewel).
+const JEWEL_FIGURE: float = 0.62
 const HIT_TINT := Color(1.0, 0.32, 0.28)
 ## KO (Marko 2026-11-02, a bigger blow): the ball swells, cracks and bursts into shards of the
 ## team's colour, the standee flies off the table.
@@ -83,6 +85,7 @@ const GHOST_ALPHA_MAX: float = 0.62
 const GHOST_SPEED: float = 2.6
 const GHOST_TINT := Color("bfe6ff")
 var _ghost_t: float = 0.0
+var _jewel: bool = false
 var _glow_t: float = 0.0
 var _tween: Tween
 ## One-off effects (hit, landing, KO) run on their own tweens, so they never cut the open /
@@ -249,6 +252,13 @@ func set_faded(on: bool) -> void:
 
 
 ## Its ball passes through everything when it Rolls this turn (GHOST).
+## Shut in a jewel: the figure is small enough to stand inside it.
+func set_jewel(on: bool) -> void:
+	if on != _jewel:
+		_jewel = on
+		_fit_figure()
+
+
 func set_ghost(on: bool) -> void:
 	if on == _ghost:
 		return
@@ -649,7 +659,7 @@ func _fit_figure() -> void:
 	var size: Vector2 = _figure.texture.get_size()
 	if size.x <= 0.0 or size.y <= 0.0:
 		return
-	_figure.pixel_size = minf(radius * FIGURE_HEIGHT / size.y, radius * FIGURE_MAX_WIDTH / size.x)
+	_figure.pixel_size = minf(radius * FIGURE_HEIGHT / size.y, radius * FIGURE_MAX_WIDTH / size.x) * (JEWEL_FIGURE if _jewel else 1.0)
 	_figure.offset = Vector2(0, size.y * 0.5)
 
 

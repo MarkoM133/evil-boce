@@ -2983,7 +2983,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			var dragged: HeroState = s.hero(args[0])
 			if dragged == null or not dragged.is_on_map() or me == null:
 				return {}
-			return {"player": player, "kind": "option", "hero": dragged.id,
+			return {"player": player, "kind": "option", "why": "pair_dir", "hero": dragged.id,
 				"options": ["Away from your hero", "Right", "Down-right", "Down-left", "Left", "Up-left", "Up-right"],
 				"prompt": "Which way do %s and %s move?" % [engine.hero_name(me), engine.hero_name(dragged)]}
 		"WALL_LINE":

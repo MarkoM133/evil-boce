@@ -172,6 +172,9 @@ var _stage_locks_seen: bool = false
 var _walk_pick: Node3D
 var _laid_walls: Node3D
 var _dq3: DQ3Fx
+var _dq4: DQ4Fx
+## The hidden blades while balls roll here (a guest hears of a cut from the host).
+var _blade_field: BladeField
 ## A wall of flames that has just been laid -> when (ms): it rises, on every screen but the one that laid it.
 var _wall_born: Dictionary[String, int] = {}
 const WALL_RISE: float = 0.45
@@ -431,6 +434,7 @@ func _ready() -> void:
 		net_client.balls_received.connect(_on_net_balls)
 		net_client.mines_received.connect(_on_net_mines)
 		net_client.glass_received.connect(_glass_hit)
+		net_client.blade_received.connect(_show_cut)
 		net_client.clocks_received.connect(_on_net_clocks)
 		net_client.paused_changed.connect(_on_net_pause)
 		net_client.player_changed.connect(func(_slot: int, name: String, on: bool) -> void:
@@ -550,6 +554,10 @@ func _ready() -> void:
 		return [b.global_position, b.radius(), v.head_top(), b.visible]
 	_dq3.burst.connect(func() -> void: cam.shake(0.8, 0.5))
 	add_child(_dq3)
+	_dq4 = DQ4Fx.new()
+	_dq4.name = "DQ4Fx"
+	_dq4.where = _dq3.where
+	add_child(_dq4)
 	_move_pick = Node3D.new()
 	_move_pick.name = "StageMovePick"
 	add_child(_move_pick)
@@ -1843,6 +1851,8 @@ func _sync() -> void:
 	_rebuild_tokens()
 	_dq3.map = arena.map
 	_dq3.sync(state, engine, _quiet)
+	_dq4.map = arena.map
+	_dq4.sync(state, engine, _hidden_seen(), tuning.hex_size, _quiet)
 	while not _stage_move_due.is_empty():
 		var flight: Dictionary = _stage_move_due.pop_front()
 		_fly_stage(flight)
@@ -2030,7 +2040,8 @@ func _sync_hero(h: HeroState) -> void:
 		return
 	var open: bool = _shows_figure(h)
 	# An open hero barely moves when bumped (BallBody.planted, playtest 2026-10-30).
-	b.planted = open
+	b.planted = open and _stands(h)
+	v.set_jewel(DQ4Fx.shut_away(h))
 	if open and not v.is_open() and v.state != BallView.State.OPENING:
 		v.open()
 	elif not open and v.is_open():
@@ -2043,6 +2054,12 @@ func _sync_hero(h: HeroState) -> void:
 ## A ball opens into its figure when it stands on a stage or is in a battle (GDD 5); else it
 ## stays a ball.
 func _shows_figure(h: HeroState) -> bool:
+	# In its jewel, so one sees who is shut away; its ball is no heavier for that (_stands).
+	return _stands(h) or DQ4Fx.shut_away(h)
+
+
+## Whether it stands as a figure because of where it is: such a ball is planted.
+func _stands(h: HeroState) -> bool:
 	if not h.is_on_map():
 		return false
 	# It stands up to eat (MealFx).
@@ -3810,8 +3827,9 @@ func _rebuild_tokens() -> void:
 			cyl.height = 1.2
 			shape.shape = cyl
 			body.add_child(shape)
-			if w.kind == "line" and not is_soft:
-				var fire: Node3D = DQ3Looks.flame(tuning.hex_size, DQ3Looks.FLAME_TALL, w.hexes.find(a), 0.0)
+			if (w.kind == "line" or w.kind == "ring") and not is_soft:
+				# Round a stage it stays low, so the stage and who stands on it are seen (pick C).
+				var fire: Node3D = DQ3Looks.flame(tuning.hex_size, DQ3Looks.FLAME_LOW if w.kind == "ring" else DQ3Looks.FLAME_TALL, w.hexes.find(a), 0.0)
 				fire.position.y = -0.6
 				body.add_child(fire)
 				# Drawn anew while it still rises: it goes on from where it was, one hex after the other.
@@ -4505,21 +4523,37 @@ func _hand_aim_click() -> void:
 
 
 
+## The seats a person plays from at this screen.
+func _people_here() -> Array[int]:
+	var out: Array[int] = []
+	for slot: int in hud.local_slots:
+		if not bots.has(slot):
+			out.append(slot)
+	return out
+
+
+## The hidden blades and marks this screen may show: those of the only player who sits here, in a replay everybody's.
+func _hidden_seen() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var people: Array[int] = _people_here()
+	for x: Dictionary in state.hidden:
+		if x.has("hex") and (_replay != null or (people.size() == 1 and JsonUtil.as_int(x.get("owner", -1), -1) == people[0])):
+			out.append(x)
+	return out
+
+
 ## The kinds of the mines under a core that this screen may show: the ones everybody has seen, the ones a player here
 ## looked at, and the ones of the only player who sits here. With two players at one screen nobody's own are shown (the other one is looking).
 func _mines_seen(core: String) -> Array[String]:
 	var out: Array[String] = []
-	var people: Array[int] = []
-	for slot: int in hud.local_slots:
-		if not bots.has(slot):
-			people.append(slot)
+	var people: Array[int] = _people_here()
 	for m: Dictionary in state.mines:
 		if str(m.get("core", "")) != core or not CoreLooks.LIFT.has(str(m.get("kind", ""))):
 			continue
 		var mine: bool = _replay != null or (people.size() == 1 and JsonUtil.as_int(m.get("owner", -1), -1) == people[0])
 		# What a card found (Observation Haki) is for the player who looked; two at one screen both see it.
 		var found: bool = people.any(func(slot: int) -> bool: return JsonUtil.as_array(m.get("seen_by", [])).any(
-			func(x: Variant) -> bool: return JsonUtil.as_int(x, -1) == slot))
+			func(x: Variant) -> bool: return JsonUtil.as_int(x, -1) == slot) or engine.sees_mines(state, slot))
 		if mine or found or JsonUtil.as_bool(m.get("shown", false)):
 			out.append(str(m["kind"]))
 	return out
@@ -5173,6 +5207,8 @@ func _physics_process(delta: float) -> void:
 				break
 	if _core_field != null:
 		_core_field.step(_hero_balls())
+	if _blade_field != null:
+		_blade_field.step(_hero_balls())
 	if state.settings.spent_cores():
 		return
 	for c: CoreState in state.cores:
@@ -5208,6 +5244,7 @@ func _has_meals() -> bool:
 ## that are worn only the meals are its business: a cook hands its own on, so a touch is not just a pick-up.
 func _open_core_field() -> void:
 	_core_field = null
+	_open_blade_field()
 	_meals_shown.clear()
 	var spent: bool = state.settings.spent_cores()
 	if not spent and not _has_meals():
@@ -5230,6 +5267,41 @@ func _open_core_field() -> void:
 			_core_seen[core] = {"on": "", "at": _core_tokens[core].position})
 
 
+## The hidden blades, for the balls about to roll here. A guest's balls do not roll by themselves, and in a replay the
+## outcome says what was cut (_play_roll).
+func _open_blade_field() -> void:
+	_blade_field = null
+	if net_role == "client" or _replay != null:
+		return
+	_blade_field = BladeField.new(world)
+	for x: Dictionary in state.hidden:
+		if str(x.get("kind", "")) != "blade" or not x.has("hex"):
+			continue
+		_blade_field.put(str(x["id"]), JsonUtil.as_hex(x["hex"]), arena.hex_center(JsonUtil.as_hex(x["hex"])))
+	_blade_field.touched.connect(func(blade: String, ball: String, _at: Vector3) -> void:
+		var x: Dictionary = engine.hidden_thing(state, blade)
+		_show_cut(blade, ball, str(x.get("card", "")), JsonUtil.as_int(x.get("dmg", 0)))
+		if net_role == "host":
+			net_host.send_blade(blade, ball, str(x.get("card", "")), JsonUtil.as_int(x.get("dmg", 0))))
+
+
+## A ball has just run into a hidden blade: the blades stand in it, and a plate over it says what it was.
+func _show_cut(blade: String, ball: String, card: String, dmg: int) -> void:
+	if not _bodies.has(ball) or not _dq4.cut(blade, ball):
+		return
+	var plate: Node3D = JO1Looks.tag("%s  −%d" % [DQ4Looks.hidden_name(db.catalog.get_card(card)).to_upper(), dmg], DQ4Looks.STEEL, Color("06140a"), 0.5)
+	add_child(plate)
+	var b: BallBody = _bodies[ball]
+	plate.global_position = b.global_position + Vector3(0, 2.35, 0)
+	Sound.play(get_tree(), "bump_ball", 1.0)
+	cam.shake(0.3, 0.2)
+	var t: Tween = plate.create_tween()
+	# It goes along: the ball rolls on.
+	t.tween_method(func(_k: float) -> void: plate.global_position = b.global_position + Vector3(0, 2.35, 0), 0.0, 1.0, 1.4)
+	t.tween_property(plate, "scale", Vector3.ONE * 0.01, 0.15)
+	t.tween_callback(plate.queue_free)
+
+
 func _hide_core(core: String) -> void:
 	if _core_tokens.has(core):
 		_core_tokens[core].visible = false
@@ -5250,6 +5322,9 @@ func _on_roll_finished(o: RollOutcome) -> void:
 	if _core_field != null:
 		_core_field.report(o)
 		_core_field = null
+	if _blade_field != null:
+		_blade_field.report(o)
+		_blade_field = null
 	for id: String in _bodies:
 		_bodies[id].glass = false
 	var err: String
@@ -5794,6 +5869,11 @@ func _play_roll(o: RollOutcome) -> void:
 			b.global_position = p
 			if b != _extra:
 				_touch_cores(id, p)
+			for x: Dictionary in o.blade_touches:
+				var lies: Vector3 = arena.hex_center(JsonUtil.as_hex(x.get("hex", null)))
+				if str(x.get("ball", "")) == id and Vector2(lies.x - p.x, lies.z - p.z).length() < b.radius() + tuning.blade_reach:
+					var hidden: Dictionary = engine.hidden_thing(state, str(x.get("id", "")))
+					_show_cut(str(x.get("id", "")), id, str(hidden.get("card", "")), JsonUtil.as_int(hidden.get("dmg", 0)))
 			for x: Dictionary in o.glass_hits:
 				var on_it: BallBody = _bodies.get(str(x.get("hero", "")))
 				if str(x.get("ball", "")) == id and on_it != null \

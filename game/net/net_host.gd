@@ -406,6 +406,11 @@ func send_mines(core: String, mines: Array) -> void:
 	link.broadcast({"t": NetProtocol.MINES, "core": core, "mines": mines})
 
 
+## The ball `ball` has just run into the hidden blade `id`: a guest does not know where the others hid theirs.
+func send_blade(id: String, ball: String, card: String, dmg: int) -> void:
+	link.broadcast({"t": NetProtocol.BLADE, "id": id, "ball": ball, "card": card, "dmg": dmg})
+
+
 ## Who starts: `slot` threw its balls; every screen shows it (Marko 2026-12-15: the dice of a player who had not
 ## thrown yet went by themselves). The throw itself comes from the seed, so this carries no numbers.
 func throw_dice(slot: int) -> void:

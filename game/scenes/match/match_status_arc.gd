@@ -83,6 +83,16 @@ static func _icon(key: String, col: Color) -> Texture2D:
 			sign = '<circle cx="-1" cy="1.5" r="4.6" fill="%s"/><path d="M2.4 -2L5 -5M5 -7.5V-5H7.5" fill="none" stroke="%s" stroke-width="1.8"/>' % [c, c]
 		"grudge":
 			sign = '<path d="M-6 6L5 -5M-6 -5L5 6M5 -5V-1.5M5 -5H1.5M-6 -5V-1.5M-6 -5H-2.5" fill="none" stroke="%s" stroke-width="2"/>' % c
+		"held":
+			sign = '<circle r="5.5" fill="none" stroke="%s" stroke-width="1.8"/><path d="M-9 -4L9 5M-8 6L8 -6M0 -9V9" stroke="%s" stroke-width="1.5"/>' % [c, c]
+		"jewel":
+			sign = '<path d="M-6 -2L-3 -6H3L6 -2L0 7ZM-6 -2H6M-3 -6L0 -2L3 -6M0 -2V7" fill="none" stroke="%s" stroke-width="1.6" stroke-linejoin="round"/>' % c
+		"hidden":
+			sign = '<path d="M-7 6L6 -7M7 5L-5 -6M-8 0L8 2" stroke="%s" stroke-width="1.8"/>' % c
+		"taxed":
+			sign = '<path d="M1 -7L-4 1H0L-1 7L4 -1H0Z" fill="%s"/>' % c
+		"no_cards":
+			sign = '<rect x="-4" y="-6" width="8" height="12" rx="1" fill="none" stroke="%s" stroke-width="1.8"/><path d="M-6 6L6 -6" stroke="%s" stroke-width="1.8"/>' % [c, c]
 		"no_dmg":
 			sign = '<path d="M0 -7L6 -4V1C6 4 3 6 0 7C-3 6 -6 4 -6 1V-4Z" fill="%s"/>' % c
 		"doomed":

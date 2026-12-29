@@ -28,6 +28,7 @@ const REFUSED: String = "refused"      # {move: Move dict, reason}
 const BALLS: String = "balls"          # {p: {hero id: [x, y, z]}}  (unreliable, during a roll)
 const GLASS: String = "glass"          # {hero, ball}  (the ball has broken the glass the hero stands on: every screen shows it now)
 const MINES: String = "mines"          # {core, mines: [{kind, owner}]}  (a ball has set them off: every screen shows them now)
+const BLADE: String = "blade"          # {id, ball, card, dmg}  (a ball has run into a hidden blade: every screen shows it now)
 const SPEED: String = "speed"          # {speed: 0 paused, 1, 2, 4}  (a replay watched together: the host's clock)
 const ROLL: String = "roll"            # {outcome: RollOutcome dict}  (after a roll, for the paths)
 const PAUSED: String = "paused"        # {by: slot, name}
@@ -128,10 +129,11 @@ static func redact(state_dict: Dictionary, slot: int, catalog: CardCatalog = nul
 		if not sees_mines and not RulesEngine.mine_known(mine, slot) and not JsonUtil.as_bool(mine.get("shown", false)):
 			mines[i] = {"id": mine.get("id", ""), "owner": mine.get("owner", -1), "shown": false}
 	d["mines"] = mines
-	# A hidden blade or mark: the others learn that it lies somewhere and whose it is, nothing more.
+	# A hidden blade or mark: the others learn that it lies somewhere and which card of which hero put it there (they saw
+	# that card do it), not where.
 	d["hidden"] = JsonUtil.as_array(d.get("hidden", [])).map(func(v: Variant) -> Dictionary:
 		var x: Dictionary = JsonUtil.as_dict(v)
-		return x if JsonUtil.as_int(x.get("owner", -1), -1) == slot else {"id": x.get("id", ""), "kind": x.get("kind", ""), "owner": x.get("owner", -1)})
+		return x if JsonUtil.as_int(x.get("owner", -1), -1) == slot else {"id": x.get("id", ""), "kind": x.get("kind", ""), "owner": x.get("owner", -1), "hero": x.get("hero", ""), "card": x.get("card", "")})
 	# Decisions of the others may list their hand (a discard): keep only that one is pending.
 	var pending: Array = JsonUtil.as_array(d.get("pending", []))
 	for i: int in pending.size():

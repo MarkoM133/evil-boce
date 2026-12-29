@@ -747,6 +747,20 @@ Assumptions (mine, until Marko says otherwise; the questions are in `pitanja.md`
     knockback; the leaping hero's own DMG is a line of its own on the card (Marko 2026-12-27).
 12. A trap on a meal (`TRAP_CORE`) springs on the hero that gets the meal: one its cook serves is hurt, the cook is not.
 
+## What the DQ4 set added to the engine (built 2026-12-29)
+
+The words are in `fx-keywords.md`, "Words that came with DQ4". What is state or shape:
+
+- **Hidden things** (`GameState.hidden`, `hidden_made`): `{id "hidden:n", kind "blade" | "bloom", owner, hero, card, hex, dmg?}`,
+  put by `RulesEngine.hide_thing`. The log says that one was hidden (`hidden_put`), never where. `BladeField` (sim) watches
+  the rolling balls; what they touched is `RollOutcome.blade_touches` (`[{id, ball, hex}]`), in the order it happened,
+  and the engine cuts from that (`blade_cut`). A hero a card puts on such a hex is cut by the engine itself.
+- **Walls round a stage** are a `WallState` of kind `"ring"`; `until_ko` names the two heroes whose KO takes it away.
+- **A copy** (`HeroState.copy_card`, `copy_wt`, `copy_tags`): the hero keeps its id and whose hero it is; what it is comes
+  from the copied card. A token Evolution goes to no graveyard.
+- **A hero that would be KO'd** is asked about in `WOULD_KO` order: what the hero has on itself first, then a card in hand.
+- **Heroes at `HAND_FIRST`** take no DMG while the hand can pay; a hand too small is discarded and the hero is KO'd.
+
 ## Assumptions
 
 Things the GDD does not spell out; each is one line to confirm or veto.

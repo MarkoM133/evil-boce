@@ -18,6 +18,7 @@ signal move_refused(move: Dictionary, reason: String)
 signal balls_received(positions: Dictionary)
 signal mines_received(core: String, mines: Array)
 signal glass_received(hero: String, ball: String)
+signal blade_received(id: String, ball: String, card: String, dmg: int)
 signal roll_received(outcome: RollOutcome)
 signal stream_speed_changed(speed: float)
 signal paused_changed(paused: bool, by: int, name: String)
@@ -172,6 +173,8 @@ func _on_message(_peer: int, msg: Dictionary) -> void:
 			glass_received.emit(str(msg.get("hero", "")), str(msg.get("ball", "")))
 		NetProtocol.MINES:
 			mines_received.emit(str(msg.get("core", "")), JsonUtil.as_array(msg.get("mines", [])))
+		NetProtocol.BLADE:
+			blade_received.emit(str(msg.get("id", "")), str(msg.get("ball", "")), str(msg.get("card", "")), JsonUtil.as_int(msg.get("dmg", 0)))
 		NetProtocol.SPEED:
 			stream_speed_changed.emit(clampf(JsonUtil.as_float(msg.get("speed", 1.0), 1.0), 0.0, 4.0))
 		NetProtocol.ROLL:
