@@ -594,6 +594,10 @@ export function createEditor(env) {
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const MAKER_TYPES = ['Hero', 'Evolution', 'Action', 'Equipment', 'Assist'];
 
+  const TOKEN_TYPES = ['Action', 'Evolution'];
+  // How a card's text says it makes the token called that.
+  const madeBy = name => new RegExp(`\\b(?:create (?:an?|\\d+) NAME tokens?|return this to your hand as NAME|becomes NAME)\\b`.replace(/NAME/g, () => String(name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'i');
+
   function nextTokenId(makerId) {
     const ids = [...db().cards.map(c => c.id), ...Object.keys(ed.drafts?.cards ?? {}), ed.work?.id ?? ''];
     const nums = ids.filter(id => id.startsWith(`${makerId}-`)).map(id => Number(id.slice(makerId.length + 1))).filter(Number.isFinite);
@@ -612,7 +616,7 @@ export function createEditor(env) {
       const maker = allCards().find(c => c.id === makerOf(w.id));
       return h('p', { class: 'small muted ce-token-of' }, h('span', { class: 'ce-st token' }, 'TOKEN'), ' of ',
         maker ? h('button', { class: 'link accent', type: 'button', onclick: () => go(maker.id) }, `${maker.name || 'New card'} (${maker.id})`) : `${makerOf(w.id)} (no such card yet)`,
-        '. It waits beside the hand, is gone at the end of the turn, and is never in a deck.');
+        w.type === 'Evolution' ? '. That card puts it on its hero, and it is never in a deck.' : '. It waits beside the hand, is gone at the end of the turn, and is never in a deck.');
     }
     if (!MAKER_TYPES.includes(w.type) || ['Stage', 'Core', 'CB'].includes(setOf(w.id))) return null;
     const list = tokensOf(w.id);
@@ -1458,7 +1462,8 @@ export function createEditor(env) {
     ed.thumbs.clear();
   }
 
-  // Make token of… (Marko 2026-11-22: Magic Cylinder Gush was made as a card of its own): an unpublished Action becomes
+  // Make token of… (Marko 2026-11-22: Magic Cylinder Gush was made as a card of its own): an unpublished Action, or an
+  // Evolution another card puts on its hero (GDD 10b, 2026-12-28: in no deck, it goes on by itself), becomes
   // a token of the card that makes it, with the next token code of that card; everything goes with it as when a code
   // moves, and its old code is left empty. The maker is picked from the cards (pictures, search); the card whose
   // text says it makes this one comes first.
@@ -1468,9 +1473,9 @@ export function createEditor(env) {
     const from = ed.id;
     const w = ed.drafts?.cards?.[from];
     if (!w?.new || w.token) throw new Error('Only a new card that is not a token yet can become one.');
-    if (w.type !== 'Action') throw new Error('A token is always an Action card.');
+    if (!TOKEN_TYPES.includes(w.type)) throw new Error('A token is always an Action or an Evolution card.');
     const esc = String(w.name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const says = esc ? new RegExp(`\\b(?:create (?:an?|\\d+) ${esc} tokens?|return this to your hand as ${esc})\\b`, 'i') : null;
+    const says = esc ? madeBy(w.name) : null;
     const pool = allCards().filter(c => c.id !== from && !c.token && !c.deleted && MAKER_TYPES.includes(c.type));
     const named = pool.filter(c => says?.test(c.text ?? ''));
     const rest = pool.filter(c => !named.includes(c)).sort((x, y) => (setOf(x.id) === setOf(from) ? 0 : 1) - (setOf(y.id) === setOf(from) ? 0 : 1)
@@ -1651,7 +1656,7 @@ export function createEditor(env) {
     if (w.new && !w.token && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
       title: canPublish() ? 'Give this card another code in its set; the unpublished cards in between move one place' : 'Moving a card needs the shared folder open on a computer',
       onclick: () => env.guard(moveCard) }, 'Move to another code…'));
-    if (w.new && !w.token && w.type === 'Action' && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
+    if (w.new && !w.token && TOKEN_TYPES.includes(w.type) && ed.drafts?.cards?.[w.id]) rare.push(h('button', { class: 'ghost', type: 'button', disabled: !canPublish() || lockBusy(),
       title: canPublish() ? 'Turn this card into a token of the card that makes it (its code becomes that card\'s, e.g. DQ1-093-1)' : 'Making a token needs the shared folder open on a computer',
       onclick: () => env.guard(makeToken) }, 'Make token of…'));
     // A Core has no art buttons under it.
@@ -3153,12 +3158,12 @@ export function createEditor(env) {
       gameReads();
     }
     if (w.token) {
-      out.push(w.type === 'Action' ? [true, 'Token: an Action, never in a deck'] : [false, 'A token can only be an Action']);
+      out.push(TOKEN_TYPES.includes(w.type) ? [true, `Token: an ${w.type}, never in a deck`] : [false, 'A token can only be an Action or an Evolution']);
       const maker = allCards().find(c => c.id === makerOf(w.id));
       if (!maker) out.push([false, `No card ${makerOf(w.id)} makes this token`]);
       // "Create a Gush Token." or "Then return this to your hand as Magic Cylinder Gush." (Marko 2026-11-22: the same).
-      else if (!new RegExp(`\\b(?:create (?:an?|\\d+) ${(w.name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} tokens?|return this to your hand as ${(w.name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i').test(maker.text ?? '') && !(maker.fx ?? '').includes(w.id))
-        out.push([false, `${maker.name || maker.id} does not say "Create a ${w.name || '…'} Token." yet`]);
+      else if (!madeBy(w.name).test(maker.text ?? '') && !(maker.fx ?? '').includes(w.id))
+        out.push([false, `${maker.name || maker.id} does not say "${w.type === 'Evolution' ? 'becomes' : 'Create a'} ${w.name || '…'}${w.type === 'Evolution' ? '' : ' Token'}." yet`]);
       else out.push([true, `${maker.name || maker.id} makes it`]);
     }
     if (w.color === 'None' && PORTRAIT.includes(w.type)) {

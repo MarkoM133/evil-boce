@@ -1583,6 +1583,39 @@
       ],
       "text": "x",
       "fx": "PREROLL RANGE: MOVE_PAIR ENEMY 3"
+    },
+    {
+      "id": "TG-022",
+      "name": "Alpha, Shape Taker",
+      "type": "Evolution",
+      "hero": "Alpha",
+      "evo": 1,
+      "color": "Red",
+      "cost": 0,
+      "traits": [
+        "Shade"
+      ],
+      "stats": {
+        "hp": 10,
+        "dmg": 3,
+        "pwr": 3000,
+        "rng": 2,
+        "kb": 2
+      },
+      "text": "x",
+      "fx": "DEALT IF KO_BY_SELF: BECOME_KOED {Shade}"
+    },
+    {
+      "id": "TG-023",
+      "name": "Last Blow",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: DAMAGE ENEMY 20"
     }
   ]
 }

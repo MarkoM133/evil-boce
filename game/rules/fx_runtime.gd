@@ -581,6 +581,29 @@ static func _tag_word(e: FxEffect, word: String) -> int:
 
 ## Does a PLAYED line watch for this play? IF TAG <{Tag}|ANY> [TYPE] [NTH n] [MAX n] [PHASE P] [FOR_SELF] [OPP]
 ## [IN_RANGE] [HP_BEFORE n] [HP_COST] [FOR {Name}]. Without OPP it is about cards its own player plays.
+## A combo was activated for those heroes: the PLAYED lines of cards in play that ask for one (TYPE COMBO: "Whenever you
+## activate a combo with X, …") run, once for each such hero. Outside a battle what they give lasts as long as the
+## combo's own bonus does, to the end of the turn.
+func on_combo(s: GameState, slot: int, combo: CardDef, heroes: Array[HeroState]) -> void:
+	for src: Dictionary in sources(s):
+		var card: CardDef = src["card"]
+		if src["stage"] != null or card.id == combo.id:
+			continue
+		for index: int in card.effects.size():
+			var e: FxEffect = card.effects[index]
+			if e.when != "PLAYED" or not e.cond_args.has("COMBO"):
+				continue
+			for h: HeroState in heroes:
+				var ctx: Dictionary = _ctx_of(src)
+				if not _played_matches(s, src, e, slot, combo, h, {}) or not cond_ok(s, ctx, e):
+					continue
+				ctx["card_hero"] = h.id
+				ctx["played"] = combo.id
+				ctx["whole_turn"] = s.phase != GameState.PHASE_BATTLE
+				s.event("triggered", {"hero": ctx["hero"], "player": ctx["player"], "card": card.id, "index": index, "cause": combo.id})
+				run(s, ctx, e)
+
+
 func _played_matches(s: GameState, src: Dictionary, e: FxEffect, slot: int, card: CardDef, target: HeroState, info: Dictionary) -> bool:
 	var mine: int = JsonUtil.as_int(src["player"])
 	var owner: HeroState = src["hero"]
@@ -1483,6 +1506,11 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 			# Whose doing or whose hit a card in play watches for: SELF is that hero, by name or tag.
 			var watched_hero: HeroState = s.hero(str(ctx.get("hero", "")))
 			return watched_hero != null and engine.hero_is(s, watched_hero, arg0)
+		"IN_FORM":
+			return _in_form(s, player, arg0) != null
+		"KO_BY_SELF":
+			# On a DEALT line: the hit KO'd that hero.
+			return not _koed_by(s, ctx).is_empty()
 		"HIT_WITHIN":
 			# The hero that dealt the DMG was up to n hexes away as it landed.
 			var blow: Dictionary = JsonUtil.as_dict(ctx.get("hit", {}))
@@ -4002,6 +4030,20 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if hidden.is_empty():
 				return "no face-down stage in range"
 			engine.reveal_stage(s, s.stage_at(JsonUtil.as_hex(answer if answer != null else hidden[0])), me)
+		"FORM_ON":
+			var changes: HeroState = _in_form(s, player, args[0])
+			var form: CardDef = engine.catalog.get_card(args[1])
+			if changes != null and form != null and form.token and engine.evolve_error(s, changes, form).is_empty():
+				engine._evolve(s, changes, form)
+			return ""
+		"BECOME_KOED":
+			var fallen: Dictionary = _koed_by(s, ctx)
+			if me != null and not fallen.is_empty():
+				var tags := PackedStringArray()
+				for t: String in args:
+					tags.append(t.trim_prefix("{").trim_suffix("}"))
+				engine.become_copy(s, me, fallen, tags, str(ctx.get("card", "")))
+			return ""
 		"BLADE", "BLOOM":
 			if me == null or answer == null:
 				return ""
@@ -4323,7 +4365,7 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if e.when == "PASSIVE":
 				return ""
 			var amount: int = args[1].to_int()
-			var turn: bool = args.has("TURN")
+			var turn: bool = args.has("TURN") or JsonUtil.as_bool(ctx.get("whole_turn", false))
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				var n: int = amount * _per(s, {"hero": me, "stage": null, "player": player, "count": ctx.get("count", 0)}, h, args)
 				if e.when == "REVEAL":
@@ -5037,6 +5079,26 @@ func _in_reach_of(s: GameState, ctx: Dictionary, h: HeroState) -> bool:
 	var name: String = str(ctx.get("reached_by", ""))
 	return name.is_empty() or s.heroes_of(JsonUtil.as_int(ctx.get("player", 0))).any(func(o: HeroState) -> bool:
 		return o.is_on_map() and not o.is_hidden() and engine.hero_is(s, o, name) and engine.in_range(s, o, h))
+
+
+## The player's hero that is the card of that name now ("one of your Heroes is X, Iron King"), or null.
+func _in_form(s: GameState, player: int, name: String) -> HeroState:
+	var want: String = FirstTag.norm(name.trim_prefix("{").trim_suffix("}"))
+	for h: HeroState in s.heroes_of(player):
+		var card: CardDef = engine.stat_card(h)
+		if not h.is_ko() and card != null and FirstTag.norm(card.name) == want:
+			return h
+	return null
+
+
+## The hero SELF KO'd with the hit that set this DEALT line off (its entry in GameState.kos), {} when it did not.
+func _koed_by(s: GameState, ctx: Dictionary) -> Dictionary:
+	var to: String = str(JsonUtil.as_dict(ctx.get("hit", {})).get("to", ""))
+	for i: int in range(s.kos.size() - 1, -1, -1):
+		var k: Dictionary = s.kos[i]
+		if JsonUtil.as_int(k.get("turn", 0)) == s.turn and str(k.get("hero", "")) == to and str(k.get("by", "")) == str(ctx.get("hero", "")) and k.has("form"):
+			return k
+	return {}
 
 
 ## The hexes a hidden thing may go on: empty ones (no hero, companion, wall, Core or stage), and none of the player's own

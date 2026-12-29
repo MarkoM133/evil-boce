@@ -3944,12 +3944,14 @@ func fall(s: GameState, h: HeroState, by: String) -> void:
 	h.statuses.erase("dying")
 	var was: StageState = begin_move(s, h)
 	var tags: Array = Array(tags_now(s, h))
+	var form: String = stat_card(h).id if stat_card(h) != null else ""
+	var wt: int = card_weight(h)
 	knock_out(s, h)
 	var source: HeroState = s.hero(by)
 	# Whose doing it was ("if you KO'd an Opponent's Hero last turn", DQ2): the team of the hero that dealt it, or
 	# of the ball that rang the hero out when the ring-out's DMG took it (Marko 2026-12-09). A trap's, a status's
 	# or the turn's end is nobody's.
-	s.kos.append({"turn": s.turn, "hero": h.id, "tags": tags,
+	s.kos.append({"turn": s.turn, "hero": h.id, "tags": tags, "by": by, "form": form, "wt": wt,
 		"team": _team_behind(s, h, by) if source != null or by == "ring_out" else -1})
 	end_move(s, h, was, s.team_of(source.owner) if source != null else -1)
 	_drop_dead_targets(s)
@@ -4015,6 +4017,9 @@ func _hand_to_grave(s: GameState, p: PlayerState, cid: String) -> void:
 
 ## A card that was in play goes to its player's graveyard, or back to the hand when a card in play says so (TO_HAND).
 func to_grave(s: GameState, slot: int, cid: String) -> void:
+	# A token Evolution comes from no deck and goes to no graveyard.
+	if catalog.get_card(cid) != null and catalog.get_card(cid).token:
+		return
 	var p: PlayerState = s.player(slot)
 	var by: String = fx.brings_back(s, slot, cid)
 	if by.is_empty():
@@ -4046,6 +4051,9 @@ func knock_out(s: GameState, h: HeroState) -> void:
 		to_grave(s, p.slot, h.temp_evo)
 	h.equipment = PackedStringArray()
 	h.evolutions = PackedStringArray()
+	h.copy_card = ""
+	h.copy_wt = 0
+	h.copy_tags = PackedStringArray()
 	h.temp_evo = ""
 	h.temp_until = 0
 	# Out of its evolutions it is its own size again.
@@ -5748,6 +5756,8 @@ func weight(h: HeroState) -> int:
 
 ## The weight the hero's own cards say: that of the top card over it that names one, else its own card's.
 func card_weight(h: HeroState) -> int:
+	if h.temp_evo.is_empty() and not h.copy_card.is_empty():
+		return h.copy_wt
 	var over := PackedStringArray()
 	if not h.temp_evo.is_empty():
 		over.append(h.temp_evo)
@@ -6327,12 +6337,48 @@ func _trade_away(s: GameState, p: PlayerState, hero: HeroState, cid: String, way
 		discard_cards(s, p.slot, PackedStringArray([cid]), "traded")
 
 
+## The cards of copies made so far: the copied card with the tags the copy has.
+var _copies: Dictionary[String, CardDef] = {}
+
+
+## The card of a hero that became a copy of another (BECOME_KOED): that card, with the copy's tags alone.
+func _copy_of(h: HeroState) -> CardDef:
+	var key: String = h.copy_card + "|" + "|".join(h.copy_tags)
+	if not _copies.has(key):
+		var of: CardDef = catalog.get_card(h.copy_card)
+		if of == null:
+			return null
+		var c: CardDef = CardDef.from_card(of.to_record())
+		c.traits = h.copy_tags.duplicate()
+		c.aliases = PackedStringArray()
+		_copies[key] = c
+	return _copies[key]
+
+
+## `h` becomes a copy of a KO'd hero as it was then (GameState.kos): that card's name, stats and ability and its weight,
+## until `h` is KO'd itself. DMG it has taken stays, but that alone never KO's it.
+func become_copy(s: GameState, h: HeroState, ko: Dictionary, tags: PackedStringArray, card: String = "") -> void:
+	end_swap(s, h, "copy")
+	var damage: int = max_hp(s, h) - h.hp
+	h.copy_card = str(ko.get("form", ""))
+	h.copy_wt = JsonUtil.as_int(ko.get("wt", 2))
+	h.copy_tags = tags
+	h.hp = maxi(max_hp(s, h) - damage, 1)
+	s.event("copied_hero", {"hero": h.id, "of": ko.get("hero", ""), "form": h.copy_card, "card": card})
+	_resize(s, h)
+	_drop_unfit_equipment(s, h)
+
+
 ## The card whose stats the hero uses: its own, or the top evolution's; a temporary evolution is over both.
 func stat_card(h: HeroState) -> CardDef:
 	if not h.temp_evo.is_empty():
 		var temp: CardDef = catalog.get_card(h.temp_evo)
 		if temp != null:
 			return temp
+	if not h.copy_card.is_empty():
+		var copied: CardDef = _copy_of(h)
+		if copied != null:
+			return copied
 	if not h.evolutions.is_empty():
 		var evo: CardDef = catalog.get_card(h.evolutions[h.evolutions.size() - 1])
 		if evo != null:
@@ -6994,6 +7040,7 @@ func _accept_combo(s: GameState, slot: int, d: Dictionary, option: Dictionary) -
 				_run_play_effect(s, slot, h, combo, e, s.battle_index)
 		else:
 			_run_play_effect(s, slot, lead[0] if not lead.is_empty() else null, combo, e, s.battle_index)
+	fx.on_combo(s, slot, combo, heroes)
 	_queue_core_returns(s)
 	return ""
 
@@ -7197,6 +7244,7 @@ func _fire_table_combo(s: GameState, slot: int, combo: CardDef, h: HeroState) ->
 	for e: FxEffect in combo.effects:
 		if e.when == "PLAY":
 			_run_play_effect(s, slot, h, combo, e, s.battle_index if s.phase == GameState.PHASE_BATTLE else -1)
+	fx.on_combo(s, slot, combo, [h] as Array[HeroState])
 	_queue_core_returns(s)
 	_prune_table_combos(s)
 	if stays:

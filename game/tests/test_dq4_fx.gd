@@ -103,6 +103,18 @@ const CARDS: Array = [
 	{"id": "TV-091", "name": "Seed", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: BLOOM"},
 	{"id": "TV-092", "name": "Glasses", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: SEE_MINES"},
 	{"id": "TV-093", "name": "Hop", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: MOVE SELF 1"},
+	# Forms and copies.
+	{"id": "TV-094", "name": "Alpha, Iron King", "type": "Evolution", "color": "Red", "cost": 1, "hero": "Alpha", "evo": 1, "traits": ["Sword"],
+		"stats": {"hp": 12, "dmg": 3, "pwr": 4000, "rng": 2, "kb": 2}},
+	{"id": "TV-095-1", "name": "Alpha, Last Form", "type": "Evolution", "token": true, "color": "Red", "cost": 0, "hero": "Alpha", "evo": 2, "traits": ["Shade"],
+		"stats": {"hp": 10, "dmg": 4, "pwr": 5000, "rng": 3, "kb": 2}, "fx": "DEALT IF KO_BY_SELF: BECOME_KOED {Shade} {Dark Tag}\nPASSIVE: PERMANENT"},
+	{"id": "TV-095", "name": "Bravo, Great King", "type": "Evolution", "color": "Blue", "cost": 2, "hero": "Bravo", "evo": 1, "traits": ["Sword"],
+		"stats": {"hp": 10, "dmg": 3, "pwr": 4000, "rng": 2, "kb": 2},
+		"fx": "PLAY: REQUIRE IN_FORM {Alpha, Iron King}; FORM_ON {Alpha, Iron King} TV-095-1; HEAL SELF FULL\nPLAYED IF TAG ANY COMBO FOR_SELF: BUFF SELF PWR 2000; BUFF SELF DMG 2\nPASSIVE: PERMANENT"},
+	{"id": "TV-096", "name": "Two Hats", "type": "Combo", "color": "Blue", "cost": 0, "comboKind": "table", "ingredients": ["TV-085", "TV-086"], "extraCost": 1, "traits": [],
+		"fx": "PLAY: BUFF SELF PWR 1000 TURN"},
+	{"id": "TV-097", "name": "Bravo Only", "type": "Action", "color": "Red", "cost": 1, "traits": ["Shade"], "fx": "PREROLL: HEAL SELF 1"},
+	{"id": "TV-098", "name": "Dark Sword", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["Shade"], "bonus": {"pwr": 1000}},
 ]
 
 
@@ -1039,3 +1051,79 @@ func test_the_activated_heros_player_sees_every_mine() -> void:
 	assert_false(engine.sees_mines(s, 1))
 	assert_true(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), 0, catalog)["mines"])[0]).has("kind"))
 	assert_false(JsonUtil.as_dict(JsonUtil.as_array(NetProtocol.redact(s.to_dict(), -1, catalog)["mines"])[0]).has("kind"))
+
+
+# --- S6: a token Evolution, a copy of the hero it KO'd ---------------------------------------------
+
+## Alpha, Iron King with 3 DMG on it, Bravo beside it with its Evolution in hand.
+func _kings() -> GameState:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.active[0] = BRAVO
+	_near(s, BRAVO, ALPHA, 1)
+	engine._evolve(s, s.hero(ALPHA), catalog.get_card("TV-094"))
+	s.hero(ALPHA).hp -= 3
+	s.hero(BRAVO).hp = 2
+	return s
+
+
+func test_a_form_needs_the_other_king() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.active[0] = BRAVO
+	_near(s, BRAVO, ALPHA, 1)
+	assert_ne(_play(s, 0, "TV-095", BRAVO), "")
+	assert_eq(s.player(0).energy, 10)
+
+
+func test_a_token_evolution_goes_on_the_other_king() -> void:
+	var s: GameState = _kings()
+	assert_eq(_play(s, 0, "TV-095", BRAVO), "")
+	assert_eq(s.hero(BRAVO).hp, 10, "healed to full")
+	assert_eq(engine.hero_name(s.hero(ALPHA)), "Alpha, Last Form")
+	assert_eq(s.hero(ALPHA).evolutions, PackedStringArray(["TV-094", "TV-095-1"]))
+	assert_eq(s.hero(ALPHA).hp, 7, "the DMG it had taken stays")
+	engine.hero_damage(s, s.hero(ALPHA), 20)
+	assert_true(s.hero(ALPHA).is_ko())
+	assert_true(s.player(0).graveyard.has("TV-094"))
+	assert_false(s.player(0).graveyard.has("TV-095-1"), "a token goes nowhere")
+
+
+func test_it_becomes_a_copy_of_the_hero_it_kos() -> void:
+	var s: GameState = _kings()
+	assert_eq(_play(s, 0, "TV-095", BRAVO), "")
+	var h: HeroState = s.hero(ALPHA)
+	h.equipment = PackedStringArray(["TV-098"])
+	var foe: CardDef = engine.stat_card(s.hero(ECHO))
+	engine.hero_damage(s, s.hero(FOXTROT), 2, false, ALPHA)
+	engine._continue(s)
+	assert_eq(h.copy_card, "", "hurt, not KO'd")
+	engine.hero_damage(s, s.hero(ECHO), 20, false, ALPHA)
+	engine._continue(s)
+	assert_eq(h.copy_card, foe.id)
+	assert_eq(engine.hero_name(h), foe.name)
+	assert_eq(engine.ability_card(s, h).effects.size(), foe.effects.size())
+	assert_eq(engine.max_hp(s, h), foe.hp)
+	assert_eq(h.hp, foe.hp - 3)
+	assert_eq(engine.stat(s, h, "pwr"), foe.pwr + 1000)
+	assert_eq(engine.tags_now(s, h), PackedStringArray(["Shade", "Dark Tag"]), "its only tags")
+	assert_eq(h.equipment.size(), 1)
+	assert_eq(foe.traits, engine.catalog.get_card(foe.id).traits, "the card itself is untouched")
+	var back: HeroState = HeroState.from_dict(h.to_dict())
+	assert_eq(engine.stat_card(back).name, foe.name)
+	assert_eq(back.copy_tags, h.copy_tags)
+	# KO'd, it is itself again.
+	engine.hero_damage(s, h, 30)
+	assert_eq(h.copy_card, "")
+	assert_eq(engine.hero_name(h), "Alpha")
+
+
+func test_a_combo_with_the_hero_gives_more() -> void:
+	var s: GameState = _kings()
+	assert_eq(_play(s, 0, "TV-095", BRAVO), "")
+	s.player(0).assists = PackedStringArray(["TV-085", "TV-086"])
+	s.to_act = 0
+	var pwr: int = engine.stat(s, s.hero(BRAVO), "pwr")
+	var dmg: int = engine.stat(s, s.hero(BRAVO), "dmg")
+	assert_eq(engine.apply(s, Move.make(Move.TABLE_COMBO, 0, {"combo": "TV-096", "hero": BRAVO})), "")
+	engine._set_phase(s, GameState.PHASE_POSTROLL)
+	assert_eq(engine.stat(s, s.hero(BRAVO), "pwr"), pwr + 3000)
+	assert_eq(engine.stat(s, s.hero(BRAVO), "dmg"), dmg + 2)

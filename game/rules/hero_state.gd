@@ -55,6 +55,10 @@ var taken_turn: int = 0
 ## whatever its card says.
 var kept_tags: PackedStringArray = PackedStringArray()
 var handed: PackedStringArray = PackedStringArray()
+## The card of the hero it is a copy of ("" for none), that hero's weight, and the only tags it has meanwhile (BECOME_KOED).
+var copy_card: String = ""
+var copy_wt: int = 0
+var copy_tags: PackedStringArray = PackedStringArray()
 
 
 func is_on_map() -> bool:
@@ -95,6 +99,10 @@ func to_dict() -> Dictionary:
 		d["kept_tags"] = Array(kept_tags)
 	if not handed.is_empty():
 		d["handed"] = Array(handed)
+	if not copy_card.is_empty():
+		d["copy_card"] = copy_card
+		d["copy_wt"] = copy_wt
+		d["copy_tags"] = Array(copy_tags)
 	return d
 
 
@@ -158,4 +166,7 @@ static func from_dict(d: Dictionary) -> HeroState:
 	h.taken_turn = JsonUtil.as_int(d.get("taken_turn", 0))
 	h.kept_tags = JsonUtil.as_strings(d.get("kept_tags", []))
 	h.handed = JsonUtil.as_strings(d.get("handed", []))
+	h.copy_card = str(d.get("copy_card", ""))
+	h.copy_wt = JsonUtil.as_int(d.get("copy_wt", 0))
+	h.copy_tags = JsonUtil.as_strings(d.get("copy_tags", []))
 	return h

@@ -195,8 +195,8 @@ static func from_card(c: Dictionary) -> CardDef:
 		d.terrain = Terrain.parse(str(c.get("terrain", "")))
 	d.token = JsonUtil.as_bool(c.get("token", false))
 	d.build_effects(str(c.get("fx", "")) if c.get("fx") != null else "")
-	if d.token and d.type != "Action":
-		d.unparsed.append("token: only an Action can be a token")
+	if d.token and d.type != "Action" and d.type != "Evolution":
+		d.unparsed.append("token: only an Action or an Evolution can be a token")
 	return d
 
 

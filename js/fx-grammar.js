@@ -21,7 +21,7 @@ export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ3 (2026-12-28): game/docs/fx-keywords.md, "Words that came with DQ3".
   'SAME_STAGE', 'FEWER_STAGES', 'QUIET_TURN', 'WEARS', 'FULL_HP', 'IN_START', 'WON_LAST_TURN', 'FALLEN', 'FOR', 'BY_OPP',
   // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
-  'LOSE_FIRST', 'ALONE', 'OPP_IN_RANGE', 'OPP_HALF', 'OPP_CLAIMED_LAST_TURN', 'HIT_WITHIN', 'FACE_OFF'];
+  'LOSE_FIRST', 'ALONE', 'OPP_IN_RANGE', 'OPP_HALF', 'OPP_CLAIMED_LAST_TURN', 'HIT_WITHIN', 'FACE_OFF', 'IN_FORM', 'KO_BY_SELF'];
 // What only the battle's end decides: never after an AND.
 export const BATTLE_END_CONDS = ['WIN', 'WIN_ALLY', 'LOSE_BELOW', 'LOSE', 'WIN_HALF', 'WIN_FIRST', 'LOSE_FIRST'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];
@@ -71,6 +71,7 @@ export const VERBS = {
   TARGET_BUFF: [false, 2], STEAL_CORE: [true, 0], TAKE_CORE: [false, 1], MELTED: [false, 3], CLEAR_ASSISTS: [false, 0], KO_SEARCH: [false, 1],
   UNLOCK_STAGE: [false, 0], MOVE_PAIR: [true, 1], PAIR_DIR: [false, 2], WALL_STAGE: [false, 0],
   BLADE: [false, 2], BLOOM: [false, 0], GO_TO_BLOOM: [false, 1], SEE_MINES: [false, 0],
+  FORM_ON: [false, 2], BECOME_KOED: [false, 0],
   SAVE: [true, 1], HAND_FIRST: [true, 0], HAND_PAYS: [false, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).

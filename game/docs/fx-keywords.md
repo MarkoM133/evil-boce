@@ -746,6 +746,14 @@ What waits for a later card (`NEXT_CARD … OTHER`, `COST … OTHER`) goes when 
 | `BLOOM` | "place a (hidden mark) on an empty space", one per player; balls don't touch it. In the Preroll phase the hero that put it there, activated and about to roll, may move to it instead of the throw (an ability with index -1, `GO_TO_BLOOM`), and it is gone. Not while the hero Stays, can't Roll, is held, or something stands there |
 | `PASSIVE: SEE_MINES` | "While the equipped Hero is activated, you see all Mines on the map." |
 
+**Forms and copies.**
+
+| words | effect |
+|---|---|
+| `PLAY: REQUIRE IN_FORM {X, Iron King}; FORM_ON {X, Iron King} <id>` | "Play this Evolution only if one of your Heroes is X, Iron King. He becomes X, Last Form." IN_FORM looks at the card the hero is now. The Evolution that goes on by itself is a token (`token: true`, code of the card that puts it on with a number): in no deck, and it goes to no graveyard |
+| `DEALT IF KO_BY_SELF: BECOME_KOED {Tag} {Tag}` | "If X KO's an Opponent's Hero, he becomes a copy of that Hero for the rest of the match, but his only tags are …": its name, stats, ability and weight as it was KO'd (its Evolution too), without its Cores, Equipment and bonuses. The DMG X has taken stays, but the change never KO's him. His own ability is gone with it, so it happens once; a KO ends it. Cards for the hero's own name may still be played for him |
+| `PLAYED IF TAG ANY COMBO FOR_SELF: …` | "Whenever you activate a combo with X, he gets …": any combo a card of which was played for him, or a table combo that is for him. Outside a battle a bonus lasts for the turn, as the combo's own does |
+
 <!-- dq4 -->
 
 ## Choices

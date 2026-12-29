@@ -46,7 +46,7 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	"SAME_STAGE", "FEWER_STAGES", "QUIET_TURN", "WEARS", "FULL_HP", "IN_START", "WON_LAST_TURN", "FALLEN",
 	"FOR", "BY_OPP",
 	# DQ4 (2026-12-29), see docs/fx-keywords.md, "Words that came with DQ4". LOSE_FIRST: lost, and the hits are not dealt yet.
-	"LOSE_FIRST", "ALONE", "OPP_IN_RANGE", "OPP_HALF", "OPP_CLAIMED_LAST_TURN", "HIT_WITHIN", "FACE_OFF"]
+	"LOSE_FIRST", "ALONE", "OPP_IN_RANGE", "OPP_HALF", "OPP_CLAIMED_LAST_TURN", "HIT_WITHIN", "FACE_OFF", "IN_FORM", "KO_BY_SELF"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).
@@ -239,6 +239,8 @@ const VERBS: Dictionary[String, Array] = {
 	"BLOOM": [false, 0],        # BLOOM  (a hidden mark on an empty hex, one per player: in the Preroll phase SELF, activated and about to roll, may move to it instead)
 	"GO_TO_BLOOM": [false, 1],  # GO_TO_BLOOM <mark id>  (SELF moves to it and is not thrown this turn; written by the runtime)
 	"SEE_MINES": [false, 0],    # SEE_MINES  (passive: while SELF is its player's activated hero, that player sees every mine)
+	"FORM_ON": [false, 2],      # FORM_ON {Card name} <token id>  (the player's hero that is that card now takes the token Evolution on)
+	"BECOME_KOED": [false, 0],  # BECOME_KOED [{Tag}...]  (SELF becomes a copy of the hero it has just KO'd until it is KO'd itself; its only tags are these)
 	"KO_SEARCH": [false, 1],    # KO_SEARCH <ANY|{Tag}> [TYPE] [OF {Hero}]  (if an opponent's hero is KO'd this turn, once: a SEARCH ME)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).

@@ -36,7 +36,7 @@ export function heroEvolutions(db, heroIds) {
   const ids = byId(db);
   const names = new Set(heroIds.map(id => ids.get(id)?.name).filter(Boolean));
   // I sve karte koje daju tag u partiji: s njima u decku smiju i karte s tim prvim tagom (isto kao DeckCode.hero_evolutions).
-  return db.cards.filter(c => !c.deleted && ((c.type === 'Evolution' && names.has(c.hero)) ||
+  return db.cards.filter(c => !c.deleted && ((c.type === 'Evolution' && !c.token && names.has(c.hero)) ||
     (['Action', 'Equipment', 'Assist'].includes(c.type) && !c.token && tagsGiven(c).length))).map(c => c.id);
 }
 
