@@ -170,6 +170,10 @@ func report() -> void:
 		BugReports.set_note(dir, note)
 		_close()
 		toast("Bug saved"))
+	_box.deleted.connect(func() -> void:
+		BugReports.delete(dir)
+		_close()
+		toast("Bug report deleted"))
 	_layer.add_child(_box)
 
 

@@ -10,7 +10,8 @@ In a match, also over the pause menu (where the tab row also has a small F8 · R
 under the box: a local one as under the pause menu, an online one paused for everyone (resumed when the box
 closes, or when its writer dropped and is back; a pause someone else made stays). The box is big in the middle (the screenshot, the last
 seconds, the note) or a card in the bottom right corner under the right column; Tab switches and the
-game keeps the last choice. Enter saves, Shift+Enter is a new line, Esc saves with the note as it is.
+game keeps the last choice. Enter saves, Shift+Enter is a new line, Esc saves with the note as it is;
+DISCARD, clicked twice, deletes the report again.
 The end screen lists the match's reports above its buttons; a click opens one big to see it and edit the
 note, ✕ twice deletes it.
 

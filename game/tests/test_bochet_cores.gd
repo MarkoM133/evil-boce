@@ -452,3 +452,19 @@ func test_a_bochet_core_keeps_its_crystal_through_a_save() -> void:
 	assert_eq(back.core(c.id).kind, c.kind)
 	assert_eq(back.bochet_made, 1)
 	assert_eq(back.bochet_last, c.kind)
+
+
+func test_every_core_on_the_map_says_what_it_is() -> void:
+	for kind: String in MatchSettings.CORE_GIVES.keys() + MatchSettings.BOCHET_KINDS as Array[String]:
+		var c := CoreState.new()
+		c.kind = kind
+		var words: PackedStringArray = CoreLooks.words(c)
+		assert_eq(words.size(), 3, kind)
+		assert_false(words[1].is_empty() or words[2].begins_with("\n"), kind)
+	for special: String in [CoreState.LADYBUG, CoreState.ARROW] + CoreState.MEALS as Array[String]:
+		var c := CoreState.new()
+		c.kind = "pwr"
+		c.special = special
+		var words: PackedStringArray = CoreLooks.words(c)
+		assert_eq(words.size(), 3, special)
+		assert_false(words[1].is_empty() or words[2].begins_with("\n") or words[2].begins_with("."), special)

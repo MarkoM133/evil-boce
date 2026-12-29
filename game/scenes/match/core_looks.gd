@@ -37,8 +37,33 @@ const MINE_SAYS: Dictionary[String, String] = {
 	"blast": "Everyone within 2 spaces flies 3 spaces",
 }
 
+## The special cores and plates cards put on the map, by CoreState.special.
+const SPECIAL_NAMES: Dictionary[String, String] = {
+	CoreState.LADYBUG: "LADYBUG CORE", CoreState.ARROW: "ARROW CORE",
+	CoreState.MEAT: "MEAT", CoreState.CURRY: "SPICY CURRY", CoreState.DESSERT: "DESSERT",
+}
+
 static var _faces: Dictionary[String, Texture2D] = {}
 static var _icons: Dictionary[String, Texture2D] = {}
+
+
+## A core of the spent cores' game as the box by the mouse names it: [what it is, its name, what it does].
+static func words(c: CoreState) -> PackedStringArray:
+	if c.is_meal():
+		var gives: String = {CoreState.MEAT: "Heals %d HP" % RulesEngine.MEAL_HEAL, CoreState.CURRY: "+%d Power this turn" % RulesEngine.MEAL_POWER,
+			CoreState.DESSERT: "Its player draws 1 card"}.get(c.special, "")
+		return PackedStringArray(["MEAL", SPECIAL_NAMES[c.special], gives + ".\nEaten at once. Its cook serves a friendly Hero in Range."])
+	if not c.special.is_empty():
+		var does: String = "Heals the Hero that takes it %d HP." % RulesEngine.LADYBUG_HEAL if c.special == CoreState.LADYBUG else "Ends every body swap."
+		return PackedStringArray(["SPECIAL CORE", SPECIAL_NAMES.get(c.special, ""), does + "\nUsed at once, then gone."])
+	if is_big(c.kind):
+		var what: String = {"again": "After its throw, the Hero throws once more.", "giant": "For one throw, the Hero's ball is WT 4.",
+			"wave": "Every ball within %d spaces of the Hero flies %d." % [MatchSettings.WAVE_REACH, MatchSettings.WAVE_PUSH],
+			"hand": "Bochet moves any ball up to %d spaces." % MatchSettings.HAND_REACH}.get(c.kind, "")
+		return PackedStringArray(["BOCHET'S CORE", NAMES.get(c.kind, ""), what + ("\nIn its crystal: nobody can take it until the next turn." if c.locked else "\nUsed once, then gone.")])
+	if not NAMES.has(c.kind):
+		return PackedStringArray()
+	return PackedStringArray(["CORE", NAMES[c.kind], "At once when spent." if c.kind == "en" else "When spent: until the end of the phase, or of the battle."])
 
 
 static func is_big(kind: String) -> bool:

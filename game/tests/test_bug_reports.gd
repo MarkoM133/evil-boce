@@ -76,3 +76,14 @@ func test_list_is_newest_first() -> void:
 	BugReports.create(BASE, "2026-12-02_10-00-00_a", {}, null, none)
 	var l: Array[Dictionary] = BugReports.list(BASE)
 	assert_true(str(l[0]["dir"]).ends_with("2026-12-02_10-00-00_a"))
+
+
+func test_the_box_throws_a_report_away_on_the_second_click() -> void:
+	var box: BugBox = autofree(BugBox.new())
+	watch_signals(box)
+	var b: Button = box._delete_button("DISCARD", 18)
+	b.pressed.emit()
+	assert_signal_not_emitted(box, "deleted")
+	b.pressed.emit()
+	assert_signal_emitted(box, "deleted")
+	b.free()

@@ -4425,6 +4425,17 @@ func _core_under_mouse() -> String:
 	return best
 
 
+## The box over a core goes when a ball takes the core or the mouse goes onto a panel (the table hears neither).
+func _drop_core_tip() -> void:
+	if _mine_hover.is_empty():
+		return
+	var c: CoreState = state.core(_mine_hover)
+	var over: Control = get_viewport().gui_get_hovered_control()
+	if c == null or c.place != CoreState.ON_FIELD or (over != null and over.mouse_filter == Control.MOUSE_FILTER_STOP):
+		_mine_hover = ""
+		hud.core_tip("", [] as Array[String])
+
+
 func _pick_mine_core(core: String) -> void:
 	hud.mine_core = core
 	hud.refresh()
@@ -5584,6 +5595,7 @@ func _process(delta: float) -> void:
 	_run_shows()
 	_battle_music()
 	_watch_balls(delta)
+	_drop_core_tip()
 	_follow_ball_pass()
 	_update_gauges(delta)
 	_update_energy_ghost()
@@ -6236,7 +6248,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			var known: Array[String] = []
 			if not _mine_hover.is_empty():
 				known = _mines_seen(_mine_hover)
-			hud.mine_tip(_mine_hover, known)
+			# A ball under the mouse has its own card; the core beside it keeps quiet unless a mine is known there.
+			hud.core_tip(_mine_hover if _hovered.is_empty() or not known.is_empty() else "", known)
 		# A stage under the mouse lights its tile under the heroes, as the tile lights the stage
 		# (Marko 2026-11-09), face down or not.
 		var over: String = _stage_under_mouse()
@@ -6656,7 +6669,7 @@ func _update_status_arcs() -> void:
 		if h == null or not _views.has(id) or not _bodies.has(id) or not _bodies[id].visible or h.is_ko():
 			continue
 		# The core over a hero on its last stand says that by itself, right where its icon would be.
-		var items: Array[Array] = hud.lasting_effects(h).filter(func(it: Array) -> bool: return it[3] != "last_stand")
+		var items: Array[Array] = hud.lasting_effects(h).filter(func(it: Array) -> bool: return not it[3] in ["last_stand", "tally"])
 		if items.is_empty():
 			continue
 		var v: BallView = _views[id]
@@ -9585,6 +9598,9 @@ func _open_bug() -> void:
 		_bugs[i]["note"] = note
 		_close_bug_box()
 		hud.toast("Bug saved  ·  %d this match" % _bugs.size(), Palette.GOLD))
+	_bug_box.deleted.connect(func() -> void:
+		_close_bug_box()
+		_delete_bug(i))
 	hud.add_child(_bug_box)
 	hud.set_bug_reports(_bugs)
 

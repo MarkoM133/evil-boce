@@ -2541,6 +2541,7 @@ const EFFECT_HELP: Dictionary = {
 	"half_speed": "This Hero's ball goes half as far as it would, in a Roll and in a Knockback.",
 	"swapped": "This Hero has the other one's HP, DMG, Power, Range, Knockback and ball weight.",
 	"half_hp": "This Hero has half its HP or less: your card pays off if you win a Battle against it.",
+	"tally": "This Hero's card counts this over the whole match.",
 }
 const EFFECT_TERMS: Dictionary = {"infected": "Infected", "swapped": "swap bodies"}
 ## The effect chips on the screen: [chip, [[label, colour, foe, key], ...]], and the one whose box is open.
@@ -2613,6 +2614,11 @@ func lasting_effects(h: HeroState) -> Array[Array]:
 	var half: String = half_hp_card(h)
 	if not half.is_empty():
 		items.append(["HALF HP OR LESS · %s" % half.to_upper(), Palette.GOLD, false, "half_hp"])
+	# What a card counts for it over the match (Killvearn), from the first DMG on.
+	for c: Dictionary in engine.fx.match_tally(state, h):
+		var gives: String = " · %+d %s" % [JsonUtil.as_int(c["amount"]), str({"pwr": "POWER"}.get(c["stat"], str(c["stat"]).to_upper()))]
+		items.append(["%d %s%s" % [JsonUtil.as_int(c["n"]), "DMG DEALT" if c["counts"] == "DEALT" else "HP LOST",
+			gives if JsonUtil.as_int(c["amount"]) != 0 else ""], Palette.GOLD, false, "tally"])
 	var sorted: Array[Array] = []
 	for want: bool in [true, false]:
 		for it: Array in items:
@@ -3209,9 +3215,12 @@ func _mine_prompt() -> void:
 		_detail.text = "Pick a mine. Click another Core to move there."
 
 
-## The box by the mouse over a core with a mine this screen may show: what it is and what it does.
-func mine_tip(core: String, kinds: Array[String]) -> void:
-	var key: String = core + ",".join(kinds) if not kinds.is_empty() else ""
+## The box by the mouse over a core on the map: what it is and what it does, and under that the mines on it this
+## screen may show.
+func core_tip(core: String, kinds: Array[String]) -> void:
+	var c: CoreState = state.core(core)
+	var words: PackedStringArray = CoreLooks.words(c) if c != null and c.place == CoreState.ON_FIELD else PackedStringArray()
+	var key: String = "" if words.is_empty() else "%s %s %s" % [core, words, kinds]
 	if key != _mine_tip_key:
 		_mine_tip_key = key
 		if _mine_tip != null:
@@ -3230,11 +3239,19 @@ func mine_tip(core: String, kinds: Array[String]) -> void:
 		col.add_theme_constant_override("separation", 2)
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_mine_tip.add_child(col)
-		col.add_child(UiTheme.label("MINE · UNDER %s" % CoreLooks.NAMES.get(state.core(core).kind, ""), 12, Palette.GOLD, false))
+		var parts: Array[PackedStringArray] = [words]
 		for kind: String in kinds:
-			col.add_child(UiTheme.label(CoreLooks.MINE_NAMES[kind], 24))
+			parts.append(PackedStringArray(["MINE · UNDER THIS CORE", CoreLooks.MINE_NAMES[kind], CoreLooks.MINE_SAYS[kind] + "."]))
+		for part: PackedStringArray in parts:
+			if col.get_child_count() > 0:
+				var gap := Control.new()
+				gap.custom_minimum_size.y = 6.0
+				gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				col.add_child(gap)
+			col.add_child(UiTheme.label(part[0], 12, Palette.GOLD, false))
+			col.add_child(UiTheme.label(part[1], 24))
 			var l := Label.new()
-			l.text = CoreLooks.MINE_SAYS[kind]
+			l.text = part[2]
 			l.add_theme_font_size_override("font_size", 14)
 			l.add_theme_color_override("font_color", MineHand.SOFT)
 			col.add_child(l)
@@ -7415,7 +7432,8 @@ func _ko_waits(ids: PackedStringArray) -> bool:
 
 ## The KO announcement (item 26, E2 + E4, Marko 2026-11-09/10): the screen goes red, the fallen hero's
 ## card lands in the middle with a rim and glow in its team's colour, KNOCKED OUT stamps onto it with a
-## jolt, and the line "<PLAYER> · N HEROES LEFT" comes under it; then it fades. Two at once side by side
+## jolt, and in a CLASSIC match the line "<PLAYER> · N HEROES LEFT" comes under it (played for points a beaten hero
+## comes back, so there is nothing to count); then it fades. Two at once side by side
 ## (KO6). With Evil Bochet (KO4) it waits until his claws have taken the ball down, and at the end the
 ## line goes first and a hand of his comes up from under the screen, hooks each card and drags it down,
 ## the right one KO_DRAG_GAP after the left. A click or Enter skips it.
@@ -7539,6 +7557,8 @@ func _ko_build(show: Panel, fallen: Array[HeroState], drag: bool) -> Tween:
 		stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		held.add_child(stamp)
 		stamps.append(stamp)
+		if state.settings.points():
+			continue
 		var hero: HeroState = fallen[i]
 		var left: int = 0
 		for x: HeroState in state.heroes_of(hero.owner):

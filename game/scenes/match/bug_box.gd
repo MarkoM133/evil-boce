@@ -4,7 +4,7 @@ extends Control
 ## middle with the screenshot and the last seconds, or as a card in the bottom right corner under the right
 ## column so the table and the folded stage box stay in view. Tab or its button switches; the game keeps
 ## the last choice. Enter saves, Shift+Enter is a new line, Esc saves with no note (it can be added at the
-## end of the match). `review` is the same box on the end screen: the note edited, or the report deleted.
+## end of the match); DISCARD, clicked twice, throws the report away. `review` is the same box on the end screen: the note edited, or the report deleted.
 
 signal finished(note: String)
 signal deleted
@@ -112,15 +112,7 @@ func _build_big() -> void:
 	save.pressed.connect(_save)
 	btns.add_child(save)
 	if review:
-		var del := _button("DELETE", false, 20)
-		del.pressed.connect(func() -> void:
-			# A second click does it (no dialog in the way).
-			if not _delete_armed:
-				_delete_armed = true
-				del.text = "CLICK AGAIN TO DELETE"
-				return
-			deleted.emit())
-		btns.add_child(del)
+		btns.add_child(_delete_button("DELETE", 20))
 		var close := _button("CLOSE  ·  ESC", false, 20)
 		close.pressed.connect(_later)
 		btns.add_child(close)
@@ -128,6 +120,8 @@ func _build_big() -> void:
 		var later := _button("NOTE LATER  ·  ESC", false, 20)
 		later.pressed.connect(_later)
 		btns.add_child(later)
+		btns.add_child(_spacer())
+		btns.add_child(_delete_button("DISCARD", 20))
 	col.add_child(btns)
 
 
@@ -173,7 +167,22 @@ func _build_corner() -> void:
 	var later := _button("NOTE LATER  ·  ESC", false, 18)
 	later.pressed.connect(_later)
 	btns.add_child(later)
+	btns.add_child(_spacer())
+	btns.add_child(_delete_button("DISCARD", 18))
 	col.add_child(btns)
+
+
+## Throws the report away on the second click (no dialog in the way).
+func _delete_button(text: String, px: int) -> Button:
+	_delete_armed = false
+	var del: Button = _button(text, false, px)
+	del.pressed.connect(func() -> void:
+		if not _delete_armed:
+			_delete_armed = true
+			del.text = "SURE?"
+			return
+		deleted.emit())
+	return del
 
 
 ## Big: in the middle. Corner: right edge, under the right column (Marko 2026-12-13: never over the folded

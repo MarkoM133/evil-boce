@@ -1954,6 +1954,30 @@ func grave_count(s: GameState, slot: int, tag: String) -> int:
 	return n
 
 
+## What cards count for `h` over the match ("for each 5 DMG he dealt / HP he lost during this match") and what that gives
+## it now, once there is something to count: [{card, counts "DEALT" | "LOST", n, stat, amount}].
+func match_tally(s: GameState, h: HeroState) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for src: Dictionary in sources(s):
+		if src["hero"] != h:
+			continue
+		var card: CardDef = src["card"]
+		for e: FxEffect in card.effects:
+			if e.actions.is_empty() or str(e.actions[0].get("verb", "")) != "BUFF":
+				continue
+			var args: PackedStringArray = JsonUtil.as_strings(e.actions[0].get("args", []))
+			var at: int = args.find("PER")
+			if at < 2 or at + 2 >= args.size() or not args[at + 1] in ["DEALT", "LOST"]:
+				continue
+			var n: int = h.dealt if args[at + 1] == "DEALT" else h.lost
+			if n <= 0:
+				continue
+			@warning_ignore("integer_division")
+			var times: int = n / maxi(args[at + 2].to_int(), 1)
+			out.append({"card": card, "counts": args[at + 1], "n": n, "stat": args[0].to_lower(), "amount": args[1].to_int() * times})
+	return out
+
+
 ## What in play counts `slot`'s graveyard, in the order of sources(): the mark beside the pile and the gold cards in it.
 ## A card in a hand is not here, it would tell the other side what is held. Each:
 ##   "card" CardDef, "hero" its hero's id or "", "tag" the counted tag and "n" how many there are;

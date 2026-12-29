@@ -1544,3 +1544,24 @@ func test_an_equipment_that_goes_when_its_hero_evolves() -> void:
 	assert_eq(_play(s, 0, "TA-012", ALPHA), "")
 	assert_eq(a.equipment.size(), 0)
 	assert_true(s.player(0).graveyard.has("TR-095"))
+
+
+# --- what a card counts over the match ---
+
+func test_what_a_card_counts_for_its_hero_is_told() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	var card: CardDef = engine.catalog.get_card(a.card_id)
+	var was: Array[FxEffect] = card.effects
+	card.effects = FxEffect.parse_all("PASSIVE: BUFF SELF PWR 1000 PER DEALT 5")
+	var base: int = engine.stat(s, a, "pwr")
+	assert_eq(engine.fx.match_tally(s, a).size(), 0, "nothing dealt, nothing to tell")
+	a.dealt = 4
+	assert_eq(JsonUtil.as_int(engine.fx.match_tally(s, a)[0]["amount"]), 0)
+	a.dealt = 11
+	var one: Dictionary = engine.fx.match_tally(s, a)[0]
+	assert_eq(JsonUtil.as_int(one["n"]), 11)
+	assert_eq(JsonUtil.as_int(one["amount"]), 2000)
+	assert_eq(engine.stat(s, a, "pwr"), base + 2000, "as much as it says")
+	assert_eq(engine.fx.match_tally(s, s.hero(BRAVO)).size(), 0)
+	card.effects = was
