@@ -1547,6 +1547,30 @@
       ],
       "text": "x",
       "fx": "PREROLL: SEARCH ME ANY FREE"
+    },
+    {
+      "id": "TG-019",
+      "name": "Catch Him",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "WOULD_KO RANGE: SAVE FRIENDLY 5"
+    },
+    {
+      "id": "TG-020",
+      "name": "Hard Word",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: DAMAGE FRIENDLY 20"
     }
   ]
 }

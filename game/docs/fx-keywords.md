@@ -715,6 +715,15 @@ two lines, the second with `AND GRAVE {Tag} 8` for the one more: `INSTEAD` is wo
 
 What waits for a later card (`NEXT_CARD … OTHER`, `COST … OTHER`) goes when the card that set it is undone.
 
+**A hero that would be KO'd.**
+
+| words | effect |
+|---|---|
+| `WOULD_KO RANGE: [COST_DAMAGE <n>;] SAVE FRIENDLY <n>` | "When a friendly Hero in Range would be KO'd, you may play this card from your hand. That Hero stays at n HP instead." Played, in any phase, for another hero of the player that has the falling one in its range; that hero's colour and first tag count, and it pays the DMG. Two such heroes: the player says which. A hero that fell to a ring-out's DMG is in its start zone, so in nobody's range |
+| `PASSIVE: SAVE_KO SELF` on an Evolution | "If X would be KO'd, remove this Evolution and he stays at 1 HP instead." |
+| `PASSIVE: HAND_FIRST SELF` | "When X would take DMG, discard 1 card for each DMG instead. If you don't have enough cards, discard your hand and X is KO'd." The player picks the cards; DMG taken and dealt less or more is counted before. No HP is lost, so nothing that watches for DMG sees it. A KO by a card's own word (`KO`) is no DMG |
+| `STATUS SELF NO_POINT TURN` next to `FLEE` | on points, the ring-out after the battle is no point for the other side |
+
 <!-- dq4 -->
 
 ## Choices

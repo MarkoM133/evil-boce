@@ -58,6 +58,10 @@ var _mine_hold: int = 0
 var quiet: bool = false
 ## While true, the DMG being dealt is one given back (HIT_BACK).
 var _returning: bool = false
+## While true, the hero is KO'd by a card's own word (KO), not by DMG.
+var _outright: bool = false
+## The hero that would be KO'd while a card that answers it is being played (SAVE).
+var falling: String = ""
 ## The hero an Equipment being played was handed on to (EQUIP_OTHER), until the play is noted.
 var _aimed: String = ""
 ## Meals their cook touched in the roll being applied: core id -> [the hero the table saw get it].
@@ -3426,6 +3430,8 @@ func _battle_tie(s: GameState, members: Array[HeroState]) -> void:
 ## `by`: who or what dealt it (a hero id, "wall", "trap", "ring_out"), `card`: the card that did, for the log;
 ## `by_team`: the team whose card it was when no hero dealt it (an Assist's effect).
 func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = false, by: String = "", card: String = "", by_team: int = -1) -> void:
+	var outright: bool = _outright
+	_outright = false
 	if h == null or h.is_ko() or amount <= 0:
 		return
 	# "can't take DMG this turn" (NO_DMG); STONE says so too.
@@ -3474,6 +3480,19 @@ func hero_damage(s: GameState, h: HeroState, amount: int, unblockable: bool = fa
 	if amount <= 0:
 		s.event("damage", info)
 		return
+	# "When X would take DMG, discard 1 card for each DMG instead. If you don't have enough cards, discard your hand
+	# and X is KO'd." A KO by a card's own word is no DMG.
+	var pays: String = fx.hand_first(s, h) if not outright else ""
+	if not pays.is_empty():
+		var p: PlayerState = s.player(h.owner)
+		var enough: bool = p.hand.size() - fx.hand_owed(s, h.owner) >= amount
+		s.event("hand_first", {"hero": h.id, "player": h.owner, "amount": amount, "enough": enough, "card": pays, "by": by})
+		if enough:
+			fx.ask_hand_pays(s, h, amount, pays)
+			return
+		discard_cards(s, h.owner, p.hand.duplicate(), "hand_first")
+		amount = maxi(h.hp, 1)
+		info["amount"] = amount
 	var had: int = maxi(h.hp, 0)
 	h.hp -= amount
 	info["hp"] = h.hp
@@ -3506,8 +3525,8 @@ func _stays_up(s: GameState, h: HeroState) -> bool:
 	else:
 		var worn: int = fx.equipment_saves(s, h)
 		if worn >= 0:
-			h.hp = worn
-			info["by"] = "last_stand" if worn == 0 else "equipment"
+			h.hp = mini(worn, 1)
+			info["by"] = "last_stand" if worn == 0 else ("evolution" if worn == FxRuntime.SAVED_BY_FORM else "equipment")
 		elif fx.save_from_ko(s, h):
 			# "The first time one of your Heroes would be KO'd, they stay at 1 HP instead."
 			h.hp = 1
@@ -3798,26 +3817,43 @@ func warded_from(s: GameState, h: HeroState, team: int) -> bool:
 # --- a hero that would be KO'd (GDD 10, JO1, 2026-11-30) ---------------------------------
 
 ## The cards in the hand of `h`'s player that may answer its KO: one WOULD_KO line, and playable for `h` now (its
-## colour, its first tag, the energy). Each card once.
+## colour, its first tag, the energy), as [card, the hero it is played for]. A card once, or once for each hero that can
+## save the falling one with it (SAVE FRIENDLY).
 func ko_reactions(s: GameState, h: HeroState) -> Array:
 	var out: Array = []
+	var seen: Array = []
 	var p: PlayerState = s.player(h.owner)
 	if p == null:
 		return out
 	for cid: String in p.hand:
 		var card: CardDef = catalog.get_card(cid)
-		if out.has(cid) or card == null or card.effects_when("WOULD_KO").is_empty():
+		if seen.has(cid) or card == null or card.effects_when("WOULD_KO").is_empty():
 			continue
-		var copy: GameState = GameState.from_dict(s.to_dict())
-		if play_reaction(copy, h.owner, cid, copy.hero(h.id)).is_empty():
-			out.append(cid)
+		seen.append(cid)
+		# "When a friendly Hero in Range would be KO'd": played for another hero, which has this one in its range.
+		var savers: Array[HeroState] = [h]
+		if _saves_a_friend(card):
+			savers = s.heroes_of(h.owner).filter(func(o: HeroState) -> bool:
+				return o != h and o.is_on_map() and not o.is_hidden() and not o.has_status("dying") and h.is_on_map() and in_range(s, o, h))
+		for by: HeroState in savers:
+			var copy: GameState = GameState.from_dict(s.to_dict())
+			if play_reaction(copy, h.owner, cid, copy.hero(by.id), copy.hero(h.id)).is_empty():
+				out.append([cid, by.id])
 	return out
+
+
+## Is it a card that keeps a friendly hero up (SAVE FRIENDLY on its WOULD_KO line), not the one it is played for?
+func _saves_a_friend(card: CardDef) -> bool:
+	return card.effects_when("WOULD_KO").any(func(e: FxEffect) -> bool: return e.has_verb("SAVE"))
 
 
 ## Plays a WOULD_KO card for the hero that would be KO'd: in any phase, paid at once; the colour and the first tag
 ## still have to fit.
-func play_reaction(s: GameState, slot: int, cid: String, h: HeroState) -> String:
-	return _play(s, slot, cid, h.id, false, h, "", "", true)
+func play_reaction(s: GameState, slot: int, cid: String, h: HeroState, falls: HeroState = null) -> String:
+	falling = falls.id if falls != null else h.id
+	var err: String = _play(s, slot, cid, h.id, false, h, "", "", true)
+	falling = ""
+	return err
 
 
 ## `h` is at 0 HP. With a card its player may answer with, the KO waits for that answer (the hero is "dying": no hit
@@ -3829,6 +3865,10 @@ func settle_fall(s: GameState, h: HeroState, by: String) -> void:
 		h.statuses.erase("dying")
 		h.hp = 0
 		s.event("saved", {"hero": h.id, "by": "undead"})
+		return
+	# A card just kept it up (SAVE).
+	if h.hp > 0:
+		h.statuses.erase("dying")
 		return
 	if not ko_reactions(s, h).is_empty():
 		h.statuses["dying"] = -1
@@ -4053,7 +4093,10 @@ func ring_out(s: GameState, h: HeroState, reason: String, by_team: int = -1) -> 
 	# A warded hero an opponent rang out owes nothing: there is nothing to ask.
 	# Points (Marko 2026-12-28): that is what a miss costs. Any other ring-out costs no DMG: it is a point for the
 	# other side, which the hero's player may buy off with `ring_out_cards` cards from the hand.
-	if s.settings.points() and not miss:
+	if s.settings.points() and not miss and reason == "fled" and h.has_status("no_point"):
+		# "After the Battle, they are ringed out. Your Opponent gets no point for it."
+		h.statuses.erase("no_point")
+	elif s.settings.points() and not miss:
 		# With too few cards in the hand its player is asked all the same and can only let the point go: the point is
 		# theirs to see, and a KO that comes with the ring-out (a mine's DMG in the same roll) takes its place.
 		if s.settings.ring_out_cards <= 0:
@@ -7869,7 +7912,9 @@ func reveal_stage(s: GameState, st: StageState, by: HeroState) -> void:
 func ko_hero(s: GameState, h: HeroState, by: String = "", card: String = "") -> void:
 	if h == null or h.is_ko():
 		return
+	_outright = true
 	hero_damage(s, h, maxi(h.hp, 1), true, by, card)
+	_outright = false
 
 
 ## As the End phase starts: a hero marked to go down ("Your Hero is KO'd during the End Phase") does.

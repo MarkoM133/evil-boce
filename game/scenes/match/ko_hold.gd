@@ -393,6 +393,7 @@ func _question() -> Control:
 		col.add_child(UiTheme.label("%s DECIDES" % hud.player_name(who).to_upper(), 18, Palette.MUTED))
 		return box
 	var react: Array = JsonUtil.as_array(JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {})).get("react", []))
+	var savers: Array = JsonUtil.as_array(JsonUtil.as_dict(JsonUtil.as_dict(d.get("resume", {})).get("ctx", {})).get("react_by", []))
 	for i: int in react.size():
 		var cid: String = str(react[i])
 		var card: CardDef = hud.engine.catalog.get_card(cid)
@@ -422,6 +423,9 @@ func _question() -> Control:
 		var cost: int = hud.engine.card_cost(hud.state, hud.state.player(who), card) if card != null else 0
 		var play := Button.new()
 		play.text = "PLAY  ·  %d" % cost
+		# Played for another hero, which has the falling one in its range.
+		if i < savers.size() and h != null and str(savers[i]) != h.id:
+			play.text = "PLAY WITH %s  ·  %d" % [hud.hero_name(hud.state.hero(str(savers[i]))).to_upper(), cost]
 		play.theme_type_variation = &"Primary"
 		play.focus_mode = Control.FOCUS_NONE
 		play.custom_minimum_size = Vector2(0, 52)

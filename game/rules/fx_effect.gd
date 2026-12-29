@@ -112,7 +112,7 @@ const VERBS: Dictionary[String, Array] = {
 	"SHOW_CARD": [false, 1],    # SHOW_CARD <slot>  (that player picks the card to show; written by the runtime)
 	"DUEL_SHOWN": [false, 2],   # DUEL_SHOWN <STAT> <n> [PICK]  (the shown cards are compared; written by the runtime)
 	"SACRIFICE": [false, 0],    # SACRIFICE  (the Assist whose line it is goes to the graveyard: "put this Assist into the graveyard")
-	"SAVE_KO": [true, 0],       # SAVE_KO <target>  (passive, Assist: the first of those heroes that would be KO'd stays at 1 HP; the Assist goes to the graveyard; EQUIPPED on an Equipment: the hero wearing it, the Equipment goes)
+	"SAVE_KO": [true, 0],       # SAVE_KO <target>  (passive, Assist: the first of those heroes that would be KO'd stays at 1 HP; the Assist goes to the graveyard; EQUIPPED on an Equipment: the hero wearing it, the Equipment goes; SELF on an Evolution: its hero, the Evolution goes)
 	"SHIELD": [true, 1],        # SHIELD <target> <n>  (passive, Assist: when one of those heroes would take a battle hit of n or less, its player may put the Assist into the graveyard instead)
 	"PREVENT": [false, 2],      # PREVENT <hero id> <n>  (the next hit of n or less on that hero this turn does nothing; written by the runtime)
 	"HEAL_LATER": [true, 1],    # HEAL_LATER <target> <n>  (those heroes heal n as the End phase starts)
@@ -228,6 +228,9 @@ const VERBS: Dictionary[String, Array] = {
 	"TAKE_CORE": [false, 1],    # TAKE_CORE <hero id>  (which Core of a STEAL_CORE; written by the runtime)
 	"MELTED": [false, 3],       # MELTED {Name} <STAT> <n>  (passive, Equipment: when the card called that puts this one into the graveyard, the hero it works for gets that much and that card goes to the graveyard)
 	"CLEAR_ASSISTS": [false, 0],# CLEAR_ASSISTS  (every Assist in play, all players', goes to the graveyard)
+	"SAVE": [true, 1],          # SAVE FRIENDLY <n>  (WOULD_KO line with RANGE: the card is played for a hero that has the falling one, a friend, in range; that one stays at n HP)
+	"HAND_FIRST": [true, 0],    # HAND_FIRST SELF  (passive: DMG SELF would take is paid with that many cards from the hand; too few: the hand is discarded and SELF is KO'd)
+	"HAND_PAYS": [false, 1],    # HAND_PAYS <n>  (which cards go for a HAND_FIRST; written by the rules)
 	"KO_SEARCH": [false, 1],    # KO_SEARCH <ANY|{Tag}> [TYPE] [OF {Hero}]  (if an opponent's hero is KO'd this turn, once: a SEARCH ME)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).

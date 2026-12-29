@@ -1,0 +1,14 @@
+{
+  "name": "fx SAVE FRIENDLY (2026-12-29): played for a hero that has the falling friend in range; it stays at 5 HP",
+  "steps": [
+    {"setup":{"seed":1}},
+    {"move":{"type":"mulligan","player":0,"keep":true}},
+    {"move":{"type":"mulligan","player":1,"keep":true}},
+    {"set":{"heroes.p0:TA-001.zone":"map","heroes.p0:TA-001.hex":[4,8],"heroes.p0:TA-002.zone":"map","heroes.p0:TA-002.hex":[5,8],"heroes.p1:TB-001.zone":"map","heroes.p1:TB-001.hex":[5,2],"players.p0.hand":["TG-019","TG-020"],"players.p0.energy":5,"initiative":0}},
+    {"move":{"type":"select","player":0,"hero":"p0:TA-001","roll":false}},
+    {"move":{"type":"select","player":1,"hero":"p1:TB-001","roll":false}},
+    {"move":{"type":"play_card","player":0,"card":"TG-020","hero":"p0:TA-001"}},
+    {"move":{"type":"choose","player":0,"value":1}},
+    {"expect":{"heroes.p0:TA-002.hp":5,"heroes.p0:TA-002.zone":"map","players.p0.hand":[],"players.p0.energy":3}}
+  ]
+}

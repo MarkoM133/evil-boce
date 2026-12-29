@@ -75,6 +75,15 @@ const CARDS: Array = [
 		"fx": "BATTLE IF WIN_FIRST: MELT {Ore}; BUFF SELF DMG 2 PER COUNT; TUCK 5"},
 	{"id": "TV-059", "name": "Master's Work", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General", "Ore"], "fx": "PASSIVE: MELTED {Old Smith} DMG 2"},
 	{"id": "TV-060", "name": "Plain Ore", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General", "Ore"]},
+	# A hero that would be KO'd.
+	{"id": "TV-070", "name": "Catch", "type": "Action", "color": "Red", "cost": 2, "traits": ["General"], "fx": "WOULD_KO RANGE: SAVE FRIENDLY 5"},
+	{"id": "TV-071", "name": "Own Blood", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "WOULD_KO RANGE: COST_DAMAGE 3; SAVE FRIENDLY 1"},
+	{"id": "TV-072", "name": "Alpha, Shell", "type": "Evolution", "color": "Red", "cost": 1, "hero": "Alpha", "evo": 1, "traits": ["Haki"],
+		"stats": {"hp": 12, "dmg": 3, "pwr": 3000, "rng": 3, "kb": 2}, "fx": "PASSIVE: SAVE_KO SELF"},
+	{"id": "TV-073", "name": "Alpha, Cards", "type": "Evolution", "color": "Red", "cost": 1, "hero": "Alpha", "evo": 1, "traits": ["Haki"],
+		"stats": {"hp": 12, "dmg": 3, "pwr": 3000, "rng": 3, "kb": 2}, "fx": "PASSIVE: HAND_FIRST SELF"},
+	{"id": "TV-074", "name": "Way Out", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE: STATUS SELF FLEE TURN; STATUS SELF NO_POINT TURN"},
 ]
 
 
@@ -175,9 +184,12 @@ func test_a_win_with_a_named_hero_in_it() -> void:
 	# Another hero's win is not it.
 	var t: GameState = _state()
 	t.player(0).assists.append("TV-007")
+	_put(t, ALPHA, 1, 14)
+	_put(t, BRAVO, 8, 10)
 	_battle(t, PackedStringArray(), BRAVO)
 	_stronger(t, BRAVO)
 	_fight(t)
+	assert_eq(t.hero(ECHO).hp, 6)
 	assert_eq(_told(t, "TV-007"), 0)
 
 
@@ -579,3 +591,131 @@ func test_a_card_that_says_more_when_it_is_melted() -> void:
 	assert_eq(s.hero(ECHO).hp, 3, "3 + 2 + 2")
 	assert_true(s.player(0).graveyard.has("TV-058"), "not back into the deck")
 	assert_eq(s.player(0).assists.size(), 0)
+
+
+# --- S3: a hero that would be KO'd ---------------------------------------------------------------
+
+func test_a_friend_in_range_keeps_it_up() -> void:
+	var s: GameState = _state()
+	_near(s, BRAVO, ALPHA, 1)
+	_put(s, CHARLIE, 1, 14)
+	s.hero(BRAVO).hp = 2
+	s.hero(CHARLIE).hp = 2
+	_hand(s, 0, ["TV-070"])
+	# Nobody has Charlie in range.
+	engine.hero_damage(s, s.hero(CHARLIE), 4)
+	assert_true(s.hero(CHARLIE).is_ko())
+	engine.hero_damage(s, s.hero(BRAVO), 4)
+	assert_false(s.hero(BRAVO).is_ko())
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]).size(), 2)
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(s.hero(BRAVO).hp, 5)
+	assert_false(s.hero(BRAVO).has_status("dying"))
+	assert_eq(s.player(0).energy, 8)
+	assert_eq(s.pending.size(), 0)
+
+
+func test_it_does_not_save_itself_and_may_be_let_fall() -> void:
+	var s: GameState = _state()
+	_put(s, BRAVO, 1, 14)
+	_hand(s, 0, ["TV-070"])
+	engine.hero_damage(s, s.hero(ALPHA), 20)
+	assert_true(s.hero(ALPHA).is_ko(), "Bravo is far, and Blue")
+	var t: GameState = _state()
+	_near(t, BRAVO, ALPHA, 1)
+	_hand(t, 0, ["TV-070"])
+	engine.hero_damage(t, t.hero(BRAVO), 20)
+	assert_eq(_choose(t, 0, 0), "")
+	assert_true(t.hero(BRAVO).is_ko())
+	assert_eq(t.player(0).hand.size(), 1)
+
+
+func test_the_one_who_saves_pays_with_its_own_hp() -> void:
+	var s: GameState = _state()
+	_near(s, BRAVO, ALPHA, 1)
+	_hand(s, 0, ["TV-071"])
+	engine.hero_damage(s, s.hero(BRAVO), 20)
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(s.hero(BRAVO).hp, 1)
+	assert_eq(s.hero(ALPHA).hp, 7)
+	# With 3 HP it cannot.
+	var t: GameState = _state()
+	_near(t, BRAVO, ALPHA, 1)
+	_hand(t, 0, ["TV-071"])
+	t.hero(ALPHA).hp = 3
+	engine.hero_damage(t, t.hero(BRAVO), 20)
+	assert_true(t.hero(BRAVO).is_ko())
+
+
+func test_saved_in_a_battle_it_goes_on() -> void:
+	var s: GameState = _state()
+	_put(s, CHARLIE, 1, 14)
+	_put(s, BRAVO, 8, 10)
+	_battle(s, PackedStringArray(), BRAVO)
+	_near(s, ALPHA, BRAVO, 3)
+	s.hero(BRAVO).hp = 1
+	_hand(s, 0, ["TV-070"])
+	_stronger(s, ECHO, 9000)
+	_fight(s, 1)
+	assert_eq(s.hero(BRAVO).hp, 5)
+	assert_ne(s.phase, GameState.PHASE_BATTLE)
+	assert_true(s.player(0).graveyard.has("TV-070"))
+
+
+func test_the_form_goes_and_the_hero_stays() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).evolutions = PackedStringArray(["TV-072"])
+	s.hero(ALPHA).hp = 4
+	engine.hero_damage(s, s.hero(ALPHA), 9)
+	assert_eq(s.hero(ALPHA).hp, 1)
+	assert_eq(s.hero(ALPHA).evolutions.size(), 0)
+	assert_true(s.player(0).graveyard.has("TV-072"))
+	engine.hero_damage(s, s.hero(ALPHA), 1)
+	assert_true(s.hero(ALPHA).is_ko(), "once")
+
+
+func test_dmg_is_paid_from_the_hand() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).evolutions = PackedStringArray(["TV-073"])
+	s.hero(ALPHA).hp = 12
+	_hand(s, 0, ["TX-010", "TV-008", "TV-009", "TX-010", "TX-010"])
+	engine.hero_damage(s, s.hero(ALPHA), 2)
+	assert_eq(str(_ask(s)["kind"]), "cards")
+	# A second hit before the answer: the first two cards are owed.
+	engine.hero_damage(s, s.hero(ALPHA), 3)
+	assert_eq(s.pending.size(), 2)
+	assert_false(s.hero(ALPHA).is_ko())
+	assert_ne(_choose(s, 0, ["TV-008"]), "", "both")
+	assert_eq(_choose(s, 0, ["TV-008", "TV-009"]), "")
+	assert_eq(_choose(s, 0, ["TX-010", "TX-010", "TX-010"]), "")
+	assert_eq(s.player(0).hand.size(), 0)
+	assert_eq(s.hero(ALPHA).hp, 12)
+
+
+func test_too_few_cards_and_it_falls() -> void:
+	var s: GameState = _state()
+	s.hero(ALPHA).evolutions = PackedStringArray(["TV-073"])
+	s.hero(ALPHA).hp = 12
+	_hand(s, 0, ["TX-010", "TV-008"])
+	engine.hero_damage(s, s.hero(ALPHA), 3)
+	assert_true(s.hero(ALPHA).is_ko())
+	assert_eq(s.player(0).hand.size(), 0)
+	# A card that says KO is no DMG.
+	var t: GameState = _state(GameState.PHASE_PREROLL)
+	t.hero(ALPHA).evolutions = PackedStringArray(["TV-073"])
+	_put(t, BRAVO, 1, 14)
+	_hand(t, 0, ["TX-010", "TX-010", "TX-010"])
+	engine.ko_hero(t, t.hero(ALPHA))
+	assert_true(t.hero(ALPHA).is_ko())
+	assert_eq(t.player(0).hand.size(), 3)
+
+
+func test_ringed_out_by_its_own_card_gives_no_point() -> void:
+	var s: GameState = _state()
+	s.settings.win_rule = MatchSettings.WIN_POINTS
+	_battle(s)
+	assert_eq(_play(s, 0, "TV-074", ALPHA), "")
+	_fight(s)
+	assert_eq(s.hero(ALPHA).zone, HeroState.ZONE_STRIP)
+	assert_eq(s.points_of(1), 0)
+	assert_eq(s.pending.size(), 0)

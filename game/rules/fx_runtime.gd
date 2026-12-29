@@ -367,12 +367,18 @@ func _acting_hero(s: GameState, slot: int) -> String:
 	return acting[0].id if not acting.is_empty() else ""
 
 
+## equipment_saves: its Evolution went and it stays at 1 HP.
+const SAVED_BY_FORM: int = 2
+
+
 ## An Equipment on the hero that answers its KO, the one put on first: SAVE_KO EQUIPPED (1 HP, the Equipment goes to
 ## the graveyard) or LAST_STAND (0 HP, and the end of the turn is armed). The HP it stays at, -1 when none does.
 func equipment_saves(s: GameState, h: HeroState) -> int:
 	for src: Dictionary in sources(s):
 		var card: CardDef = src["card"]
-		if src["hero"] != h or not h.equipment.has(card.id):
+		# The Equipment it wears, or its Evolution ("If X would be KO'd, remove this Evolution and he stays at 1 HP").
+		var form: bool = engine.top_evolution(h) == card.id
+		if src["hero"] != h or not (form or h.equipment.has(card.id)):
 			continue
 		for e: FxEffect in card.effects_when("PASSIVE"):
 			if not cond_ok(s, _ctx_of(src), e):
@@ -382,6 +388,10 @@ func equipment_saves(s: GameState, h: HeroState) -> int:
 					var args: PackedStringArray = a["args"]
 					s.turn_mods.append({"kind": "last_stand", "hero": h.id, "reach": args[0].to_int(), "amount": args[1].to_int(), "card": card.id})
 					return 0
+				if str(a["verb"]) == "SAVE_KO" and ["EQUIPPED", "SELF"].has(str(a["target"])) and form:
+					h.hp = 1
+					engine.remove_evolution(s, h)
+					return SAVED_BY_FORM
 				if str(a["verb"]) == "SAVE_KO" and ["EQUIPPED", "SELF"].has(str(a["target"])):
 					h.equipment.remove_at(h.equipment.find(card.id))
 					if h.handed.has(card.id):
@@ -405,6 +415,32 @@ func save_from_ko(s: GameState, h: HeroState) -> bool:
 					if engine.discard_assist(s, JsonUtil.as_int(src["player"]), card.id, "saved a hero"):
 						return true
 	return false
+
+
+## The card in play by which DMG to `h` is paid from the hand (HAND_FIRST), or "".
+func hand_first(s: GameState, h: HeroState) -> String:
+	for src: Dictionary in sources(s):
+		if src["hero"] != h:
+			continue
+		var card: CardDef = src["card"]
+		for e: FxEffect in card.effects_when("PASSIVE"):
+			if e.has_verb("HAND_FIRST") and cond_ok(s, _ctx_of(src), e):
+				return card.id
+	return ""
+
+
+## Its player picks the n cards the hand pays with (at once when there is nothing to pick).
+func ask_hand_pays(s: GameState, h: HeroState, n: int, card: String) -> void:
+	run(s, {"player": h.owner, "hero": h.id, "card": card, "stage": ""}, FxEffect.parse_line("BATTLE: HAND_PAYS %d" % n))
+
+
+## How many cards of the hand are already owed that way, by choices not answered yet.
+func hand_owed(s: GameState, slot: int) -> int:
+	var owed: int = 0
+	for d: Dictionary in s.pending:
+		if str(d.get("why", "")) == "hand_pays" and JsonUtil.as_int(d.get("player", -1), -1) == slot:
+			owed += JsonUtil.as_int(d.get("min", 0))
+	return owed
 
 
 ## SHIELD: before a battle hit of `amount` is dealt to one of `targets`, each Assist of their player that may go to
@@ -2712,11 +2748,13 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			var answers: Array = engine.ko_reactions(s, falling)
 			if answers.is_empty():
 				return {}
-			ctx["react"] = answers
+			# Each with the hero it is played for: the falling one, or one that saves it (SAVE FRIENDLY).
+			ctx["react"] = answers.map(func(x: Array) -> Variant: return x[0])
+			ctx["react_by"] = answers.map(func(x: Array) -> Variant: return x[1])
 			var names: Array = ["Let %s fall" % engine.hero_name(falling)]
-			for cid: Variant in answers:
-				var rc: CardDef = engine.catalog.get_card(str(cid))
-				names.append("Play %s" % (rc.name if rc != null else str(cid)))
+			for x: Array in answers:
+				var saver: HeroState = s.hero(str(x[1]))
+				names.append("Play %s%s" % [_card_title(str(x[0])), " (%s)" % engine.hero_name(saver) if saver != falling else ""])
 			return {"player": falling.owner, "kind": "option", "hero": falling.id, "options": names,
 				"prompt": "%s would be KO'd" % engine.hero_name(falling)}
 		"DISCARD_PICK":
@@ -2872,6 +2910,12 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 					"fits": range(theirs_played.size()), "why": "undo", "prompt": "Which card goes into the graveyard"}
 			if _last_opp_card(s, ctx, args).is_empty():
 				return {"error": "no card of the opponent to undo"}
+		"HAND_PAYS":
+			var purse: PackedStringArray = s.player(player).hand
+			var bill: int = args[0].to_int()
+			if purse.size() > bill:
+				return {"player": player, "kind": "cards", "options": Array(purse), "min": bill, "max": bill, "why": "hand_pays",
+					"prompt": "Discard %d card%s in place of the DMG" % [bill, "" if bill == 1 else "s"]}
 		"RETRIEVE":
 			var returns: Array = _named_in_grave(s, player, args)
 			if returns.is_empty():
@@ -3567,7 +3611,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if picked <= 0 or picked > answers.size():
 				engine.fall(s, falling, by)
 				return ""
-			var why: String = engine.play_reaction(s, falling.owner, str(answers[picked - 1]), falling)
+			var savers: Array = JsonUtil.as_array(ctx.get("react_by", []))
+			var why: String = engine.play_reaction(s, falling.owner, str(answers[picked - 1]), s.hero(str(savers[picked - 1])) if picked <= savers.size() else falling, falling)
 			if not why.is_empty():
 				return why
 			# Saved (a form that stays at 0 HP), or the card did its thing and the hero falls; another such card
@@ -3939,7 +3984,20 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 		"KO_SEARCH":
 			s.turn_mods.append({"kind": "ko_search", "player": player, "args": Array(args), "card": ctx.get("card", "")})
 			return ""
-		"TARGET_BUFF", "MELTED":
+		"TARGET_BUFF", "MELTED", "HAND_FIRST":
+			return ""
+		"SAVE":
+			var held_up: HeroState = s.hero(engine.falling)
+			if held_up != null and not held_up.is_ko():
+				held_up.statuses.erase("dying")
+				held_up.hp = maxi(args[0].to_int(), 1)
+				engine.clamp_hp(s, held_up)
+				s.event("saved", {"hero": held_up.id, "by": "card", "card": ctx.get("card", ""), "hp": held_up.hp})
+			return ""
+		"HAND_PAYS":
+			var pays: PlayerState = s.player(player)
+			var paid: PackedStringArray = PackedStringArray(JsonUtil.as_array(answer) if answer != null else Array(pays.hand).slice(0, args[0].to_int()))
+			engine.discard_cards(s, player, paid, "hand_first")
 			return ""
 		"NEGATE_LAST":
 			var undone: Dictionary = {}
