@@ -75,7 +75,7 @@ const VERBS: Dictionary[String, Array] = {
 	"DISCHARGE": [true, 1],     # DISCHARGE <ME|OPP> <n>
 	"DRAW": [true, 1],          # DRAW <ME|OPP> <n> [PER <COUNTER> [arg]]
 	"DISCARD": [true, 1],       # DISCARD <ME|OPP> <n>  (that player picks)
-	"COST": [true, 1],          # COST <ME|OPP> <n> [{Trait}|PHASE]  (passive cost change)
+	"COST": [true, 1],          # COST <ME|OPP> <n|FREE> [{Trait}|PHASE] [COSTS_UPTO <n>] [NEXT] [OTHER]  (passive cost change; FREE NEXT OTHER: the next card in this battle for another hero than SELF is played without paying its cost)
 	"NO_CLAIM": [true, 0],      # NO_CLAIM <ME|OPP|hero group>  (no stage claim this turn: the player, or those heroes)
 	"ROLL_AGAIN": [false, 0],   # ROLL_AGAIN  (the activated hero rolls once more)
 	"REVERSE_ROLL": [false, 0], # REVERSE_ROLL  (the activated hero goes back to where the Roll phase found it)
@@ -104,7 +104,7 @@ const VERBS: Dictionary[String, Array] = {
 	"DRAIN_STAGE": [false, 1],  # DRAIN_STAGE <n|ALL>  (n of the opponents' Energy leaves the stage SELF stands on; ALL: all of it leaves every stage)
 	"REVEAL_STAGE": [false, 0], # REVEAL_STAGE  (a face-down stage of an opponent in SELF's range turns face up)
 	"CURSE_STAGE": [false, 0],  # CURSE_STAGE  (for the rest of the match no Battle Phase cards for opponents' heroes on the stage SELF stands on)
-	"NEGATE_LAST": [false, 0],  # NEGATE_LAST [{Tag}] [RANGE <n>] [COSTS_UPTO <n>] [TAKE]  (the last Battle Phase card an opponent played in this battle is undone; TAKE: SELF gets the Power of its stat box)
+	"NEGATE_LAST": [false, 0],  # NEGATE_LAST [{Tag}] [RANGE <n>] [COSTS_UPTO <n>] [TAKE] [PICK]  (PICK: any one of theirs in this battle, the player says which; else the last Battle Phase card an opponent played in this battle is undone; TAKE: SELF gets the Power of its stat box)
 	"REMOVE_ASSIST": [true, 0], # REMOVE_ASSIST OPP  (one of that player's Assists goes to their graveyard; the card's player picks)
 	"GAIN_ASSIST": [false, 0],  # GAIN_ASSIST  (the Assist the player removed this turn comes into play on their side)
 	"EQUIP_OTHER": [false, 0],  # EQUIP_OTHER [{Tag}]  (this Equipment goes on another friendly hero in SELF's range, one with the tag)
@@ -125,7 +125,7 @@ const VERBS: Dictionary[String, Array] = {
 	"RECYCLE_PICK": [true, 1],  # RECYCLE_PICK <p> <TOP|BOTTOM|SHUFFLE> {Tag}  (one card of a RECYCLE with a tag, picked by the player; written by the runtime)
 	"KO": [true, 0],            # KO <target> [HP <n>]  (that hero goes down; HP n: only one with n HP or less)
 	"HEAL_MOD": [true, 1],      # HEAL_MOD <target> <n> [BY]  (passive: those heroes heal n more; BY: heals from cards played for the source's hero)
-	"NEXT_CARD": [false, 3],    # NEXT_CARD {Tag} <STAT> <n>  (the next card with the tag the player plays this turn gives its hero that much more)
+	"NEXT_CARD": [false, 3],    # NEXT_CARD <ANY|{Tag}> <STAT> <n> [OTHER]  (the next card with the tag the player plays this turn gives its hero that much more; OTHER: the next card in this battle for another hero than SELF)
 	"WEAKEN_CARD": [false, 1],  # WEAKEN_CARD <n> [PER <COUNTER> [arg]]  (PLAYED: the card just played gives its hero up to n less Power)
 	"BOTTOM": [true, 1],        # BOTTOM <ME|OPP> <n>  (that player puts n cards from the hand on the bottom of the deck)
 	"REQUIRE": [false, 1],      # REQUIRE <COND> [args]  (the card is played only when the condition holds: "Play this card only if …")
@@ -202,7 +202,7 @@ const VERBS: Dictionary[String, Array] = {
 	"DRAW_PLAY": [false, 2],    # DRAW_PLAY {Tag} <n>  (draw 1 card; one with the tag may be played for n this turn)
 	"LAST_STAND": [false, 2],   # LAST_STAND <reach> <n>  (passive, Equipment: SELF would be KO'd: it stays at 0 HP until the End phase, then every other hero up to <reach> hexes away takes n DMG and SELF is KO'd)
 	"REBIRTH": [true, 0],       # REBIRTH <target>  (it loses this battle and would be KO'd: it stays at 1 HP and is at full HP at the end of the turn)
-	"SEARCH": [true, 1],        # SEARCH ME <ANY|{Tag}> [TYPE]  (one such card of the whole deck, or none, goes to the hand, shown to all; the deck is shuffled)
+	"SEARCH": [true, 1],        # SEARCH ME <ANY|{Tag}> [TYPE] [OF {Hero}] [FREE]  (one such card of the whole deck, or none, goes to the hand, shown to all; the deck is shuffled; OF: an Evolution of that hero; FREE: this turn it is played without paying its cost)
 	"ENERGY_NEEDS": [false, 1], # ENERGY_NEEDS <n>  (stage, passive: a player puts Energy into it only with n of its heroes on it)
 	"TO_HAND": [false, 1],      # TO_HAND {Name} [{Name} …]  (passive: those cards go back to the hand when they would go from play to the graveyard)
 	"GO_HOME": [true, 0],       # GO_HOME SELF  (to its start zone; no ring-out: nothing falls off it, no DMG, no point)
@@ -218,6 +218,17 @@ const VERBS: Dictionary[String, Array] = {
 	"DIG_TAKE": [false, 0],     # DIG_TAKE  (which of the cards shown by a DIG … SHOW_ANY goes to the hand; written by the runtime)
 	# DQ4 (2026-12-29), see docs/fx-keywords.md:
 	"DMG_CAP": [true, 1],       # DMG_CAP <target> <n>  (those heroes have n DMG at most until the end of the turn)
+	"SHOW_HAND": [true, 0],     # SHOW_HAND OPP | ENEMY  (that player shows the whole hand; ENEMY: names a hero wherever it is, and its player shows the cards that can be played for it)
+	"RETRIEVE": [false, 1],     # RETRIEVE {Name} [{Name} …]  (one card called that goes from the player's graveyard to the hand)
+	"GRAVE_EQUIP": [false, 0],  # GRAVE_EQUIP  (an Equipment from the player's graveyard goes on SELF without paying its cost)
+	"TAX": [true, 1],           # TAX <target> <n>  (the next Battle Phase card played for that hero this turn costs n more)
+	"UNDONE_BONUS": [false, 1], # UNDONE_BONUS <n>  (if an opponent undid a card the player played in this battle, SELF gets n times what it gave)
+	"TARGET_BUFF": [false, 2],  # TARGET_BUFF <STAT> <n>  (passive: a friendly hero that a card played for SELF picks gets that much this turn)
+	"STEAL_CORE": [true, 0],    # STEAL_CORE ENEMY [MAY]  (one Core of that hero goes to SELF)
+	"TAKE_CORE": [false, 1],    # TAKE_CORE <hero id>  (which Core of a STEAL_CORE; written by the runtime)
+	"MELTED": [false, 3],       # MELTED {Name} <STAT> <n>  (passive, Equipment: when the card called that puts this one into the graveyard, the hero it works for gets that much and that card goes to the graveyard)
+	"CLEAR_ASSISTS": [false, 0],# CLEAR_ASSISTS  (every Assist in play, all players', goes to the graveyard)
+	"KO_SEARCH": [false, 1],    # KO_SEARCH <ANY|{Tag}> [TYPE] [OF {Hero}]  (if an opponent's hero is KO'd this turn, once: a SEARCH ME)
 }
 ## A TOKEN is never made in the End phase (it would be gone at once) nor by a passive (GDD 10, 2026-11-14).
 const NO_TOKEN_WHENS: Array[String] = ["END", "PASSIVE"]

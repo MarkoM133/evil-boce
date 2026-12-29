@@ -1535,6 +1535,18 @@
       ],
       "text": "x",
       "fx": "PREROLL IF OPP_IN_RANGE 1 ONLY AND FULL_HP: DAMAGE ALL_ENEMY_IN_RANGE 2"
+    },
+    {
+      "id": "TG-018",
+      "name": "Found And Free",
+      "type": "Action",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "text": "x",
+      "fx": "PREROLL: SEARCH ME ANY FREE"
     }
   ]
 }

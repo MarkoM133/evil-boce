@@ -48,6 +48,33 @@ const CARDS: Array = [
 	{"id": "TV-035", "name": "Steady Step", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: STATUS EQUIPPED NO_MINES"},
 	{"id": "TV-036", "name": "Hold The Weak", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
 		"fx": "BATTLE IF WIN: STATUS ALL_ENEMY_IN_BATTLE STUN 2 HALF"},
+	# Cards and hands.
+	{"id": "TV-040", "name": "Lucky Find", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: SEARCH ME ANY FREE"},
+	{"id": "TV-041", "name": "Dear One", "type": "Action", "color": "Red", "cost": 6, "traits": ["General"], "fx": "PREROLL: HEAL SELF 1"},
+	{"id": "TV-042", "name": "Pouch", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "PREROLL ONCE OPTIONAL: PAY 2; RETRIEVE {Mend} {Bandage}"},
+	{"id": "TV-043", "name": "Old Armour", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: GRAVE_EQUIP"},
+	{"id": "TV-044", "name": "Open Book", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: SHOW_HAND OPP"},
+	{"id": "TV-045", "name": "Name One", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: SHOW_HAND ENEMY"},
+	{"id": "TV-046", "name": "Pass It On", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: NEXT_CARD ANY PWR 5000 OTHER"},
+	{"id": "TV-047", "name": "Your Turn", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE: COST ME FREE NEXT OTHER COSTS_UPTO 4"},
+	{"id": "TV-048", "name": "Heavy Air", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: TAX ENEMY 4"},
+	{"id": "TV-049", "name": "Blue Four", "type": "Action", "color": "Blue", "cost": 4, "traits": ["General"], "bonus": {"pwr": 1000}},
+	{"id": "TV-050", "name": "Blue Five", "type": "Action", "color": "Blue", "cost": 5, "traits": ["General"], "bonus": {"pwr": 1000}},
+	# What was played, and what is in play.
+	{"id": "TV-051", "name": "Snuffed Out", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE OPTIONAL IF ALLIES {Alpha}: SACRIFICE; NEGATE_LAST PICK"},
+	{"id": "TV-052", "name": "Not Over", "type": "Action", "color": "Red", "cost": 0, "traits": ["General"], "fx": "BATTLE: DISCARD ME 1; UNDONE_BONUS 2"},
+	{"id": "TV-053", "name": "Kind Heart", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: TARGET_BUFF PWR 2000"},
+	{"id": "TV-054", "name": "Helping Hand", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: HEAL FRIENDLY 1; BUFF LAST PWR 1000 TURN"},
+	{"id": "TV-055", "name": "Pickpocket", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF WIN: STEAL_CORE ENEMY MAY"},
+	{"id": "TV-056", "name": "Sweep", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PREROLL: CLEAR_ASSISTS"},
+	{"id": "TV-057", "name": "Hunt", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: KO_SEARCH EVOLUTION OF {Alpha}"},
+	{"id": "TV-058", "name": "Old Smith", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"],
+		"fx": "BATTLE IF WIN_FIRST: MELT {Ore}; BUFF SELF DMG 2 PER COUNT; TUCK 5"},
+	{"id": "TV-059", "name": "Master's Work", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General", "Ore"], "fx": "PASSIVE: MELTED {Old Smith} DMG 2"},
+	{"id": "TV-060", "name": "Plain Ore", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General", "Ore"]},
 ]
 
 
@@ -334,3 +361,221 @@ func test_only_heroes_at_half_are_held() -> void:
 	assert_eq(s.hero(ECHO).hp, 7)
 	assert_true(s.hero(FOXTROT).has_status("stun"))
 	assert_false(s.hero(ECHO).has_status("stun"))
+
+
+## Undoes the n-th card played in this battle.
+func _undo(s: GameState, n: int) -> void:
+	var x: Dictionary = JsonUtil.as_array(s.battles[0]["played"])[n]
+	engine.undo_card(s, x)
+
+
+# --- S2: cards, hands and what was played -------------------------------------------------------
+
+func test_a_card_searched_for_is_free_this_turn() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.player(0).deck = PackedStringArray(["TV-041", "TX-010"])
+	s.player(0).energy = 1
+	assert_eq(_play(s, 0, "TV-040", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["cards"]), ["TV-041", "TX-010"])
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(s.player(0).energy, 0)
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TV-041")), 0)
+	s.to_act = 0
+	assert_eq(engine.apply(s, Move.make(Move.PLAY_CARD, 0, {"card": "TV-041", "hero": ALPHA})), "")
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TV-041")), 6, "that one play only")
+
+
+func test_a_named_card_comes_back_from_the_graveyard() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.player(0).assists.append("TV-042")
+	assert_eq(engine.fx.usable_abilities(s, 0).filter(func(a: Dictionary) -> bool: return str(a["card"]) == "TV-042").size(), 0, "nothing to take")
+	s.player(0).graveyard = PackedStringArray(["TV-032", "TX-010", "TV-033", "TV-032"])
+	var a: Dictionary = engine.fx.usable_abilities(s, 0).filter(func(x: Dictionary) -> bool: return str(x["card"]) == "TV-042")[0]
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": a["hero"], "card": a["card"], "index": a["index"]})), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["options"]), ["TV-032", "TV-033"])
+	assert_eq(_choose(s, 0, "TV-033"), "")
+	assert_true(s.player(0).hand.has("TV-033"))
+	assert_eq(s.player(0).graveyard, PackedStringArray(["TV-032", "TX-010", "TV-032"]))
+	assert_eq(s.player(0).energy, 8)
+
+
+func test_an_equipment_out_of_the_graveyard() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	assert_ne(_play(s, 0, "TV-043", ALPHA), "")
+	s.player(0).graveyard = PackedStringArray(["TX-010", "TV-060", "TV-035"])
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-060"])
+	var had: int = s.player(0).energy
+	assert_eq(_play(s, 0, "TV-043", ALPHA), "")
+	assert_eq(s.hero(ALPHA).equipment, PackedStringArray(["TV-060", "TV-035"]), "it wears the other one already")
+	assert_eq(s.player(0).graveyard, PackedStringArray(["TX-010", "TV-060", "TV-043"]))
+	assert_eq(s.player(0).energy, had - 1)
+
+
+func test_a_hand_is_shown() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	_hand(s, 1, ["TV-008", "TV-009", "TV-008"])
+	assert_eq(_play(s, 0, "TV-044", ALPHA), "")
+	assert_eq(JsonUtil.as_array(_events(s, "hand_shown")[0]["cards"]), ["TV-008", "TV-009", "TV-008"])
+	# For a hero named, wherever it is: only what it could be given.
+	s.phase = GameState.PHASE_POSTROLL
+	assert_eq(_play(s, 0, "TV-045", ALPHA), "")
+	assert_true(JsonUtil.as_array(_ask(s)["options"]).has("p1:TB-003"), "in the start zone too")
+	assert_eq(_choose(s, 0, ECHO), "")
+	var told: Dictionary = _events(s, "hand_shown")[1]
+	assert_eq(JsonUtil.as_array(told["cards"]), ["TV-008", "TV-008"], "Echo is Red")
+	assert_eq(str(told["hero"]), ECHO)
+
+
+func test_the_next_card_for_another_hero_gives_more() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TV-046", ALPHA), "")
+	assert_eq(_play(s, 0, "TV-008", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 3000, "not for itself")
+	assert_eq(_play(s, 0, "TV-009", BRAVO), "")
+	assert_eq(engine.stat(s, s.hero(BRAVO), "pwr"), 9000)
+	assert_eq(_play(s, 0, "TV-009", BRAVO), "")
+	assert_eq(engine.stat(s, s.hero(BRAVO), "pwr"), 10000, "once")
+
+
+func test_the_next_card_for_another_hero_is_free() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TV-047", ALPHA), "")
+	assert_eq(_play(s, 0, "TV-008", ALPHA), "")
+	assert_eq(s.player(0).energy, 8, "its own cards cost")
+	assert_eq(_play(s, 0, "TV-050", BRAVO), "")
+	assert_eq(s.player(0).energy, 3, "more than 4")
+	assert_eq(_play(s, 0, "TV-049", BRAVO), "")
+	assert_eq(s.player(0).energy, 3)
+	assert_ne(_play(s, 0, "TV-049", BRAVO), "", "once")
+
+
+func test_undoing_the_card_takes_back_what_waits() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	assert_eq(_play(s, 0, "TV-047", ALPHA), "")
+	_undo(s, 0)
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TV-049"), s.hero(BRAVO)), 4)
+
+
+func test_the_first_battle_card_for_that_hero_costs_more() -> void:
+	var s: GameState = _state()
+	_near(s, ECHO, ALPHA, 0)
+	assert_eq(_play(s, 0, "TV-048", ALPHA), "")
+	assert_eq(engine.card_cost(s, s.player(1), catalog.get_card("TV-008"), s.hero(ECHO)), 1, "not in this phase")
+	_battle(s)
+	assert_eq(_play(s, 1, "TV-008", ECHO), "")
+	assert_eq(s.player(1).energy, 5)
+	assert_eq(_play(s, 1, "TV-008", ECHO), "")
+	assert_eq(s.player(1).energy, 4)
+
+
+func test_an_assist_given_up_undoes_any_card_of_the_battle() -> void:
+	var s: GameState = _state()
+	s.player(0).assists.append("TV-051")
+	_battle(s)
+	var mine: Callable = func() -> Array: return engine.fx.usable_abilities(s, 0).filter(func(x: Dictionary) -> bool: return str(x["card"]) == "TV-051")
+	s.to_act = 0
+	var none: Array = mine.call()
+	assert_eq(none.size(), 0)
+	assert_eq(_play(s, 1, "TV-008", ECHO), "")
+	assert_eq(_play(s, 1, "TV-001", ECHO), "")
+	s.to_act = 0
+	var can: Array = mine.call()
+	assert_eq(can.size(), 1)
+	assert_eq(engine.apply(s, Move.make(Move.USE_ABILITY, 0, {"hero": can[0]["hero"], "card": "TV-051", "index": can[0]["index"]})), "")
+	assert_eq(JsonUtil.as_array(_ask(s)["cards"]), ["TV-008", "TV-001"])
+	assert_eq(_choose(s, 0, 0), "")
+	assert_eq(engine.stat(s, s.hero(ECHO), "pwr"), 2000)
+	assert_eq(s.player(0).assists.size(), 0)
+	assert_true(s.player(0).graveyard.has("TV-051"))
+
+
+func test_twice_what_was_undone() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	_hand(s, 0, ["TX-010", "TX-010"])
+	assert_eq(_play(s, 0, "TV-052", ALPHA), "")
+	assert_eq(_choose(s, 0, "TX-010"), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 2000, "nothing was undone")
+	assert_eq(_play(s, 0, "TV-008", ALPHA), "")
+	_undo(s, 1)
+	assert_eq(_play(s, 0, "TV-052", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), 4000)
+
+
+func test_a_friend_it_picks_gets_more() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	_near(s, BRAVO, ALPHA, 1)
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-053"])
+	assert_eq(_play(s, 0, "TV-054", ALPHA), "")
+	assert_eq(engine.stat(s, s.hero(BRAVO), "pwr"), 6000)
+	assert_eq(_events(s, "fx_buff").filter(func(e: Dictionary) -> bool: return str(e["card"]) == "TV-053").size(), 1, "once for a card")
+
+
+func test_a_core_changes_hands() -> void:
+	for take: bool in [true, false]:
+		var s: GameState = _state()
+		_battle(s, PackedStringArray([FOXTROT]))
+		for i: int in 2:
+			var c := CoreState.new()
+			c.id = "core:%d" % i
+			c.place = CoreState.ON_HERO
+			c.holder = ECHO
+			s.cores.append(c)
+			s.hero(ECHO).cores.append(c.id)
+		assert_eq(_play(s, 0, "TV-055", ALPHA), "")
+		_stronger(s, ALPHA, 9000)
+		_fight(s, null, true)
+		assert_eq(JsonUtil.as_array(_ask(s)["options"]), [ECHO, ALPHA], "Foxtrot has none; its own hero is no")
+		assert_eq(_choose(s, 0, ECHO if take else ALPHA), "")
+		if take:
+			assert_eq(JsonUtil.as_array(_ask(s)["options"]).size(), 2)
+			assert_eq(_choose(s, 0, "core:1"), "")
+		assert_eq(s.hero(ALPHA).cores.has("core:1"), take)
+		assert_eq(s.hero(ECHO).cores.has("core:1"), not take)
+
+
+func test_all_assists_go() -> void:
+	var s: GameState = _state(GameState.PHASE_PREROLL)
+	s.player(0).assists = PackedStringArray(["TV-022", "TV-007"])
+	s.player(1).assists = PackedStringArray(["TV-022"])
+	assert_eq(_play(s, 0, "TV-056", ALPHA), "")
+	assert_eq(s.player(0).assists.size() + s.player(1).assists.size(), 0)
+	assert_eq(s.player(1).graveyard, PackedStringArray(["TV-022"]))
+
+
+func test_a_ko_brings_an_evolution() -> void:
+	var s: GameState = _state()
+	s.hero(ECHO).hp = 1
+	s.player(0).deck = PackedStringArray(["TX-010", "TA-012", "TB-012"])
+	_battle(s)
+	# Another battle waits, so the turn is not over yet.
+	_put(s, CHARLIE, 2, 14)
+	_near(s, "p1:TB-003", CHARLIE, 0)
+	s.battles.append({"heroes": [CHARLIE, "p1:TB-003"], "resolved": false})
+	assert_eq(_play(s, 0, "TV-057", ALPHA), "")
+	_stronger(s, ALPHA)
+	_fight(s, null, true)
+	assert_eq(str(_ask(s).get("why", "")), "search")
+	assert_eq(JsonUtil.as_array(_ask(s)["cards"]), ["TA-012"], "Alpha's only")
+	assert_eq(_choose(s, 0, 1), "")
+	assert_true(s.player(0).hand.has("TA-012"))
+	assert_eq(s.triggers.size(), 0)
+
+
+func test_a_card_that_says_more_when_it_is_melted() -> void:
+	var s: GameState = _state()
+	s.player(0).assists.append("TV-058")
+	s.hero(ALPHA).equipment = PackedStringArray(["TV-059", "TV-060"])
+	_battle(s)
+	_stronger(s, ALPHA)
+	_fight(s, null, true)
+	assert_eq(JsonUtil.as_array(_ask(s)["adds"]), [4, 2])
+	assert_eq(_choose(s, 0, 1), "")
+	assert_eq(_choose(s, 0, 0), "", "Done")
+	_fight(s)
+	assert_eq(s.hero(ECHO).hp, 3, "3 + 2 + 2")
+	assert_true(s.player(0).graveyard.has("TV-058"), "not back into the deck")
+	assert_eq(s.player(0).assists.size(), 0)

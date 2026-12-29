@@ -58,6 +58,8 @@ var _mine_hold: int = 0
 var quiet: bool = false
 ## While true, the DMG being dealt is one given back (HIT_BACK).
 var _returning: bool = false
+## The hero an Equipment being played was handed on to (EQUIP_OTHER), until the play is noted.
+var _aimed: String = ""
 ## Meals their cook touched in the roll being applied: core id -> [the hero the table saw get it].
 var _served: Dictionary = {}
 ## The heroes thrown in the roll being applied. One of them that leaves the map before the roll is over missed: its
@@ -1355,6 +1357,22 @@ func _evolve(s: GameState, target: HeroState, card: CardDef) -> void:
 		s.event("evolved", {"card": card.id, "hero": target.id, "level": card.evo})
 	_resize(s, target)
 	_drop_unfit_equipment(s, target)
+
+
+## GRAVE_EQUIP: an Equipment out of its player's graveyard goes on the hero without paying its cost ("" when it did).
+func equip_from_grave(s: GameState, h: HeroState, cid: String) -> String:
+	var p: PlayerState = s.player(h.owner)
+	var at: int = p.graveyard.rfind(cid)
+	if at < 0:
+		return "that card is not in your graveyard"
+	# As a card played for nothing: through the hand, so all that is asked of an Equipment is asked here too.
+	p.graveyard.remove_at(at)
+	p.hand.append(cid)
+	var err: String = play_free(s, h.owner, cid, h)
+	if not err.is_empty():
+		p.hand.remove_at(p.hand.rfind(cid))
+		p.graveyard.insert(at, cid)
+	return err
 
 
 ## GRAVE_EVO: an Evolution out of the graveyard goes on the hero. It is not played: nothing is paid, and nothing that
@@ -3655,6 +3673,20 @@ func hand_over(s: GameState, from: HeroState, to: HeroState, card: String) -> vo
 		_resize(s, h)
 
 
+## One Core of a hero goes to another hero ("move 1 Core from an Opponent's Hero to your Hero").
+func move_core_to(s: GameState, from: HeroState, to: HeroState, cid: String, card: String = "") -> void:
+	var c: CoreState = s.core(cid)
+	if c == null or not from.cores.has(cid):
+		return
+	from.cores.remove_at(from.cores.find(cid))
+	c.holder = to.id
+	to.cores.append(cid)
+	s.event("core_taken", {"from": from.id, "to": to.id, "core": cid, "kind": c.kind, "card": card})
+	for h: HeroState in [from, to]:
+		clamp_hp(s, h)
+		_resize(s, h)
+
+
 ## One Core of the hero goes, as when it is KO'd: back on the table, or to its player with worn cores.
 func let_core_go(s: GameState, h: HeroState, cid: String) -> void:
 	var c: CoreState = s.core(cid)
@@ -3938,6 +3970,12 @@ func knock_out(s: GameState, h: HeroState) -> void:
 		fell["cores"] = held
 	s.event("ko", fell)
 	_release_stunned_by(s, h)
+	# "If you KO an Opponent's Hero this turn, search your deck …": asked once what is under way is over.
+	for i: int in range(s.turn_mods.size() - 1, -1, -1):
+		var m: Dictionary = s.turn_mods[i]
+		if str(m.get("kind", "")) == "ko_search" and s.team_of(JsonUtil.as_int(m.get("player", -1), -1)) != s.team_of(h.owner):
+			s.turn_mods.remove_at(i)
+			s.triggers.append({"when": "KO_SEARCH", "player": m["player"], "args": m["args"], "card": m.get("card", "")})
 	# Points: every KO is worth its points to the other side, whoever's doing it was (its own card's, a mine's).
 	# A ring-out and a KO at once count as the KO alone: the ring-out's point is no longer asked about.
 	if s.settings.points():
@@ -6398,6 +6436,8 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			trade_card = ""
 			_take_from_hand(p, cid)
 			takes.equipment.append(cid)
+			if takes != target:
+				_aimed = takes.id
 			s.event("equipped", {"card": cid, "hero": takes.id})
 			# An Equipment may weigh (WGT): the hero's size follows.
 			_resize(s, takes)
@@ -6477,6 +6517,11 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 	if not waived.is_empty():
 		played["waived"] = Array(waived)
 	s.turn_plays.append(played)
+	# "Whenever X targets another friendly Hero with a card": an Equipment X hands on counts too.
+	if not _aimed.is_empty():
+		var at_hero: HeroState = s.hero(_aimed)
+		_aimed = ""
+		fx.note_aimed(s, target, at_hero, cid)
 	_run_play_effects(s, slot, target, card)
 	# Cards in play that watch for a card being played ("Whenever you play a {Fire} card, …").
 	fx.on_card_played(s, slot, card, target, {"hp_before": hp_before, "pwr_gain": _bonus_pwr(target) - gain_before, "hp_cost": hp_cost}, watchers)
@@ -6508,7 +6553,7 @@ static func _bonus_diff(now: Dictionary, was: Dictionary) -> Dictionary:
 
 
 ## Things a Battle Phase card waits for in its battle: gone when the card is undone.
-const WAITING_MODS: Array[String] = ["rebirth", "hit_back", "mark_hitters"]
+const WAITING_MODS: Array[String] = ["rebirth", "hit_back", "mark_hitters", "next_card", "cost"]
 
 
 ## A card played in this battle is undone (Marko 2026-11-22): it loses the stats it gave and its effects that still
@@ -7139,6 +7184,9 @@ func card_cost(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 
 ## What `card` costs with its own bonus (`own`) and these changes to its price (FxRuntime.cost_uses).
 func _price_with(card: CardDef, own: int, uses: Array[Dictionary]) -> int:
+	# "Without paying its cost."
+	if uses.any(func(u: Dictionary) -> bool: return JsonUtil.as_bool(u.get("free", false))):
+		return 0
 	var mod: int = own
 	var set_to: int = -1
 	for u: Dictionary in uses:

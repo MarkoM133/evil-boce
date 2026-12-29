@@ -477,7 +477,7 @@ func on_card_played(s: GameState, slot: int, card: CardDef, target: HeroState, i
 	var left: Array[Dictionary] = []
 	for m: Dictionary in s.turn_mods:
 		if str(m.get("kind", "")) != "next_card" or JsonUtil.as_int(m.get("player", -1)) != slot or JsonUtil.as_int(m.get("play", 0)) >= plays \
-				or target == null or not card.has_trait(str(m.get("tag", ""))):
+				or target == null or (str(m.get("tag", "")) != "ANY" and not card.has_trait(str(m.get("tag", "")))) or not _still_for(s, m, target):
 			left.append(m)
 			continue
 		target.add_bonus(target.phase_bonus, str(m.get("stat", "pwr")), JsonUtil.as_int(m.get("amount", 0)))
@@ -719,6 +719,94 @@ func _last_opp_card(s: GameState, ctx: Dictionary, args: PackedStringArray) -> D
 			continue
 		return x if _undoable(s, x, c, args) else {}
 	return {}
+
+
+## Every Battle Phase card of an opponent in this battle that can still be undone (NEGATE_LAST … PICK), oldest first.
+func _opp_cards(s: GameState, ctx: Dictionary, args: PackedStringArray) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
+		return out
+	for x: Dictionary in JsonUtil.as_array(s.battles[s.battle_index].get("played", [])):
+		var c: CardDef = engine.catalog.get_card(str(x.get("card", "")))
+		if c != null and c.type == "Action" and s.team_of(JsonUtil.as_int(x.get("player", 0))) != s.team_of(JsonUtil.as_int(ctx.get("player", 0))) and _undoable(s, x, c, args):
+			out.append(x)
+	return out
+
+
+## The last card `slot` played in this battle that an opponent undid.
+func _undone_card(s: GameState, slot: int) -> Dictionary:
+	if s.phase != GameState.PHASE_BATTLE or s.battle_index < 0 or s.battle_index >= s.battles.size():
+		return {}
+	var played: Array = JsonUtil.as_array(s.battles[s.battle_index].get("played", []))
+	for i: int in range(played.size() - 1, -1, -1):
+		var x: Dictionary = played[i]
+		if JsonUtil.as_int(x.get("player", -1), -1) == slot and JsonUtil.as_bool(x.get("negated", false)):
+			return x
+	return {}
+
+
+## What the cards in play add for a friendly hero that a card played for `by` picks (TARGET_BUFF): once for a card.
+func note_aimed(s: GameState, by: HeroState, at: HeroState, cid: String) -> void:
+	if by == null or at == null or at == by or not s.same_team(by, at) or s.turn_plays.is_empty():
+		return
+	var play: Dictionary = s.turn_plays[-1]
+	var aimed: Array = JsonUtil.as_array(play.get("aimed", []))
+	if str(play.get("card", "")) != cid or str(play.get("hero", "")) != by.id or aimed.has(at.id):
+		return
+	for src: Dictionary in sources(s):
+		if src["hero"] != by:
+			continue
+		var from: CardDef = src["card"]
+		for e: FxEffect in from.effects_when("PASSIVE"):
+			for a: Dictionary in e.actions:
+				if str(a["verb"]) != "TARGET_BUFF" or not cond_ok(s, _ctx_of(src), e):
+					continue
+				var args: PackedStringArray = a["args"]
+				at.add_bonus(at.turn_bonus, args[0].to_lower(), args[1].to_int())
+				s.event("fx_buff", {"hero": at.id, "card": from.id, "stat": args[0], "amount": args[1].to_int()})
+				aimed.append(at.id)
+	play["aimed"] = aimed
+
+
+## The cards in `slot`'s hand that can be played for `h` (its colour and first tag; what they cost and when is not asked).
+func hand_for(s: GameState, slot: int, h: HeroState) -> Array:
+	var out: Array = []
+	for cid: String in s.player(slot).hand:
+		var c: CardDef = engine.catalog.get_card(cid)
+		if c == null or not engine.plays_for(s, c, h) or (c.type == "Evolution" and engine.catalog.get_card(h.card_id).name != c.hero):
+			continue
+		var v: Dictionary = FirstTag.play_verdict(engine.catalog, c, engine.catalog.get_card(h.card_id), engine.stat_card(h), engine.gained_tags(s, h))
+		if JsonUtil.as_bool(v["ok"]):
+			out.append(cid)
+	return out
+
+
+## The Equipment in `slot`'s graveyard that can go on `h` now.
+func _grave_equipment(s: GameState, slot: int, h: HeroState) -> Array:
+	var out: Array = []
+	if h == null:
+		return out
+	for cid: String in s.player(slot).graveyard:
+		var c: CardDef = engine.catalog.get_card(cid)
+		if c == null or c.type != "Equipment" or out.has(cid):
+			continue
+		var copy: GameState = GameState.from_dict(s.to_dict())
+		if engine.equip_from_grave(copy, copy.hero(h.id), cid).is_empty():
+			out.append(cid)
+	return out
+
+
+## What the Equipment `cid` adds when the card `by` puts it into the graveyard (MELTED {Name} <STAT> <n>), as [stat, n];
+## empty when it says nothing about it.
+func _melted_word(cid: String, by: CardDef) -> Array:
+	var c: CardDef = engine.catalog.get_card(cid)
+	if c != null:
+		for e: FxEffect in c.effects_when("PASSIVE"):
+			for a: Dictionary in e.actions:
+				var args: PackedStringArray = a["args"]
+				if str(a["verb"]) == "MELTED" and _named(by, args[0]):
+					return [args[1].to_lower(), args[2].to_int()]
+	return []
 
 
 ## Is the played card `x` still counting, and the kind the words ask for?
@@ -1019,7 +1107,8 @@ func _melt_hit(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, ore: A
 		wearer.equipment.remove_at(wearer.equipment.find(str(pair[1])))
 		var without: int = engine.stat(s, me, "dmg")
 		wearer.equipment = worn
-		adds.append(each * _melt_worth(str(pair[1]), args) + without - bare)
+		var word: Array = _melted_word(str(pair[1]), engine.catalog.get_card(str(ctx.get("card", ""))))
+		adds.append(each * _melt_worth(str(pair[1]), args) + without - bare + (JsonUtil.as_int(word[1]) if not word.is_empty() and str(word[0]) == "dmg" else 0))
 	return {"hit": bare + each * JsonUtil.as_int(ctx.get("count", 0)), "adds": adds}
 
 
@@ -1551,6 +1640,11 @@ func fire_triggers(s: GameState) -> void:
 			var back: Dictionary = s.triggers[0]
 			s.triggers.pop_front()
 			engine.return_hit(s, back)
+		elif str(s.triggers[0].get("when", "")) == "KO_SEARCH":
+			var due: Dictionary = s.triggers[0]
+			s.triggers.pop_front()
+			var look: FxEffect = FxEffect.parse_line("BATTLE: SEARCH ME " + " ".join(JsonUtil.as_strings(due.get("args", []))))
+			run(s, {"player": due["player"], "hero": "", "card": due.get("card", ""), "stage": ""}, look)
 		elif not _fire_next(s, s.triggers[0]):
 			s.triggers.pop_front()
 
@@ -1884,7 +1978,8 @@ func walk_reach(s: GameState, h: HeroState) -> int:
 func cost_mod(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = null) -> int:
 	var total: int = 0
 	for u: Dictionary in cost_uses(s, p, card, hero):
-		total += JsonUtil.as_int(u.get("amount", 0))
+		# A free card beats any discount.
+		total += -100 if JsonUtil.as_bool(u.get("free", false)) else JsonUtil.as_int(u.get("amount", 0))
 	return total
 
 
@@ -1933,10 +2028,14 @@ func cost_uses(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 		# For the one card just drawn (DRAW_PLAY).
 		if m.has("only") and str(m["only"]) != card.id:
 			continue
+		if not _still_for(s, m, hero):
+			continue
 		var m_args: PackedStringArray = JsonUtil.as_strings(m.get("args", []))
 		if not _cost_fits(s, p.slot, m_args, card, hero, null):
 			continue
 		var use: Dictionary = {"set": JsonUtil.as_int(m.get("set", 1))} if str(m.get("kind", "")) == "set_cost" else {"amount": JsonUtil.as_int(m.get("amount", 0))}
+		if JsonUtil.as_bool(m.get("free", false)):
+			use = {"amount": 0, "free": true, "mod": m}
 		if m_args.has("NEXT") or use.has("set"):
 			use["mod"] = m
 		out.append(use)
@@ -1947,6 +2046,30 @@ func cost_uses(s: GameState, p: PlayerState, card: CardDef, hero: HeroState = nu
 		if _cost_fits(s, p.slot, JsonUtil.as_strings(m.get("args", [])), card, hero, null):
 			out.append({"amount": JsonUtil.as_int(m.get("amount", 0)), "lasting": m})
 	return out
+
+
+## The marks of what waits for the next card in this battle for another hero than `me`; `hero` ties it to the card that
+## set it, so undoing that card takes it back (RulesEngine.WAITING_MODS).
+func _for_another(s: GameState, me: HeroState) -> Dictionary:
+	var id: String = me.id if me != null else ""
+	return {"not_hero": id, "hero": id, "battle": s.battle_index}
+
+
+## The cards in the player's graveyard called one of these names, each once.
+func _named_in_grave(s: GameState, slot: int, names: PackedStringArray) -> Array:
+	var out: Array = []
+	for cid: String in s.player(slot).graveyard:
+		if not out.has(cid) and Array(names).any(func(n: String) -> bool: return _named(engine.catalog.get_card(cid), n)):
+			out.append(cid)
+	return out
+
+
+## Is what waits for a later card (NEXT_CARD, COST … NEXT, TAX) for a card played for `hero` now? OTHER: in the same
+## battle, for another hero than the one that set it; TAX: for that hero alone.
+func _still_for(s: GameState, m: Dictionary, hero: HeroState) -> bool:
+	if m.has("not_hero") and (hero == null or hero.id == str(m["not_hero"]) or s.phase != GameState.PHASE_BATTLE or JsonUtil.as_int(m.get("battle", -1), -1) != s.battle_index):
+		return false
+	return not m.has("for_hero") or (hero != null and hero.id == str(m["for_hero"]))
 
 
 ## The card was played and paid for: what its price used up is gone (`uses` as cost_uses gave them before).
@@ -2045,6 +2168,14 @@ static func _cost_filter_ok(args: PackedStringArray, card: CardDef, for_source: 
 		elif f == "COSTS":
 			i += 1
 			if i >= args.size() or card.cost != args[i].to_int():
+				return false
+		elif f == "COSTS_UPTO":
+			i += 1
+			if i >= args.size() or card.cost > args[i].to_int():
+				return false
+		elif f == "OF":
+			i += 1
+			if i >= args.size() or FirstTag.norm(card.hero) != FirstTag.norm(args[i].trim_prefix("{").trim_suffix("}")):
 				return false
 		elif FxEffect.TYPE_WORDS.has(f):
 			if card.type.to_upper() != f:
@@ -2234,6 +2365,10 @@ func run(s: GameState, ctx: Dictionary, e: FxEffect, start: int = 0, chosen: Dic
 			if ctx.has("told"):
 				s.event("triggered", JsonUtil.as_dict(ctx["told"]))
 				ctx.erase("told")
+		if ["FRIENDLY", "SELF_OR_FRIENDLY"].has(str(a["target"])):
+			var by: HeroState = s.hero(str(ctx.get("hero", "")))
+			for h: HeroState in _targets(s, ctx, e, str(a["target"]), answer, str(a["verb"])):
+				note_aimed(s, by, h, str(ctx.get("card", "")))
 		var err: String = _do(s, ctx, e, a, answer)
 		if not err.is_empty():
 			return err
@@ -2726,8 +2861,33 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if hidden.size() > 1:
 				return {"player": player, "kind": "hex", "options": hidden, "prompt": "Which stage"}
 		"NEGATE_LAST":
+			if args.has("PICK"):
+				var theirs_played: Array[Dictionary] = _opp_cards(s, ctx, args)
+				if theirs_played.is_empty():
+					return {"error": "no card of the opponent to undo"}
+				if theirs_played.size() == 1:
+					return {}
+				return {"player": player, "kind": "option", "cards": theirs_played.map(func(x: Dictionary) -> Variant: return x["card"]),
+					"options": theirs_played.map(func(x: Dictionary) -> Variant: return "%s (%s)" % [_card_title(str(x["card"])), engine.hero_name(s.hero(str(x["hero"])))]),
+					"fits": range(theirs_played.size()), "why": "undo", "prompt": "Which card goes into the graveyard"}
 			if _last_opp_card(s, ctx, args).is_empty():
 				return {"error": "no card of the opponent to undo"}
+		"RETRIEVE":
+			var returns: Array = _named_in_grave(s, player, args)
+			if returns.is_empty():
+				return {"error": "no such card in your graveyard"}
+			if returns.size() > 1:
+				return {"player": player, "kind": "card", "options": returns, "prompt": "Which card goes to your hand"}
+		"GRAVE_EQUIP":
+			var gear: Array = _grave_equipment(s, player, me)
+			if gear.is_empty():
+				return {"error": "no Equipment in your graveyard that can go on it"}
+			if gear.size() > 1:
+				return {"player": player, "kind": "card", "options": gear, "prompt": "Which Equipment"}
+		"TAKE_CORE":
+			var robbed: HeroState = s.hero(args[0])
+			if robbed != null and robbed.cores.size() > 1:
+				return {"player": player, "kind": "core", "options": Array(robbed.cores), "why": "take", "hero": robbed.id, "prompt": "Which Core"}
 		"REMOVE_ASSIST":
 			var theirs: PackedStringArray = s.player(engine.other_slot(s, player)).assists
 			if theirs.is_empty():
@@ -2801,7 +2961,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 			if not can_pay:
 				return {"error": "no hero can pay %s HP" % args[0]}
 		"DAMAGE", "HEAL", "KNOCKBACK", "STATUS", "REMOVE_EVO", "BUFF", "DAMAGE_MOD", "KO", "GAIN_TAG", "RETURN_LATER", \
-				"INFECT", "SLOW", "KICK", "REWIND", "CLEANSE", "SLEEP", "GRUDGE", "COPY_STATS", "REMOVE_EQUIP", "COPY_ABILITY", "SET_HP_LATER", "DMG_CAP":
+				"INFECT", "SLOW", "KICK", "REWIND", "CLEANSE", "SLEEP", "GRUDGE", "COPY_STATS", "REMOVE_EQUIP", "COPY_ABILITY", "SET_HP_LATER", "DMG_CAP", "TAX", "STEAL_CORE", "SHOW_HAND":
 			if FxEffect.PICKED_TARGETS.has(target):
 				var options: Array = _hero_options(s, ctx, e, target, verb)
 				if options.is_empty():
@@ -2895,7 +3055,7 @@ func _needed_choice(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, a
 					bars[i + 1] = "%s: %+d DMG" % [bars[i + 1], hit["adds"][i]]
 			return asks
 		"TUCK":
-			if not s.player(player).assists.has(str(ctx.get("card", ""))):
+			if not ctx.has("spent") and not s.player(player).assists.has(str(ctx.get("card", ""))):
 				return {"error": "that card is not in play"}
 		"DISCARD_FOR_LAST":
 			var undo: Dictionary = _last_opp_card(s, ctx, PackedStringArray())
@@ -3183,6 +3343,9 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 				seeker.deck.remove_at(seeker.deck.find(got))
 				seeker.hand.append(got)
 				s.event("card_shown", {"player": player, "card": got, "cost": engine.catalog.get_card(got).cost, "found": true})
+				# "You may play it this turn without paying its cost."
+				if args.has("FREE"):
+					s.turn_mods.append({"kind": "cost", "player": player, "free": true, "args": ["0"], "only": got, "card": ctx.get("card", "")})
 			var left: PackedStringArray = seeker.deck
 			engine.shuffle(s, left)
 			seeker.deck = left
@@ -3321,6 +3484,14 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			# A card with the second tag counts twice.
 			ctx["count"] = JsonUtil.as_int(ctx.get("count", 0)) + _melt_worth(str(gone[1]), args)
 			ctx["melted"] = true
+			# "If X puts this into the graveyard, your Hero gets … and X goes to the graveyard."
+			var word: Array = _melted_word(str(gone[1]), engine.catalog.get_card(str(ctx.get("card", ""))))
+			if not word.is_empty():
+				if me != null:
+					me.add_bonus(me.phase_bonus, str(word[0]), JsonUtil.as_int(word[1]))
+					s.event("fx_buff", {"hero": me.id, "card": gone[1], "stat": str(word[0]).to_upper(), "amount": word[1]})
+				if engine.discard_assist(s, player, str(ctx.get("card", "")), "melted"):
+					ctx["spent"] = true
 			return _hand_on(s, ctx, e, a, [a])
 		"DISCARD_PART":
 			for part: String in args:
@@ -3336,6 +3507,8 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			var tp: PlayerState = s.player(player)
 			var tucked: String = str(ctx.get("card", ""))
 			var at_assist: int = tp.assists.find(tucked)
+			if at_assist < 0 and ctx.has("spent"):
+				return ""
 			if at_assist < 0:
 				return "that card is not in play"
 			tp.assists.remove_at(at_assist)
@@ -3698,8 +3871,84 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if hidden.is_empty():
 				return "no face-down stage in range"
 			engine.reveal_stage(s, s.stage_at(JsonUtil.as_hex(answer if answer != null else hidden[0])), me)
+		"SHOW_HAND":
+			var shows: int = engine.other_slot(s, player)
+			var open_hand: Array = []
+			var named: String = ""
+			if target == "OPP":
+				open_hand = Array(s.player(shows).hand)
+			else:
+				for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+					shows = h.owner
+					named = h.id
+					open_hand = hand_for(s, h.owner, h)
+			s.event("hand_shown", {"player": shows, "hero": named, "cards": open_hand, "card": ctx.get("card", "")})
+			return ""
+		"RETRIEVE":
+			var returns: Array = _named_in_grave(s, player, args)
+			var back_id: String = str(answer) if answer != null else (str(returns[0]) if not returns.is_empty() else "")
+			var rp: PlayerState = s.player(player)
+			if not rp.graveyard.has(back_id):
+				return "no such card in your graveyard"
+			rp.graveyard.remove_at(rp.graveyard.rfind(back_id))
+			rp.hand.append(back_id)
+			s.event("back_to_hand", {"player": player, "card": back_id, "from": "graveyard"})
+			return ""
+		"GRAVE_EQUIP":
+			var gear: Array = _grave_equipment(s, player, me)
+			if gear.is_empty():
+				return "no Equipment in your graveyard that can go on it"
+			return engine.equip_from_grave(s, me, str(answer) if answer != null else str(gear[0]))
+		"TAX":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				s.turn_mods.append({"kind": "cost", "player": h.owner, "amount": args[0].to_int(), "args": [args[0], "NEXT", "IN", "BATTLE"], "for_hero": h.id,
+					"card": ctx.get("card", "")})
+				s.event("taxed", {"hero": h.id, "amount": args[0].to_int(), "card": ctx.get("card", "")})
+			return ""
+		"UNDONE_BONUS":
+			var lost_card: Dictionary = _undone_card(s, player)
+			if lost_card.is_empty() or me == null:
+				return ""
+			var gave: Dictionary = {}
+			for part: String in ["gave_phase", "gave_turn"]:
+				var had: Dictionary = JsonUtil.as_dict(lost_card.get(part, {}))
+				for k: Variant in had:
+					gave[k] = JsonUtil.as_int(gave.get(k, 0)) + JsonUtil.as_int(had[k]) * args[0].to_int()
+			for k: Variant in gave:
+				me.add_bonus(me.phase_bonus, str(k), JsonUtil.as_int(gave[k]))
+			s.event("undone_bonus", {"hero": me.id, "from": lost_card.get("card", ""), "card": ctx.get("card", ""), "bonus": gave})
+			return ""
+		"STEAL_CORE":
+			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
+				if me != null and not h.cores.is_empty():
+					return _hand_on(s, ctx, e, a, [{"verb": "TAKE_CORE", "target": "", "args": PackedStringArray([h.id])}])
+			return ""
+		"TAKE_CORE":
+			var robbed: HeroState = s.hero(args[0])
+			if me == null or robbed == null or robbed.cores.is_empty():
+				return ""
+			engine.move_core_to(s, robbed, me, str(answer) if answer != null else robbed.cores[0], str(ctx.get("card", "")))
+			if me.cores.size() > s.settings.core_cap():
+				return _hand_on(s, ctx, e, a, [{"verb": "LET_CORE_GO", "target": "", "args": PackedStringArray([me.id])}])
+			return ""
+		"CLEAR_ASSISTS":
+			for who: PlayerState in s.players:
+				for cid: String in who.assists.duplicate():
+					engine.discard_assist(s, who.slot, cid, "removed")
+			return ""
+		"KO_SEARCH":
+			s.turn_mods.append({"kind": "ko_search", "player": player, "args": Array(args), "card": ctx.get("card", "")})
+			return ""
+		"TARGET_BUFF", "MELTED":
+			return ""
 		"NEGATE_LAST":
-			var undone: Dictionary = _last_opp_card(s, ctx, args)
+			var undone: Dictionary = {}
+			if args.has("PICK"):
+				var could: Array[Dictionary] = _opp_cards(s, ctx, args)
+				var at_card: int = JsonUtil.as_int(answer, 0)
+				undone = could[at_card] if at_card >= 0 and at_card < could.size() else {}
+			else:
+				undone = _last_opp_card(s, ctx, args)
 			if undone.is_empty():
 				return "no card of the opponent to undo"
 			engine.undo_card(s, undone)
@@ -3838,8 +4087,11 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			for h: HeroState in _targets(s, ctx, e, target, answer):
 				engine.ko_hero(s, h, me.id if me != null else "", str(ctx.get("card", "")))
 		"NEXT_CARD":
-			s.turn_mods.append({"kind": "next_card", "player": player, "tag": args[0].trim_prefix("{").trim_suffix("}"),
-				"stat": args[1].to_lower(), "amount": args[2].to_int(), "play": s.turn_plays.size(), "card": ctx.get("card", "")})
+			var waits: Dictionary = {"kind": "next_card", "player": player, "tag": args[0].trim_prefix("{").trim_suffix("}"),
+				"stat": args[1].to_lower(), "amount": args[2].to_int(), "play": s.turn_plays.size(), "card": ctx.get("card", "")}
+			if args.has("OTHER"):
+				waits.merge(_for_another(s, me))
+			s.turn_mods.append(waits)
 		"WEAKEN_CARD":
 			# The card just played gives its hero up to n less Power, never less than nothing; with PER, n for each
 			# (PER GRAVE {Tag} 4: each 4 such cards in the graveyard of the effect's own player).
@@ -4237,7 +4489,12 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			if e.when == "PASSIVE":
 				return ""
 			var who: int = player if target == "ME" else engine.other_slot(s, player)
-			s.turn_mods.append({"kind": "cost", "player": who, "amount": args[0].to_int(), "args": Array(args)})
+			var price: Dictionary = {"kind": "cost", "player": who, "amount": args[0].to_int(), "args": Array(args), "card": ctx.get("card", "")}
+			if args[0] == "FREE":
+				price["free"] = true
+			if args.has("OTHER"):
+				price.merge(_for_another(s, me))
+			s.turn_mods.append(price)
 		"NO_CLAIM":
 			if FxEffect.PLAYER_TARGETS.has(target):
 				var who: int = player if target == "ME" else engine.other_slot(s, player)
@@ -4567,7 +4824,7 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 		in_battle = JsonUtil.as_strings(s.battles[s.battle_index].get("heroes", []))
 	for h: HeroState in s.heroes:
 		# A GRUDGE names a hero wherever it is.
-		if not h.is_on_map() and not (verb == "GRUDGE" and not h.is_ko()):
+		if not h.is_on_map() and not ((verb == "GRUDGE" or verb == "SHOW_HAND") and not h.is_ko()):
 			continue
 		# "a friendly Hero in Range" on a Battle Phase effect is any friendly hero the range reaches, in the battle
 		# or not (DQ2: a winner that heals a friendly hero in range).
@@ -4575,6 +4832,8 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 		if not in_battle.is_empty() and not in_battle.has(h.id) and not any_in_range:
 			continue
 		if verb == "REMOVE_EVO" and (engine.top_evolution(h).is_empty() or engine.permanent(engine.top_evolution(h))):
+			continue
+		if verb == "STEAL_CORE" and h.cores.is_empty():
 			continue
 		if verb == "REMOVE_EQUIP" and engine.removable_equipment(h, str(ctx.get("equip", ""))).is_empty():
 			continue

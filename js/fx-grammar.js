@@ -67,7 +67,8 @@ export const VERBS = {
   GO_HOME: [true, 0], WALL_LINE: [false, 1], GRAVE_EVO: [false, 1],
   SLEEP: [true, 2], MARK_HITTERS: [false, 3], GRUDGE: [true, 1], HAND_OVER: [false, 1], KEEP_GEAR: [false, 1], LET_CORE_GO: [false, 1],
   // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
-  DMG_CAP: [true, 1],
+  DMG_CAP: [true, 1], SHOW_HAND: [true, 0], RETRIEVE: [false, 1], GRAVE_EQUIP: [false, 0], TAX: [true, 1], UNDONE_BONUS: [false, 1],
+  TARGET_BUFF: [false, 2], STEAL_CORE: [true, 0], TAKE_CORE: [false, 1], MELTED: [false, 3], CLEAR_ASSISTS: [false, 0], KO_SEARCH: [false, 1],
 };
 // TOKEN se ne stvara u End fazi (odmah bi nestao) ni pasivno (GDD 10, 2026-11-14).
 export const NO_TOKEN_WHENS = ['END', 'PASSIVE'];
