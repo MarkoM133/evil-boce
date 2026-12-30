@@ -47,6 +47,18 @@ export function unsavedKeys(saved, edits, settled = (key, x) => x) {
   return Object.keys(edits ?? {}).filter(key => settled(key, edits[key]) !== settled(key, saved[key]));
 }
 
+// Where a set stands: 'wip' while it is Work in progress, 'published' once it has cards in the game, else 'new'.
+export function setStage(set, published) {
+  return set.wip ? 'wip' : published.some(c => !c.deleted && c.id.startsWith(`${set.code}-`)) ? 'published' : 'new';
+}
+
+// The line beside Save on Sets & packs: what waits, by set (`dirty`: [[code, how many fields], …]).
+export function unsavedLine(dirty) {
+  if (!dirty.length) return 'Everything is saved';
+  const n = dirty.reduce((sum, [, k]) => sum + k, 0);
+  return `${n} change${n === 1 ? '' : 's'} not saved: ${dirty.map(([code]) => (code === 'default' ? 'Mixed packs' : code)).join(', ')}`;
+}
+
 // The series a set stands under in the set row: the one it names, else its own name.
 export const seriesOf = s => (s.series ?? '').trim() || s.name || s.code || '';
 
@@ -104,8 +116,17 @@ export function createSetsView(ctx) {
   // (dropImageUrls), pa bi zapamćena adresa ostala mrtva (slike paketa su nestale nakon Objave, 5. 11. 2026).
   // Store sam pamti nađene; pack.png koji Syncthing donese kasnije se vidi pri idućem crtanju.
   async function imageUrl(code, name) {
-    return (await ctx.store().dataUrl(`sets/${code}/${name}`).catch(() => null)) ?? null;
+    const url = (await ctx.store().dataUrl(`sets/${code}/${name}`).catch(() => null)) ?? null;
+    // Through the server the address is the same before and after an upload: a new one shows the new picture.
+    const at = v.uploaded?.[`${code}/${name}`];
+    return url && at && !url.startsWith('blob:') ? `${url}?v=${at}` : url;
   }
+  // The address only when a picture is there: through the server every address looks good until it is loaded.
+  const foundImage = async (code, name) => {
+    const url = await imageUrl(code, name);
+    if (!url) return null;
+    return new Promise(done => { const img = new Image(); img.onload = () => done(url); img.onerror = () => done(null); img.src = url; });
+  };
 
   // def: { packSize } of the default pack (a Draft that mixes sets); left as it is when not given.
   // Spremanje mijenja samo zadani set (one: { code, name, number, packSize }) u svježe pročitanoj datoteci,
@@ -135,6 +156,7 @@ export function createSetsView(ctx) {
     // Uvijek isto ime: igra traži stalno ime (preglednik ga ionako dekodira po sadržaju).
     await fs.writeFile(ctx.store().root, `data/sets/${code}/${name}`, new Uint8Array(await file.arrayBuffer()));
     ctx.store().dropImageUrls?.();
+    (v.uploaded ??= {})[`${code}/${name}`] = Date.now();
     ctx.toast(`Saved data/sets/${code}/${name}.`);
     ctx.render();
   }
@@ -192,7 +214,7 @@ export function createSetsView(ctx) {
   }
 
   const prefButton = () => h('button', { type: 'button', class: `ce-settab-pref${v.code === 'default' ? ' active' : ''}`, title: 'Name, series, number, pack size, pack image and Draft background of every set, and of packs that mix sets',
-    onclick: () => { closeAll(false); v.code = 'default'; v.focus = null; ctx.render(); } }, '⚙ Sets & packs');
+    onclick: () => { closeAll(false); if (v.code !== 'default') openSettings(NOT_SETS.includes(v.code) ? null : v.code); } }, '⚙ Sets & packs');
 
   // All sets: the list is open while v.allOpen; a click outside it or Esc closes it.
   let offAll = null;
@@ -275,7 +297,8 @@ export function createSetsView(ctx) {
       // The same place, the way back: the pinned row with All sets.
       end = [h('button', { type: 'button', class: 'ce-allsets ce-topins', title: 'Back to the pinned sets, with the rest under All sets', onclick: () => setMode('pins') },
         h('span', { class: 'ce-topins-ic off', innerHTML: PIN_ICON(false) }), 'Pinned sets')];
-      under = h('div', { class: 'ce-setrow2' }, h('span', { class: 'ce-setrow2-label' }, v.series ?? ''),
+      // On Sets & packs the shelf shows every set already.
+      under = v.code === 'default' ? null : h('div', { class: 'ce-setrow2' }, h('span', { class: 'ce-setrow2-label' }, v.series ?? ''),
         (groups.find(([n]) => n === v.series)?.[1] ?? []).map(s => h('button', { type: 'button', class: `ce-setchip${s.code === v.code ? ' active' : ''}`, onclick: () => open(s.code) },
           packImg(s.code, 'ce-settab-pack'), s.name, h('small', {}, `${s.code} · ${countOf(s.code)}`), wipChip(s.code))));
     }
@@ -311,21 +334,18 @@ export function createSetsView(ctx) {
       onclick: () => { v.ordering = code; ctx.render(); scrollTo(0, 0); } }, 'Order codes');
   }
 
-  function newSetButton(list) {
-    return h('button', { type: 'button', class: 'ce-settab-add', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => {
-      const code = (prompt('Code of the new set, e.g. OP2 or NR1:') ?? '').trim().toUpperCase();
-      if (!code) return;
-      if (!CODE_RE.test(code)) throw new Error('A set code is 2–4 capital letters and a number, e.g. OP2 or NR1.');
-      if (list.some(s => s.code === code)) throw new Error(`Set ${code} already exists.`);
-      await save({ code, name: code, number: Math.max(0, ...list.map(s => s.number)) + 1, packSize: DEFAULT_PACK });
-      // The set you made is pinned to your row (only when the row remembers pins: without them every set is in it).
-      if (Array.isArray(stored(PINS_KEY))) store(PINS_KEY, [...stored(PINS_KEY), code]);
-      closeAll(false);
-      v.code = 'default';
-      v.focus = code;
-      ctx.render();
-    }) }, '+ New set');
-  }
+  const newSet = list => ctx.guard(async () => {
+    const code = (prompt('Code of the new set, e.g. OP2 or NR1:') ?? '').trim().toUpperCase();
+    if (!code) return;
+    if (!CODE_RE.test(code)) throw new Error('A set code is 2–4 capital letters and a number, e.g. OP2 or NR1.');
+    if (list.some(s => s.code === code)) throw new Error(`Set ${code} already exists.`);
+    await save({ code, name: code, number: Math.max(0, ...list.map(s => s.number)) + 1, packSize: DEFAULT_PACK });
+    // The set you made is pinned to your row (only when the row remembers pins: without them every set is in it).
+    if (Array.isArray(stored(PINS_KEY))) store(PINS_KEY, [...stored(PINS_KEY), code]);
+    closeAll(false);
+    openSettings(code);
+  });
+  const newSetButton = list => h('button', { type: 'button', class: 'ce-settab-add', disabled: !ctx.canWrite(), onclick: () => newSet(list) }, '+ New set');
 
   // Every card plays a written fx (2026-11-05): without a confirmed one it needs fx.
   const needsFx = c => !!(c.text ?? '').trim() && c.type !== 'Core' && (!c.fx || c.fxStatus === 'check' || fxProblems(c.fx).length > 0);
@@ -517,59 +537,99 @@ export function createSetsView(ctx) {
       h('span', { class: 'ce-evo-chev', 'aria-hidden': 'true' }, '▸'), `${mine.length} ${mine.length === 1 ? 'evolution' : 'evolutions'}`));
   }
 
-  function imageField(code, name, label, hint) {
-    const img = h('img', { class: 'ce-set-img', alt: label });
-    const none = () => img.replaceWith(h('div', { class: 'ce-set-img empty' }, 'none yet'));
-    img.onerror = none;
-    imageUrl(code, name).then(u => { if (u) img.src = u; else none(); });
-    return h('div', { class: 'ce-field' }, h('span', {}, label), img,
-      h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', disabled: !ctx.canWrite(), onchange: e => ctx.guard(() => upload(code, name, e.target.files[0])) }),
-      h('small', { class: 'muted' }, `data/sets/${code}/${name}${hint ? ` · ${hint}` : ''}`));
+  // ---------- Sets & packs (Marko 2026-12-30, mockup sets-page A1) ----------
+  // Every pack on a shelf, by series; the settings of the picked one (v.shelf) in the panel beside it.
+  function openSettings(code) {
+    v.code = 'default';
+    v.shelf = code ?? v.shelf;
+    v.toPanel = !!code;
+    ctx.render();
   }
 
-  // Sve postavke setova i miješanih paketa na jednom mjestu (Marko 2026-11-03): blok po setu, Mixed packs na dnu.
-  // What is typed into a set's settings and not saved yet, by set code (v.edits). It used to live in the form alone:
-  // Save set on one set drew the page again and threw away what was typed into the others (Marko 2026-11-27).
+  // What is typed into a set's settings and not saved yet, by set code (v.edits; "default" is Mixed packs). Picking
+  // another set keeps it (Marko 2026-11-27); the one Save writes everything that waits.
   v.edits ??= {};
+  const mixedPack = () => ({ code: 'default', packSize: v.saved?.default?.packSize ?? DEFAULT_PACK });
   const settled = (key, x) => (key === 'series' ? (x ?? '').trim() : key === 'wip' ? !!x : key === 'packSize' ? x ?? DEFAULT_PACK : x);
-  const isDirty = s => unsavedKeys(s, v.edits[s.code], settled).length > 0;
   const withEdits = s => ({ ...s, ...(v.edits[s.code] ?? {}) });
-  // The page's Save all buttons and "not saved" marks follow what is typed, without drawing the page again.
-  function markUnsaved(list) {
-    const dirty = list.filter(isDirty);
-    for (const s of list) document.getElementById(`set-${s.code}`)?.classList.toggle('unsaved', dirty.includes(s));
-    for (const b of document.querySelectorAll('.ce-saveall')) {
-      b.disabled = !dirty.length || !ctx.canWrite();
-      b.textContent = dirty.length ? `Save all (${dirty.length})` : 'Save all';
-      // Beside a set's own Save it shows only when another set waits too.
-      if (b.dataset.own) b.hidden = !dirty.some(s => s.code !== b.dataset.own);
-    }
+  const waiting = () => [...sets(), mixedPack()].map(s => [s, unsavedKeys(s, v.edits[s.code], settled).length]).filter(([, n]) => n);
+  // The line and the buttons at the foot of the panel and the marks on the shelf follow what is typed, without
+  // drawing the page again.
+  function markUnsaved() {
+    const dirty = waiting().map(([s, n]) => [s.code, n]);
+    const has = code => dirty.some(([c]) => c === code);
+    for (const t of document.querySelectorAll('.ce-shelf-tile[data-code]')) t.classList.toggle('unsaved', has(t.dataset.code));
+    const foot = document.querySelector('.ce-shelf-save');
+    if (!foot) return;
+    foot.querySelector('span').textContent = unsavedLine(dirty);
+    foot.querySelector('.primary').hidden = !dirty.length;
+    foot.querySelector('.ghost').hidden = !has(foot.dataset.code);
   }
-  const saveAllButton = (list, own = '') => h('button', { class: own ? 'ghost ce-saveall' : 'primary ce-saveall', type: 'button', 'data-own': own || null, hidden: !!own,
-    title: 'Saves every set with changes that are not saved yet', onclick: () => ctx.guard(async () => {
-      const dirty = sets().filter(isDirty);
-      if (!dirty.length) return;
-      await save(dirty.map(withEdits));
-      for (const d of dirty) delete v.edits[d.code];
-      ctx.toast(dirty.length === 1 ? `Set ${dirty[0].code} saved.` : `${dirty.length} sets saved: ${dirty.map(d => d.code).join(', ')}.`);
-      ctx.render();
-    }) }, 'Save all');
+  const saveWaiting = () => ctx.guard(async () => {
+    const dirty = waiting().map(([s]) => s);
+    if (!dirty.length) return;
+    const mixed = dirty.find(s => s.code === 'default');
+    await save(dirty.filter(s => s !== mixed).map(withEdits), mixed ? { ...(v.saved?.default ?? {}), packSize: withEdits(mixed).packSize } : null);
+    for (const s of dirty) delete v.edits[s.code];
+    ctx.toast(`${dirty.map(s => (s === mixed ? 'Mixed packs' : s.code)).join(', ')} saved.`);
+    ctx.render();
+  });
+
+  // A picture file dropped on `el` becomes the pack picture of the set.
+  function takesPack(el, code) {
+    if (!ctx.canWrite()) return el;
+    el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drop'); });
+    el.addEventListener('dragleave', () => el.classList.remove('drop'));
+    el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); el.classList.remove('drop'); ctx.guard(() => upload(code, 'pack.png', e.dataTransfer.files[0])); });
+    return el;
+  }
+
+  // The button that picks a picture; the file input itself stays out of sight.
+  function pictureButton(code, name, label) {
+    const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: e => ctx.guard(() => upload(code, name, e.target.files[0])) });
+    return h('span', {}, input, h('button', { type: 'button', class: 'ghost', disabled: !ctx.canWrite(), onclick: () => input.click() }, label));
+  }
+
+  function shelfTile(code, name, sub) {
+    const pack = h('span', { class: 'ce-shelf-pack' });
+    const el = h('button', { type: 'button', class: `ce-shelf-tile${v.shelf === code ? ' on' : ''}`, 'data-code': code, 'aria-pressed': String(v.shelf === code), onclick: () => openSettings(code) },
+      pack, h('strong', {}, name), h('span', { class: 'ce-shelf-sub' }, sub, h('span', { class: 'ce-st review ce-shelf-unsaved' }, 'NOT SAVED')));
+    foundImage(code, 'pack.png').then(u => {
+      if (u) { pack.append(h('img', { src: u, alt: '' })); return; }
+      // Only a set with no picture takes one here: over a pack on the shelf a slip would replace it.
+      pack.classList.add('empty');
+      pack.append(h('b', {}, '+'), h('small', {}, 'Drop a pack picture'));
+      takesPack(el, code);
+    });
+    return el;
+  }
 
   function renderAllSettings(list) {
-    const page = h('section', { class: 'ce-set ce-all-settings' },
+    if (v.shelf !== 'default' && !list.some(s => s.code === v.shelf)) v.shelf = list.at(-1)?.code ?? 'default';
+    const shelf = (name, icon, tiles) => h('div', { class: 'ce-shelf' }, h('h3', {}, icon, name), h('div', { class: 'ce-shelf-row' }, tiles));
+    const open = list.find(s => s.code === v.shelf);
+    const panel = open ? setPanel(open, list) : mixedPanel();
+    const page = h('section', { class: 'ce-set ce-all-settings',
+      // A picture dropped beside a pack must not open in place of the app.
+      ondragover: e => e.preventDefault(), ondrop: e => e.preventDefault() },
       h('header', { class: 'ce-set-head' },
-        h('div', { class: 'ce-set-title' }, h('p', { class: 'muted small' }, 'Card editor / Sets'), h('h1', {}, 'Sets & packs'),
-          h('p', { class: 'muted' }, 'Name, series, number and Draft pack of every set; the mixed pack is for a Draft whose cards come from several sets.')),
-        h('div', { class: 'ce-page-actions' }, redrawButton('', 'Redraw all pictures'), saveAllButton(list))),
-      list.map(s => h('div', { class: 'ce-settings-block', id: `set-${s.code}` },
-        h('div', { class: 'ce-settings-head' }, packImg(s.code, 'ce-settab-pack', true), h('h2', {}, `${s.name} · ${s.code}`, wipChip(s.code)),
-          h('span', { class: 'ce-st review ce-unsaved' }, 'NOT SAVED')),
-        renderSettings(s, list))),
-      h('div', { class: 'ce-settings-block', id: 'set-default' },
-        h('div', { class: 'ce-settings-head' }, packImg('default', 'ce-settab-pack', true), h('h2', {}, 'Mixed packs')),
-        renderDefaultPanel()));
-    if (v.focus) { const at = v.focus; v.focus = null; setTimeout(() => document.getElementById(`set-${at}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }
-    requestAnimationFrame(() => markUnsaved(list));
+        h('div', { class: 'ce-set-title' }, h('h1', {}, 'Sets & packs')),
+        h('div', { class: 'ce-page-actions' }, redrawButton('', 'Redraw all pictures'))),
+      h('div', { class: `ce-shelf-split${list.length > 10 ? ' many' : ''}` },
+        h('div', { class: 'ce-shelves' },
+          bySeries(list).map(([name, mine]) => shelf(name, iconOf(name), mine.map(s => shelfTile(s.code, s.name, [`${s.code} · ${countOf(s.code)} cards`, wipChip(s.code)])))),
+          shelf('Other', null, [
+            shelfTile('default', 'Mixed packs', 'Drafts of several sets'),
+            h('button', { type: 'button', class: 'ce-shelf-tile add', disabled: !ctx.canWrite(), onclick: () => newSet(list) },
+              h('span', { class: 'ce-shelf-pack empty' }, h('b', {}, '+')), h('strong', {}, 'New set'), h('span', { class: 'ce-shelf-sub' }, 'Name, series, code'))])),
+        panel));
+    // Under the shelf (a phone, a narrow window) the panel of the set just picked comes into view.
+    const show = v.toPanel;
+    v.toPanel = false;
+    requestAnimationFrame(() => {
+      markUnsaved();
+      if (show && panel.getBoundingClientRect().top > innerHeight * .6) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     return page;
   }
 
@@ -593,7 +653,7 @@ export function createSetsView(ctx) {
       at = -1;
       paint();
     };
-    const input = h('input', { value: work.series ?? '', placeholder: 'e.g. Dragon Quest', autocomplete: 'off',
+    const input = h('input', { value: work.series ?? '', placeholder: 'e.g. Dragon Quest', autocomplete: 'off', title: 'Sets of one series stand together in the game. Empty: the set\'s own name.',
       onfocus: () => show(false), oninput: e => { edit('series', e.target.value); show(); },
       onblur: () => setTimeout(() => { if (document.activeElement !== input) box.hidden = true; }, 150),
       onkeydown: e => {
@@ -604,56 +664,48 @@ export function createSetsView(ctx) {
         } else if (e.key === 'Enter' && at >= 0 && !box.hidden) { e.preventDefault(); take(items[at]); }
         else if (e.key === 'Escape') box.hidden = true;
       } });
-    return h('label', { class: 'ce-field' }, h('span', {}, 'SERIES'), input, box,
-      h('small', { class: 'muted' }, 'Sets of one series stand together in the game. Empty: the set\'s own name.'));
+    return h('label', { class: 'ce-field' }, h('span', {}, 'SERIES'), input, box,);
   }
 
-  function renderSettings(s, list) {
+  const field = (label, input, hint) => h('label', { class: 'ce-field' }, h('span', {}, label), input, hint ? h('small', { class: 'muted' }, hint) : null);
+  const typed = code => (key, value) => { (v.edits[code] ??= {})[key] = value; markUnsaved(); };
+  const packSizeField = (work, edit, hint) => field('CARDS PER PACK', h('input', { type: 'number', min: 1, max: 30, value: work.packSize ?? DEFAULT_PACK, oninput: e => edit('packSize', Number(e.target.value) || DEFAULT_PACK) }), hint);
+
+  // The panel: the pack with its pictures, the fields, and the one Save at the foot.
+  function shelfPanel(code, title, sub, fields) {
+    const pack = takesPack(h('div', { class: 'ce-shelf-big' }, packImg(code, 'ce-shelf-bigimg', true)), code);
+    const bg = h('span', { class: 'ce-shelf-bg' }, pictureButton(code, 'draft-bg.png', '+ Draft background'), h('small', { class: 'muted' }, 'Behind the pack while it opens; none yet'));
+    foundImage(code, 'draft-bg.png').then(u => { if (u) bg.replaceChildren(h('img', { src: u, alt: 'Draft background' }), pictureButton(code, 'draft-bg.png', 'Change background')); });
+    return h('aside', { class: 'ce-panel ce-shelf-panel' },
+      h('div', { class: 'ce-shelf-head' }, h('h2', {}, title), h('span', { class: 'ce-shelf-sub' }, sub)),
+      h('div', { class: 'ce-shelf-pics' }, pack,
+        h('div', {}, pictureButton(code, 'pack.png', 'Change picture'), h('small', { class: 'muted' }, 'or drop a file on the pack'), bg)),
+      fields,
+      h('div', { class: 'ce-shelf-save', 'data-code': code }, h('span', { class: 'muted' }),
+        h('button', { class: 'ghost', type: 'button', hidden: true, title: 'Takes back what is typed into this one', onclick: () => { delete v.edits[code]; ctx.render(); } }, 'Undo'),
+        h('button', { class: 'primary', type: 'button', hidden: true, disabled: !ctx.canWrite(), onclick: saveWaiting }, 'Save')),
+      ctx.canWrite() ? null : h('small', { class: 'muted' }, 'Saving needs the shared folder (Chrome or Edge on a computer), or Card Studio opened through Marko\'s computer.'));
+  }
+
+  function setPanel(s, list) {
     const work = withEdits(s);
-    const edit = (key, value) => { (v.edits[s.code] ??= {})[key] = value; markUnsaved(list); };
-    const field = (label, input, hint) => h('label', { class: 'ce-field' }, h('span', {}, label), input, hint ? h('small', { class: 'muted' }, hint) : null);
-    return h('section', { class: 'ce-panel ce-set-settings' },
-      h('div', { class: 'ce-row' },
-        field('NAME', h('input', { value: work.name, oninput: e => edit('name', e.target.value) })),
-        seriesField(work, list, edit),
-        field('SET NUMBER', h('input', { type: 'number', min: 1, value: work.number, oninput: e => edit('number', Number(e.target.value) || s.number) })),
-        field('CARDS PER PACK', h('input', { type: 'number', min: 1, max: 30, value: work.packSize ?? DEFAULT_PACK, oninput: e => edit('packSize', Number(e.target.value) || DEFAULT_PACK) }), 'Draft packs.')),
-      h('label', { class: 'ce-check-row' },
-        h('input', { type: 'checkbox', checked: !!work.wip, onchange: e => edit('wip', e.target.checked) }),
-        h('span', {}, h('strong', {}, 'Work in progress'), h('small', { class: 'muted' }, " The set's cards stay out of Publish until this is off. Switch it off when the set is finished; Publish then fixes the codes."))),
-      h('div', { class: 'ce-row' },
-        imageField(s.code, 'pack.png', 'PACK', 'the booster in Draft'),
-        imageField(s.code, 'draft-bg.png', 'DRAFT BACKGROUND', 'behind the pack while it opens')),
-      h('div', { class: 'ce-actions' },
-        h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => {
-          // This set alone; what is typed into the others stays, with its NOT SAVED mark.
-          await save(withEdits(s));
-          delete v.edits[s.code];
-          const left = sets().filter(isDirty).length;
-          ctx.toast(`Set ${s.code} saved.${left ? ` ${left} other set${left === 1 ? ' is' : 's are'} not saved yet.` : ''}`);
-          ctx.render();
-        }) }, 'Save this set'),
-        saveAllButton(list, s.code),
-        ctx.canWrite() ? null : h('small', { class: 'muted' }, 'Saving needs the shared folder (Chrome or Edge on a computer), or Card Studio opened through Marko\'s computer.')));
+    const edit = typed(s.code);
+    const stage = setStage(s, ctx.state.db.cards);
+    const drafts = Object.keys(ctx.drafts()?.cards ?? {}).filter(id => id.startsWith(`${s.code}-`)).length;
+    return shelfPanel(s.code, s.name, [`${s.code} · ${countOf(s.code)} cards`,
+      stage === 'wip' ? wipChip(s.code) : stage === 'published' ? h('span', { class: 'ce-st done' }, 'PUBLISHED') : h('span', { class: 'ce-st draft' }, 'NOT PUBLISHED'),
+      drafts ? h('span', {}, `${drafts} ${drafts === 1 ? 'draft' : 'drafts'} waiting`) : null], [
+      field('NAME', h('input', { value: work.name, oninput: e => edit('name', e.target.value) })),
+      h('div', { class: 'ce-shelf-two' }, seriesField(work, list, edit),
+        field('SET NUMBER', h('input', { type: 'number', min: 1, value: work.number, oninput: e => edit('number', Number(e.target.value) || s.number) }))),
+      packSizeField(work, edit),
+      h('label', { class: 'ce-switch-row' },
+        h('input', { type: 'checkbox', role: 'switch', class: 'ce-switch', checked: !!work.wip, disabled: !ctx.canWrite(), onchange: e => edit('wip', e.target.checked) }),
+        h('span', {}, h('strong', {}, 'Work in progress'), h('small', { class: 'muted' }, 'Its cards stay out of Publish until this is off')))]);
   }
 
-  function renderDefaultPanel() {
-    const size = { packSize: v.saved?.default?.packSize ?? DEFAULT_PACK };
-    return h('section', { class: 'ce-panel ce-set-settings' },
-        h('div', { class: 'ce-row' },
-          h('label', { class: 'ce-field' }, h('span', {}, 'CARDS PER PACK'),
-            h('input', { type: 'number', min: 1, max: 30, value: size.packSize, oninput: e => { size.packSize = Number(e.target.value) || DEFAULT_PACK; } }),
-            h('small', { class: 'muted' }, 'When the cards of a Draft come from several sets.'))),
-        h('div', { class: 'ce-row' },
-          imageField('default', 'pack.png', 'PACK'),
-          imageField('default', 'draft-bg.png', 'DRAFT BACKGROUND')),
-        h('div', { class: 'ce-actions' },
-          h('button', { class: 'primary', type: 'button', disabled: !ctx.canWrite(), onclick: () => ctx.guard(async () => {
-            await save(null, size);
-            ctx.toast('Mixed packs saved.');
-            ctx.render();
-          }) }, 'Save')));
-  }
+  const mixedPanel = () => shelfPanel('default', 'Mixed packs', 'For a Draft whose cards come from several sets',
+    [packSizeField(withEdits(mixedPack()), typed('default'))]);
 
   return {
     render, nameOf, newCardButton, ensure: () => (v.saved ? null : load()),

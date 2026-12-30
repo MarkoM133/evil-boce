@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setList, setRow, seriesNames, seriesOf, bySeries, pinnedCodes, unsavedKeys } from '../js/editor-sets.js';
+import { setList, setRow, seriesNames, seriesOf, bySeries, pinnedCodes, unsavedKeys, setStage, unsavedLine } from '../js/editor-sets.js';
 
 test('sets: saved ones first by number, codes from cards fill in, Stage and Core are not sets', () => {
   const cards = [{ id: 'JO1-001' }, { id: 'OP1-001' }, { id: 'NR1-004' }, { id: 'Stage-001' }, { id: 'Core-001' }];
@@ -40,4 +40,16 @@ test('sets: what is typed into a set and differs from what is saved is not saved
   // Typed and taken back, or only spaces in a series, or an unticked box that was never ticked: nothing to save.
   assert.deepEqual(unsavedKeys(saved, { name: 'Disciples of Avan', series: '  ', wip: false }, settled), []);
   assert.deepEqual(unsavedKeys(saved, { number: 4, wip: true }, settled), ['number', 'wip']);
+});
+
+test('sets: Sets & packs tells where a set stands and names what is not saved', () => {
+  const cards = [{ id: 'OP1-001' }, { id: 'DQ1-001', deleted: true }];
+  assert.equal(setStage({ code: 'OP1' }, cards), 'published');
+  // Work in progress comes first; a set whose cards are all retired, or that has none, is not in the game.
+  assert.equal(setStage({ code: 'OP1', wip: true }, cards), 'wip');
+  assert.equal(setStage({ code: 'DQ1' }, cards), 'new');
+  assert.equal(setStage({ code: 'OP' }, cards), 'new');
+  assert.equal(unsavedLine([]), 'Everything is saved');
+  assert.equal(unsavedLine([['DQ4', 1]]), '1 change not saved: DQ4');
+  assert.equal(unsavedLine([['DQ4', 2], ['default', 1]]), '3 changes not saved: DQ4, Mixed packs');
 });
