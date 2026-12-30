@@ -6,8 +6,42 @@ extends RefCounted
 ## JSON text with a 64-bit number kept whole: JSON.parse_string makes every number a float, and the last digits of the
 ## random state were lost, so a match loaded from its record drew other cards than the one played.
 static func parse_record(text: String) -> Dictionary:
-	var re := RegEx.create_from_string("\"rng_state\":\\s*(-?\\d+)")
-	return as_dict(JSON.parse_string(re.sub(text, "\"rng_state\":\"$1\"", true)))
+	return as_dict(JSON.parse_string(_whole(text)))
+
+
+static func _whole(text: String) -> String:
+	return RegEx.create_from_string("\"rng_state\":\\s*(-?\\d+)").sub(text, "\"rng_state\":\"$1\"", true)
+
+
+## What a JSON file holds, null when there is none or it cannot be read. The log then names the file: the engine's own
+## "Parse JSON failed" does not (2026-12-30: it stood in every log of one player and nobody could tell what it was about).
+static func read_file(path: String, record: bool = false) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	# A write the computer went down in leaves a file of zeros; asked first, as text they are an error each.
+	if bytes.is_empty() or bytes[0] == 0:
+		push_warning("%s cannot be read: %s" % [path, "it is empty" if bytes.is_empty() else "%d bytes that start with a zero" % bytes.size()])
+		return null
+	var text: String = bytes.get_string_from_utf8().trim_prefix("\ufeff")
+	var json := JSON.new()
+	if json.parse(_whole(text) if record else text) != OK:
+		push_warning("%s cannot be read: line %d of %d bytes, %s" % [path, json.get_error_line(), bytes.size(), json.get_error_message()])
+		return null
+	return json.data
+
+
+## Writes a file so that it is the old one or the new one, never half of it: beside it first, then in its place.
+static func write_file(path: String, text: String) -> bool:
+	var beside: String = path + ".tmp"
+	var f: FileAccess = FileAccess.open(beside, FileAccess.WRITE)
+	if f == null:
+		return false
+	var whole: bool = f.store_string(text)
+	f.close()
+	if not whole:
+		return false
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(beside), ProjectSettings.globalize_path(path)) == OK
 
 
 static func as_int(v: Variant, fallback: int = 0) -> int:

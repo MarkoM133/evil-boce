@@ -55,7 +55,7 @@ func _ready() -> void:
 			and not OS.get_cmdline_args().has("--script")
 	if _armed:
 		if FileAccess.file_exists(SESSION):
-			_crashed = JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(SESSION)))
+			_crashed = JsonUtil.as_dict(JsonUtil.read_file(SESSION))
 		_session = {"started": Time.get_unix_time_from_system(), "version": str(ProjectSettings.get_setting("application/config/version", "")),
 			"where": "", "updated": Time.get_unix_time_from_system()}
 		_write_session()
@@ -134,7 +134,7 @@ static func cards_version() -> int:
 	var path: String = GameSettings.data_path().path_join("data/cards.json")
 	if not FileAccess.file_exists(path):
 		return 0
-	return JsonUtil.as_int(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(path))).get("version", 0))
+	return JsonUtil.as_int(JsonUtil.as_dict(JsonUtil.read_file(path)).get("version", 0))
 
 
 ## F8 outside a played match: the screen, the last seconds, the log; then the box for a note.
@@ -178,9 +178,7 @@ func report() -> void:
 
 
 func _write_session() -> void:
-	var f: FileAccess = FileAccess.open(SESSION, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(_session))
+	JsonUtil.write_file(SESSION, JSON.stringify(_session))
 
 
 ## The main menu is up and its splash is gone.

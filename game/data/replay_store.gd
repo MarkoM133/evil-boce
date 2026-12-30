@@ -184,7 +184,7 @@ static func drop_stale(version: String) -> void:
 	for path: String in [CURRENT_SAVE, CURRENT_ONLINE]:
 		if not FileAccess.file_exists(path):
 			continue
-		var d: Dictionary = JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(path)))
+		var d: Dictionary = _read_json(path)
 		if str(d.get("game_version", "")) != version:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
@@ -209,18 +209,12 @@ static func write_stats(record: MatchRecord, shared_root: String) -> String:
 
 static func _write_json(path: String, d: Dictionary) -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
-	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
+	if not JsonUtil.write_file(path, JSON.stringify(d)):
 		push_error("cannot write %s" % path)
-		return
-	f.store_string(JSON.stringify(d))
-	f.close()
 
 
 static func _read_json(path: String) -> Dictionary:
-	if not FileAccess.file_exists(path):
-		return {}
-	return JsonUtil.parse_record(FileAccess.get_file_as_string(path))
+	return JsonUtil.as_dict(JsonUtil.read_file(path, true))
 
 
 static func _safe(s: String) -> String:

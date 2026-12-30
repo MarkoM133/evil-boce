@@ -80,12 +80,12 @@ func parse(text: String) -> void:
 	# The described tags, edited in the web app; the first tag rule no longer reads them (GDD 10, 2026-11-16).
 	var traits_path: String = data_dir().path_join("traits.json")
 	if FileAccess.file_exists(traits_path):
-		var td: Variant = JSON.parse_string(FileAccess.get_file_as_string(traits_path))
+		var td: Variant = JsonUtil.read_file(traits_path)
 		catalog.set_traits(JsonUtil.as_array(JsonUtil.as_dict(td).get("traits", [])))
 	# Sets: cards per Draft pack (web app, Card editor › Sets).
 	var sets_path: String = data_dir().path_join("sets/sets.json")
 	if FileAccess.file_exists(sets_path):
-		catalog.set_sets(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(sets_path))))
+		catalog.set_sets(JsonUtil.as_dict(JsonUtil.read_file(sets_path)))
 	var cards: Array = JsonUtil.as_array(doc.get("cards", []))
 	card_count = 0
 	for c: Variant in cards:
@@ -115,7 +115,7 @@ func parse(text: String) -> void:
 	heroes.sort_custom(func(a: HeroDef, b: HeroDef) -> bool: return a.id < b.id)
 	var portraits_path: String = data_dir().path_join("portraits.json")
 	if FileAccess.file_exists(portraits_path):
-		var faces: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(portraits_path))).get("cards", {}))
+		var faces: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(JsonUtil.read_file(portraits_path)).get("cards", {}))
 		for id: String in faces:
 			var f: Dictionary = JsonUtil.as_dict(faces[id])
 			if _face(f).z > 0.0:
@@ -130,7 +130,7 @@ func parse(text: String) -> void:
 				art_frames[id] = on_art
 	var terms_path: String = data_dir().path_join("terms.json")
 	if FileAccess.file_exists(terms_path):
-		for t: Variant in JsonUtil.as_array(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(terms_path))).get("terms", [])):
+		for t: Variant in JsonUtil.as_array(JsonUtil.as_dict(JsonUtil.read_file(terms_path)).get("terms", [])):
 			var term: Dictionary = JsonUtil.as_dict(t)
 			if not str(term.get("name", "")).strip_edges().is_empty():
 				terms.append(term)

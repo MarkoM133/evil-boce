@@ -151,7 +151,7 @@ func _scan() -> void:
 			var list: Array = _files.get(key, [])
 			list.append(d.path_join(f))
 			_files[key] = list
-	var tune: Variant = JSON.parse_string(FileAccess.get_file_as_string(_dir.path_join("sounds.json"))) if FileAccess.file_exists(_dir.path_join("sounds.json")) else null
+	var tune: Variant = JsonUtil.read_file(_dir.path_join("sounds.json")) if FileAccess.file_exists(_dir.path_join("sounds.json")) else null
 	_tune = JsonUtil.as_dict(JsonUtil.as_dict(tune).get("sfx", {})) if tune is Dictionary else {}
 
 

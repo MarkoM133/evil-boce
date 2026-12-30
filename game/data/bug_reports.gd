@@ -68,7 +68,7 @@ static func read(dir: String) -> Dictionary:
 	var path: String = dir.path_join("report.json")
 	if not FileAccess.file_exists(path):
 		return {}
-	return JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	return JsonUtil.as_dict(JsonUtil.read_file(path))
 
 
 static func set_note(dir: String, note: String) -> bool:

@@ -511,7 +511,7 @@ func _changelog() -> Array[Dictionary]:
 	var path: String = db.data_dir().path_join("changelog.json")
 	if not FileAccess.file_exists(path):
 		return out
-	for e: Variant in JsonUtil.as_array(JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(path))).get("entries", [])):
+	for e: Variant in JsonUtil.as_array(JsonUtil.as_dict(JsonUtil.read_file(path)).get("entries", [])):
 		out.append(JsonUtil.as_dict(e))
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return JsonUtil.as_int(a.get("version", 0)) > JsonUtil.as_int(b.get("version", 0)))

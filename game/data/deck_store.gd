@@ -148,7 +148,7 @@ static func _read_dir(dir: String, local: bool, out: Array[Dictionary]) -> void:
 		if not f.ends_with(".json"):
 			continue
 		var path: String = dir.path_join(f)
-		var d: Dictionary = JsonUtil.as_dict(JSON.parse_string(FileAccess.get_file_as_string(path)))
+		var d: Dictionary = JsonUtil.as_dict(JsonUtil.read_file(path))
 		var heroes: PackedStringArray = JsonUtil.as_strings(d.get("heroes", []))
 		if heroes.is_empty():
 			continue
