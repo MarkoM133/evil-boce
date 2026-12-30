@@ -302,8 +302,10 @@ static func _tokens_in(actions: Array, out: PackedStringArray) -> void:
 	for x: Variant in actions:
 		var a: Dictionary = JsonUtil.as_dict(x)
 		var args: PackedStringArray = JsonUtil.as_strings(a.get("args", []))
-		if str(a.get("verb", "")) == "TOKEN" and not args.is_empty() and not out.has(args[0]):
-			out.append(args[0])
+		# A token card is named first, a token form (FORM_ON {Card name} <id>) second.
+		var at: int = {"TOKEN": 0, "FORM_ON": 1}.get(str(a.get("verb", "")), -1)
+		if at >= 0 and args.size() > at and not out.has(args[at]):
+			out.append(args[at])
 		for branch: Variant in JsonUtil.as_array(a.get("branches", [])):
 			_tokens_in(JsonUtil.as_array(branch), out)
 

@@ -1,0 +1,27 @@
+{
+  "name": "An Equipment put on in the battle counts for the end of that battle (2026-12-30): whenever the equipped Hero wins a Battle, they take 1 DMG",
+  "steps": [
+    {"setup": {"seed": 1}},
+    {"move": {"type": "mulligan", "player": 0, "keep": true}},
+    {"move": {"type": "mulligan", "player": 1, "keep": true}},
+    {"set": {
+      "heroes.p0:TA-001.zone": "map", "heroes.p0:TA-001.hex": [4, 8], "heroes.p0:TA-001.hp": 5,
+      "heroes.p1:TB-002.zone": "map", "heroes.p1:TB-002.hex": [6, 8],
+      "players.p0.hand": ["TG-027"], "players.p0.energy": 4,
+      "players.p1.hand": [], "players.p1.energy": 0,
+      "initiative": 0
+    }},
+    {"move": {"type": "select", "player": 0, "hero": "p0:TA-001", "roll": false}},
+    {"move": {"type": "select", "player": 1, "hero": "p1:TB-002", "roll": false}},
+    {"pass_round": true},
+    {"pass_round": true},
+    {"expect": {"phase": "battle", "to_act": 0, "deferred": {"$size": 0}}},
+    {"move": {"type": "play_card", "player": 0, "card": "TG-027", "hero": "p0:TA-001"}},
+    {"expect": {"deferred": {"$size": 1}, "heroes.p0:TA-001.equipment": ["TG-027"], "heroes.p0:TA-001.hp": 5}},
+    {"move": {"type": "pass", "player": 1}},
+    {"move": {"type": "pass", "player": 0}},
+    {"expect": {"battles.0.winner_team": 0, "pending.0.type": "damage"}},
+    {"move": {"type": "damage_to", "player": 1, "target": "p1:TB-002"}},
+    {"expect": {"heroes.p0:TA-001.hp": 4, "deferred": {"$size": 0}}}
+  ]
+}

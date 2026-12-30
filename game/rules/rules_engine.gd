@@ -1350,6 +1350,7 @@ func evolve_error(s: GameState, target: HeroState, card: CardDef) -> String:
 
 ## Puts the Evolution on the hero; the card has left the hand (or the graveyard) already.
 func _evolve(s: GameState, target: HeroState, card: CardDef) -> void:
+	var before: CardDef = ability_card(s, target)
 	# Any change of evolution on a swapped hero ends the swap first; then the evolution goes on.
 	end_swap(s, target, "evolution")
 	var damage: int = max_hp(s, target) - target.hp
@@ -1378,6 +1379,7 @@ func _evolve(s: GameState, target: HeroState, card: CardDef) -> void:
 		s.event("evolved", {"card": card.id, "hero": target.id, "level": card.evo})
 	_resize(s, target)
 	_drop_unfit_equipment(s, target)
+	fx.arm_worn(s, target, card, before if before != ability_card(s, target) else null)
 
 
 ## GRAVE_EQUIP: an Equipment out of its player's graveyard goes on the hero without paying its cost ("" when it did).
@@ -2399,8 +2401,9 @@ func _take_meal(s: GameState, h: HeroState, c: CoreState) -> bool:
 	s.event("meal_eaten", {"core": c.id, "kind": c.special, "hero": eater.id, "cook": c.cook, "hex": Hex.to_json(c.hex), "served": eater != h})
 	match c.special:
 		CoreState.MEAT:
+			var had: int = eater.hp
 			heal(s, eater, MEAL_HEAL)
-			s.event("heal", {"hero": eater.id, "amount": MEAL_HEAL, "hp": eater.hp, "by": "meal"})
+			note_heal(s, eater, had, {"by": "meal"})
 		CoreState.CURRY:
 			eater.add_bonus(eater.turn_bonus, "pwr", MEAL_POWER)
 			s.event("buff", {"hero": eater.id, "stat": "pwr", "amount": MEAL_POWER, "by": "meal"})
@@ -2429,8 +2432,9 @@ func _use_special_core(s: GameState, h: HeroState, c: CoreState) -> void:
 		c.place = CoreState.UNPLACED
 	match was:
 		CoreState.LADYBUG:
+			var had: int = h.hp
 			heal(s, h, LADYBUG_HEAL)
-			s.event("heal", {"hero": h.id, "amount": LADYBUG_HEAL, "hp": h.hp, "by": "ladybug"})
+			note_heal(s, h, had, {"by": "ladybug"})
 		CoreState.ARROW:
 			end_all_swaps(s, "arrow")
 	_spring_core_traps(s, h, c)
@@ -3757,8 +3761,9 @@ func _sleepers(s: GameState) -> void:
 			draw(s, s.player(h.owner), n)
 			s.event("sleep_draw", {"hero": h.id, "player": h.owner, "amount": n, "card": m.get("card", "")})
 		elif h.hp < max_hp(s, h):
+			var had: int = h.hp
 			heal(s, h, n)
-			s.event("heal", {"hero": h.id, "amount": n, "hp": h.hp, "card": m.get("card", "")})
+			note_heal(s, h, had, {"card": m.get("card", "")})
 
 
 ## HAND_OVER: "Move all Cores and Equipment from your Hero to X." X wears them whatever its card says (Marko
@@ -4005,6 +4010,15 @@ func heal(s: GameState, h: HeroState, amount: int) -> void:
 	if amount > 0 and h.statuses.has(INFECTED):
 		h.statuses.erase(INFECTED)
 		s.event("cured", {"hero": h.id})
+
+
+## The log's line of a heal: what the hero really got, nothing when it was at full HP already.
+func note_heal(s: GameState, h: HeroState, had: int, more: Dictionary = {}) -> void:
+	if h.hp <= had:
+		return
+	var e: Dictionary = {"hero": h.id, "amount": h.hp - had, "hp": h.hp}
+	e.merge(more)
+	s.event("heal", e)
 
 
 ## A lost battle's damage: at least half of it (rounded up) lands on the hero; the rest the loser
@@ -6766,6 +6780,7 @@ func _play(s: GameState, slot: int, cid: String, wanted: String, free: bool, for
 			s.event("equipped", {"card": cid, "hero": takes.id})
 			# An Equipment may weigh (WGT): the hero's size follows.
 			_resize(s, takes)
+			fx.arm_worn(s, takes, card)
 			if gear_cost > 0:
 				hp_cost = gear_cost
 				hero_damage(s, takes, gear_cost, false, "", cid, s.team_of(takes.owner))
@@ -8170,8 +8185,9 @@ func _late_heals(s: GameState) -> void:
 		var amount: int = max_hp(s, h) - h.hp if JsonUtil.as_bool(m.get("full", false)) else JsonUtil.as_int(m.get("amount", 0))
 		if amount <= 0:
 			continue
+		var had: int = h.hp
 		heal(s, h, amount)
-		s.event("heal", {"hero": h.id, "amount": amount, "hp": h.hp})
+		note_heal(s, h, had)
 
 
 ## As the End phase starts: heroes sent back to where the Battle phase found them ("At the end of the turn, return

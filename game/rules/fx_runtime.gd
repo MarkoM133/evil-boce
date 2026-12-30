@@ -114,6 +114,33 @@ func fire_phase(s: GameState, phase: String) -> void:
 			run(s, ctx, e)
 
 
+## An Equipment or a form that goes on in the middle of the Battle phase was not there as the phase began (fire_phase):
+## what it says about the end of a battle ("Whenever the equipped Hero wins a Battle, …") starts to wait now. `instead`
+## is the card whose ability the new form replaces: what that one still waited for is gone with it.
+func arm_worn(s: GameState, h: HeroState, card: CardDef, instead: CardDef = null) -> void:
+	if s.phase != GameState.PHASE_BATTLE or h == null or card == null:
+		return
+	if instead != null:
+		for i: int in range(s.deferred.size() - 1, -1, -1):
+			var d: Dictionary = s.deferred[i]
+			if str(d.get("hero", "")) == h.id and str(JsonUtil.as_dict(d.get("ctx", {})).get("card", "")) == instead.id:
+				s.deferred.remove_at(i)
+	for src: Dictionary in sources(s):
+		if src["hero"] != h or src["card"] != card:
+			continue
+		var ctx: Dictionary = _ctx_of(src)
+		for e: FxEffect in card.effects_when("BATTLE"):
+			if e.optional or not e.waits_for_battle() or not cond_ok(s, ctx, e):
+				continue
+			# Taken off and put on again in one phase, it still counts once.
+			var waits: bool = s.deferred.any(func(d: Dictionary) -> bool: return str(d.get("hero", "")) == h.id and str(d.get("fx", "")) == e.line \
+				and str(JsonUtil.as_dict(d.get("ctx", {})).get("card", "")) == card.id)
+			if e.arms_on_play():
+				run(s, ctx, e)
+			elif not waits:
+				s.deferred.append({"player": ctx["player"], "hero": ctx["hero"], "fx": e.line, "ctx": ctx})
+
+
 ## A battle starts: assists' Battle effects run with "your Hero" = that player's hero in it.
 func fire_battle(s: GameState) -> void:
 	if s.battle_index < 0 or s.battle_index >= s.battles.size():
@@ -1933,7 +1960,7 @@ func _may_pick(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer
 	options.append(me.id)
 	var card: CardDef = engine.catalog.get_card(str(ctx.get("card", "")))
 	return {"player": JsonUtil.as_int(ctx.get("player", 0)), "kind": "hero", "options": options, "none": me.id,
-		"prompt": "%s: pick a hero, or %s for nobody" % [card.name if card != null else "", engine.hero_name(me)]}
+		"prompt": "%s: pick a hero, or nobody" % (card.name if card != null else "")}
 
 
 ## Is `answer` the "no" of an action with MAY?
@@ -4526,8 +4553,9 @@ func _do(s: GameState, ctx: Dictionary, e: FxEffect, a: Dictionary, answer: Vari
 			for h: HeroState in _targets(s, ctx, e, target, answer, verb):
 				# FULL: to full HP ("heals to full HP"); else the amount and what HEAL_MOD passives add.
 				var amount: int = engine.max_hp(s, h) if args[0] == "FULL" else args[0].to_int() + heal_mod(s, ctx, h)
+				var had: int = h.hp
 				engine.heal(s, h, amount)
-				s.event("heal", {"hero": h.id, "amount": amount, "hp": h.hp})
+				engine.note_heal(s, h, had)
 		"MOVE":
 			if target != "SELF":
 				var sub := FxEffect.new()

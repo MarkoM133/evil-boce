@@ -90,6 +90,9 @@ const CARDS: Array = [
 	{"id": "TQ-033", "name": "Judge", "type": "Hero", "color": "Red", "wt": 2, "stats": HERO,
 		"fx": "BATTLE ONCE OPTIONAL: DISCARD_FOR_LAST; NEGATE_LAST"},
 	{"id": "TQ-036", "name": "Healer", "type": "Hero", "color": "Red", "wt": 2, "stats": HERO, "fx": "BATTLE RANGE IF WIN: HEAL FRIENDLY 1"},
+	{"id": "TQ-037", "name": "Healer, Fallen", "type": "Evolution", "hero": "Healer", "evo": 1, "color": "Red", "cost": 1, "stats": HERO,
+		"fx": "BATTLE IF WIN: DAMAGE SELF 1"},
+	{"id": "TQ-038", "name": "Healing Rest", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL: HEAL SELF 3"},
 	# Plain cards the tests lean on.
 	{"id": "TQ-040", "name": "Spare Sword", "type": "Equipment", "color": "Red", "cost": 2, "traits": ["General", "Sword"]},
 	{"id": "TQ-041", "name": "Tank", "type": "Hero", "color": "Red", "wt": 2, "stats": HERO, "fx": "PASSIVE: BUFF SELF PWR 3000"},
@@ -1290,6 +1293,35 @@ func test_a_winner_heals_a_friend_in_range_that_was_not_in_the_battle() -> void:
 	if not s.pending.is_empty():
 		assert_eq(_choose(s, 0, BRAVO), "")
 	assert_eq(b.hp, 6)
+
+
+## The form a hero takes in the middle of a battle brings its own "whenever he wins", and the ability it replaces is gone
+## with what that one waited for (2026-12-30: both were armed as the phase began, only for what was there then).
+func test_a_form_taken_in_the_battle_counts_for_its_end_and_the_old_ability_does_not() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL, "TQ-036")
+	var lead: String = "p0:TQ-036"
+	var b: HeroState = _near(s, BRAVO, lead, 3, 2)
+	b.hp = 5
+	_battle(s, PackedStringArray(), lead)
+	_stronger(s, lead)
+	assert_eq(s.deferred.size(), 1)
+	assert_eq(_play(s, 0, "TQ-037", lead), "")
+	assert_eq(s.deferred.size(), 1)
+	var was: int = s.hero(lead).hp
+	_fight(s, null, true)
+	assert_eq(s.hero(lead).hp, was - 1, "the form's own line")
+	assert_eq(b.hp, 5, "the ability it replaced heals nobody")
+
+
+func test_the_log_tells_what_a_heal_really_gave() -> void:
+	var s: GameState = _state()
+	var a: HeroState = s.hero(ALPHA)
+	a.hp = engine.max_hp(s, a) - 1
+	assert_eq(_play(s, 0, "TQ-038", ALPHA), "")
+	assert_eq(a.hp, engine.max_hp(s, a))
+	assert_eq(JsonUtil.as_int(_events(s, "heal")[-1]["amount"]), 1, "not the 3 on the card")
+	assert_eq(_play(s, 0, "TQ-038", ALPHA), "")
+	assert_eq(_events(s, "heal").size(), 1, "nothing to tell at full HP")
 
 
 # --- Weight and walking -----------------------------------------------------------------------------

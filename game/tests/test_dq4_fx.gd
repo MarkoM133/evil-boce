@@ -1587,3 +1587,11 @@ func test_a_bonus_for_being_three_points_behind() -> void:
 	assert_eq(engine.stat(t, t.hero(ALPHA), "pwr"), base)
 	_stage(t, "TS-003", Hex.offset_to_axial(2, 2)).claimed_by = 1
 	assert_eq(engine.stat(t, t.hero(ALPHA), "pwr"), base + 2000)
+
+
+## The form a card brings (FORM_ON) is in no deck: a record without it played the match again without the change, and a
+## match carried on from it could not make it (2026-12-30).
+func test_a_record_keeps_the_form_a_card_brings() -> void:
+	assert_eq(Array(catalog.get_card("TV-095").tokens_made()), ["TV-095-1"])
+	var used: Dictionary = MatchRecorder._used_cards(catalog, [{"heroes": ["TA-001"], "cards": {"TV-095": 1}}])
+	assert_true(used.has("TV-095-1"))

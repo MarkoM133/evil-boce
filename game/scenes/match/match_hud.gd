@@ -2915,6 +2915,10 @@ func _refresh_prompt() -> void:
 		elif str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "hero":
 			_prompt.text = str(d.get("prompt", "Choose a hero"))
 			_detail.text = _choice_detail(d, who, "click a lit hero on the table, or its panel.")
+			# "He may …": the no is a button (2026-12-30: it was a click on the hero itself, and nobody found it).
+			var nobody: String = str(d.get("none", ""))
+			if not nobody.is_empty():
+				_action("NOBODY", func() -> void: choose_pressed.emit(who, nobody), &"Primary")
 		elif str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE and str(d.get("kind", "")) == "core" and not choice_cores.is_empty():
 			_prompt.text = str(d.get("prompt", "Choose a core"))
 			_detail.text = _choice_detail(d, who, "click a lit core on the map.")
@@ -5361,7 +5365,10 @@ func _refresh_choice() -> void:
 		var options: PackedStringArray = JsonUtil.as_strings(d.get("options", []))
 		if local_slots.has(who) and str(d.get("type", "")) == FxRuntime.DECISION_CHOOSE:
 			if kind == "hero":
-				heroes = options
+				# The hero that stands for "nobody" is the button's, not one to pick.
+				for o: String in options:
+					if o != str(d.get("none", "")):
+						heroes.append(o)
 			elif kind == "core" and _all_on_field(options):
 				cores = options
 			# The hand is away while the balls are aimed; the dialog asks then.

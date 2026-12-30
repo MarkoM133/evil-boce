@@ -503,6 +503,9 @@ The fx words are in `fx-keywords.md` ("Words that came with DQ2"); tests in `tes
   (`hits_due` on the battle) until every such line is answered; then they are worked out from the stats of that moment.
 - **Battle-end lines of an Assist** (`BATTLE IF WIN/LOSE/WIN_HALF`) now wait for the battle (`fire_battle` defers
   them); `_resolve_battle` keeps the HP of every hero as the winner is named (`hp_then`).
+- **Put on in the battle** (`FxRuntime.arm_worn`, 2026-12-30): the battle-end lines of heroes, forms and Equipment are armed as
+  the Battle phase begins (`fire_phase`); an Equipment or an Evolution that goes on later in it arms its own then, and what the
+  replaced ability still waited for is dropped.
 - **The rulings of 2026-12-09**: a ward (`warded_from`) lets through only what is the hero's own side's doing, by
   the team behind the hit (`_team_behind`): its own card's cost and a ring-out it rolled itself into; terrain and
   statuses do nothing to it either (Marko 2026-12-11). The winner's knockback is settled as its hits land (`battle["kb_from"]`: who

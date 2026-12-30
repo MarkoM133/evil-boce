@@ -1655,6 +1655,21 @@
       ],
       "text": "Postroll Phase: Your Hero or an Ally in Range heals 2 HP.",
       "fx": "POSTROLL RANGE: HEAL SELF_OR_FRIENDLY 2"
+    },
+    {
+      "id": "TG-027",
+      "name": "Thorn Blade",
+      "type": "Equipment",
+      "color": "Red",
+      "cost": 1,
+      "traits": [
+        "General"
+      ],
+      "bonus": {
+        "pwr": 9000
+      },
+      "text": "Battle Phase: Whenever the equipped Hero wins a Battle, they take 1 DMG.",
+      "fx": "BATTLE IF WIN: DAMAGE SELF 1"
     }
   ]
 }
