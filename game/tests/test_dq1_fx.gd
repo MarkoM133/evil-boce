@@ -77,7 +77,7 @@ const CARDS: Array = [
 		"text": "Battle Phase: If an Opponent's Hero is in Range, your Opponent's cards give 1000 less Power for each 2 {Haki} cards in your graveyard."},
 	{"id": "TD-054", "name": "Alpha, Lord of Embers", "type": "Evolution", "color": "Red", "cost": 2, "traits": ["Haki"], "evo": 1, "hero": "Alpha",
 		"stats": {"hp": 12, "dmg": 4, "pwr": 3000, "rng": 3, "kb": 2},
-		"text": "When you play this Evolution, Alpha heals to full HP.\nBattle Phase: Your {Haki} and {Gear Second} cards that cost 3 cost 1 Energy less."},
+		"text": "When you play this Evolution, Alpha heals to full HP.\nBattle Phase: {Haki} and {Gear Second} cards played for Alpha that cost 3 cost 1 Energy less."},
 	{"id": "TD-055", "name": "Grey Mend", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"],
 		"text": "Postroll Phase: Your Hero heals 2 HP."},
 	{"id": "TD-060", "name": "Tag Axe", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"],
@@ -569,7 +569,7 @@ func test_card_watchers_read() -> void:
 	assert_eq(_fx_of("TD-051"), "PASSIVE IF LOW_HP 5: COST ME -2 EVOLUTION FOR_SELF\nPLAYED IF TAG ANY EVOLUTION FOR_SELF HP_BEFORE 5: HEAL SELF 3")
 	assert_eq(_fx_of("TD-053"), "PLAYED IF TAG ANY OPP IN_RANGE PHASE BATTLE: WEAKEN_CARD 2000")
 	assert_eq(_fx_of("TD-056"), "PLAYED IF TAG ANY OPP IN_RANGE PHASE BATTLE: WEAKEN_CARD 1000 PER GRAVE {Haki} 2")
-	assert_eq(_fx_of("TD-054"), "PLAY: HEAL SELF FULL\nPASSIVE: COST ME -1 {Haki} {Gear Second} COSTS 3")
+	assert_eq(_fx_of("TD-054"), "PLAY: HEAL SELF FULL\nPASSIVE: COST ME -1 {Haki} {Gear Second} COSTS 3 FOR_SELF")
 
 
 func test_a_draw_and_a_card_to_the_bottom_for_each_tagged_card() -> void:
@@ -717,6 +717,8 @@ func test_cards_cheaper_by_type_and_by_printed_cost() -> void:
 	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TA-049"), s.hero(ALPHA)), 2, "{Haki}, costs 3")
 	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TA-012"), s.hero(ALPHA)), 2, "{Haki} and {Gear Second}, costs 3")
 	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TD-048"), s.hero(ALPHA)), 2, "{Haki} but costs 2: no change")
+	_on_map(s, BRAVO, Hex.offset_to_axial(4, 10))
+	assert_eq(engine.card_cost(s, s.player(0), catalog.get_card("TA-049"), s.hero(BRAVO)), 3, "only for the hero whose card says so")
 
 
 func test_combos_cost_less() -> void:

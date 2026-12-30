@@ -891,9 +891,17 @@ static func _match(low: String) -> Array[Dictionary]:
 	m = _rx("^your combos cost (\\d+) (?:energy )?(less|more)$").search(low)
 	if m != null:
 		return [_act("COST", "ME", [("-" if m.get_string(2) == "less" else "") + m.get_string(1), "COMBO"])]
-	m = _rx("^\\{([^}]+)\\} cards played for (?:self|the equipped hero) cost (\\d+) (?:energy )?(less|more)$").search(low)
+	# "{Mage} cards played for Dai cost 1 Energy less", "{Fire} and {Explosion} cards played for Hadlar that cost 3 Energy
+	# cost 1 Energy less" (2026-12-30).
+	m = _rx("^\\{([^}]+)\\}(?: (?:and|or) \\{([^}]+)\\})? cards played for (?:self|the equipped hero)(?: that cost (\\d+)(?: energy)?)? cost (\\d+) (?:energy )?(less|more)$").search(low)
 	if m != null:
-		return [_act("COST", "ME", [("-" if m.get_string(3) == "less" else "") + m.get_string(2), "{%s}" % m.get_string(1), "FOR_SELF"])]
+		var for_args: Array = [("-" if m.get_string(5) == "less" else "") + m.get_string(4), "{%s}" % m.get_string(1)]
+		if not m.get_string(2).is_empty():
+			for_args.append("{%s}" % m.get_string(2))
+		if not m.get_string(3).is_empty():
+			for_args.append_array(["COSTS", m.get_string(3)])
+		for_args.append("FOR_SELF")
+		return [_act("COST", "ME", for_args)]
 	# Healing (2026-11-22).
 	m = _rx("^cards played for (self|the equipped hero) heal an additional (\\d+) hp$").search(low)
 	if m != null:
@@ -965,7 +973,7 @@ static func _match(low: String) -> Array[Dictionary]:
 	if m != null:
 		return [_act("NO_CLAIM", "OPP", [])]
 	# "the Opponent's Hero in this Battle takes all of the damage" (Divine Departure, 2026-11-05).
-	m = _rx("^(?:your |the )?opponent's hero(?: in this battle)? takes all (?:of )?(?:this battle's |the )?(?:battle )?damage$").search(low)
+	m = _rx("^(?:your |the )?opponent's hero(?: in this battle)? takes all (?:of )?(?:this battle's |the )?(?:battle )?(?:damage|dmg)$").search(low)
 	if m != null:
 		return [_act("FULL_HIT", "OPP", [])]
 	return out

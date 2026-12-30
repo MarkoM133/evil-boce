@@ -59,7 +59,7 @@ func test_actions_and_equipment() -> void:
 		"BATTLE IF WIN: DAMAGE ENEMY DMG")
 	_assert_fx(_fx("Action", "Rage", "Battle Phase: As an additional cost, take 3 DMG."), "BATTLE: COST_DAMAGE 3")
 	_assert_fx(_fx("Action", "Raitei", "Battle Phase: As an additional cost, your Hero takes 3 DMG."), "BATTLE: COST_DAMAGE 3")
-	_assert_fx(_fx("Action", "Divine Departure", "Battle Phase: If you win this Battle, the Opponent's Hero in this Battle takes all of the damage. Your Opponent can't discard cards to reduce it."),
+	_assert_fx(_fx("Action", "Divine Departure", "Battle Phase: If you win this Battle, the Enemy in this Battle takes all of the DMG. Your Opponent can't discard cards to reduce it."),
 		"BATTLE IF WIN: FULL_HIT OPP")
 	_assert_fx(_fx("Action", "Encore", "Roll Phase: You may roll the activated Hero again."), "ROLL: ROLL_AGAIN")
 	_assert_fx(_fx("Action", "Mend", "Preroll Phase: Heal 5 HP."), "PREROLL: HEAL SELF 5")
@@ -168,6 +168,10 @@ func test_wording_2026_11_05() -> void:
 	for cost_text: String in ["that cost 3 cost 1 Energy less", "that cost 3 Energy cost 1 Energy less"]:
 		_assert_fx(_fx("Assist", "Ember", "Battle Phase: Your {Fire} and {Explosion} cards %s." % cost_text),
 			"PASSIVE: COST ME -1 {Fire} {Explosion} COSTS 3")
+	_assert_fx(_fx("Hero", "Ember", "Battle Phase: {Fire} and {Explosion} cards played for Ember that cost 3 Energy cost 1 Energy less."),
+		"PASSIVE: COST ME -1 {Fire} {Explosion} COSTS 3 FOR_SELF")
+	_assert_fx(_fx("Action", "Moving House", "Preroll Phase: Move the Stage your Hero is standing on up to 5 spaces (it may leave the central area, but must stay at least 3 spaces from every other Stage)."),
+		"PREROLL: MOVE_STAGE 5")
 	_assert_fx(_fx("Action", "Full Body Armament Haki", "Preroll Phase: Your Hero is immune to Knockback this turn.\nBlue Bonus: They take 1 less DMG from each source.", {"color": "None", "bonusColors": ["Blue"]}),
 		"PREROLL: STATUS SELF IMMUNE_KB TURN\nPREROLL BONUS: DAMAGE_MOD SELF -1 TURN")
 	_assert_fx(_fx("Action", "Parage Shot", "Battle Phase: If you win this Battle, remove the top Evolution from the Opponent's Hero in this Battle."), "BATTLE IF WIN: REMOVE_EVO ENEMY")
