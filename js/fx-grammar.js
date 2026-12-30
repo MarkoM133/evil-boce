@@ -23,7 +23,8 @@ export const CONDS = ['ACTIVATED', 'WIN', 'OPP_EQUIPPED', 'COPIES',
   // DQ3 (2026-12-28): game/docs/fx-keywords.md, "Words that came with DQ3".
   'SAME_STAGE', 'FEWER_STAGES', 'QUIET_TURN', 'WEARS', 'FULL_HP', 'IN_START', 'WON_LAST_TURN', 'FALLEN', 'FOR', 'BY_OPP',
   // DQ4 (2026-12-29): game/docs/fx-keywords.md, "Words that came with DQ4".
-  'LOSE_FIRST', 'ALONE', 'OPP_IN_RANGE', 'OPP_HALF', 'OPP_CLAIMED_LAST_TURN', 'HIT_WITHIN', 'FACE_OFF', 'IN_FORM', 'KO_BY_SELF'];
+  'LOSE_FIRST', 'ALONE', 'OPP_IN_RANGE', 'OPP_HALF', 'OPP_CLAIMED_LAST_TURN', 'HIT_WITHIN', 'FACE_OFF', 'IN_FORM', 'KO_BY_SELF',
+  'OPP_LEADS'];
 // What only the battle's end decides: never after an AND.
 export const BATTLE_END_CONDS = ['WIN', 'WIN_ALLY', 'LOSE_BELOW', 'LOSE', 'WIN_HALF', 'WIN_FIRST', 'LOSE_FIRST'];
 export const COLORS = ['CYAN', 'YELLOW', 'PURPLE', 'RED', 'BLUE', 'GREEN'];

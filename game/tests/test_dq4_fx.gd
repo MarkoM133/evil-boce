@@ -129,6 +129,9 @@ const CARDS: Array = [
 	{"id": "TV-109", "name": "Sore Loser", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE RANGE IF LOSE: DAMAGE ENEMY 2"},
 	{"id": "TV-110", "name": "All In", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: SET_HP_LATER SELF 1"},
 	{"id": "TV-111", "name": "Nap Near", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: SLEEP FRIENDLY HEAL 2"},
+	{"id": "TV-113", "name": "Big Freeze", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF WIN: STATUS ENEMY STUN 2"},
+	{"id": "TV-114", "name": "Wide Freeze", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE IF WIN: STATUS ALL_ENEMY_IN_BATTLE NO_ROLL 2"},
+	{"id": "TV-115", "name": "Behind", "type": "Assist", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE IF OPP_LEADS 3: BUFF ALL_FRIENDLY PWR 2000"},
 	{"id": "TV-097", "name": "Bravo Only", "type": "Action", "color": "Red", "cost": 1, "traits": ["Shade"], "fx": "PREROLL: HEAL SELF 1"},
 	{"id": "TV-098", "name": "Dark Sword", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["Shade"], "bonus": {"pwr": 1000}},
 ]
@@ -1514,3 +1517,73 @@ func test_a_nap_given_in_range_lasts_out_of_range() -> void:
 	_near(s, BRAVO, ALPHA, 1, 7)
 	engine._set_phase(s, GameState.PHASE_END)
 	assert_eq(b.hp, 5)
+
+
+## "If you win this Battle, an Enemy in this Battle …" from a winner that cannot reach it (Marko 2026-12-30).
+func test_a_win_out_of_reach_has_no_effect_on_the_enemy() -> void:
+	for far: bool in [false, true]:
+		for card: String in ["TV-113", "TV-114"]:
+			var s: GameState = _state()
+			_battle(s)
+			assert_eq(_play(s, 0, card, ALPHA), "")
+			_stronger(s, ALPHA)
+			if far:
+				s.hero(ALPHA).turn_bonus["rng"] = -9
+			_hand(s, 1, [])
+			_fight(s)
+			assert_eq(s.hero(ECHO).has_status("stun" if card == "TV-113" else "no_roll"), not far, "%s, far %s" % [card, far])
+			assert_eq(_events(s, "fx_missed").size(), 1 if far else 0)
+
+
+func test_only_the_enemies_the_card_s_hero_reaches_are_on_offer() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO, FOXTROT]))
+	assert_eq(_play(s, 0, "TV-113", ALPHA), "")
+	_stronger(s, ALPHA)
+	s.hero(ALPHA).turn_bonus["rng"] = 1 - engine.stat(s, s.hero(ALPHA), "rng")
+	s.hero(FOXTROT).hex = s.hero(ALPHA).hex + Hex.DIRECTIONS[2] * 3
+	_hand(s, 1, [])
+	_fight(s)
+	assert_eq([s.hero(ECHO).has_status("stun"), s.hero(FOXTROT).has_status("stun")], [true, false])
+
+
+func test_a_combo_reaches_as_far_as_any_of_its_side_and_the_winner_s_pick_needs_reach_too() -> void:
+	for far: bool in [false, true]:
+		var s: GameState = _state()
+		_battle(s, PackedStringArray([BRAVO]))
+		s.battles[0]["winner_team"] = 0
+		s.hero(ALPHA).turn_bonus["rng"] = -9
+		_near(s, BRAVO, ECHO, 1)
+		if far:
+			s.hero(BRAVO).turn_bonus["rng"] = -9
+		s.deferred = [{"player": 0, "hero": ALPHA, "fx": "BATTLE IF WIN: KO ENEMY", "ctx": {"player": 0, "hero": ALPHA, "card": "TV-096"}}]
+		engine.fx.on_battle_done(s, engine._battle_side(s, s.battles[0], true), engine._battle_heroes(s, s.battles[0]))
+		assert_eq(s.hero(ECHO).is_ko(), not far)
+		var t: GameState = _state()
+		_battle(t)
+		t.battles[0]["winner_team"] = 1
+		if far:
+			t.hero(ECHO).turn_bonus["rng"] = -9
+		t.deferred = [{"player": 0, "hero": ALPHA, "fx": "BATTLE IF LOSE: KO ALL_FRIENDLY_IN_BATTLE PICK BY_OPP", "ctx": {"player": 0, "hero": ALPHA, "card": "TV-096"}}]
+		engine.fx.on_battle_done(t, engine._battle_side(t, t.battles[0], true), engine._battle_heroes(t, t.battles[0]))
+		assert_eq(t.hero(ALPHA).is_ko(), not far)
+
+
+func test_a_bonus_for_being_three_points_behind() -> void:
+	var s: GameState = _state()
+	s.settings.win_rule = MatchSettings.WIN_POINTS
+	var base: int = engine.stat(s, s.hero(ALPHA), "pwr")
+	s.player(0).assists.append("TV-115")
+	s.points = [{"turn": 1, "team": 1, "amount": 2, "by": "ko"}]
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), base)
+	s.points.append({"turn": 1, "team": 1, "amount": 1, "by": "ring_out"})
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), base + 2000)
+	s.points.append({"turn": 2, "team": 0, "amount": 1, "by": "ring_out"})
+	assert_eq(engine.stat(s, s.hero(ALPHA), "pwr"), base)
+	# CLASSIC: one claimed stage more.
+	var t: GameState = _state()
+	t.settings.win_rule = "classic"
+	t.player(0).assists.append("TV-115")
+	assert_eq(engine.stat(t, t.hero(ALPHA), "pwr"), base)
+	_stage(t, "TS-003", Hex.offset_to_axial(2, 2)).claimed_by = 1
+	assert_eq(engine.stat(t, t.hero(ALPHA), "pwr"), base + 2000)

@@ -547,6 +547,7 @@ judge by where the heroes lie, and of two as near the one with less HP eats.
 |---|---|
 | `SAME_STAGE <n> [ALL]` | at least n of the player's heroes stand on the same stage, one turned face up and not claimed (as `ON_STAGE`). `ALL`: every hero the player has, and at least n, so not while one of them is KO'd |
 | `FEWER_STAGES` | an opponent has claimed more stages than the player |
+| `OPP_LEADS <n>` | (2026-12-30) an opponent has at least n points more than the player; in CLASSIC, which has no points, every claimed stage counts 3 |
 | `QUIET_TURN` | there was no battle this turn, anyone's |
 | `WEARS {Tag}` | SELF wears an Equipment with the tag |
 | `FULL_HP` | SELF is at full HP; on an Action that is read as the card is played |

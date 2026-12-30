@@ -46,7 +46,9 @@ const CONDS: Array[String] = ["ACTIVATED", "WIN", "OPP_EQUIPPED", "COPIES",
 	"SAME_STAGE", "FEWER_STAGES", "QUIET_TURN", "WEARS", "FULL_HP", "IN_START", "WON_LAST_TURN", "FALLEN",
 	"FOR", "BY_OPP",
 	# DQ4 (2026-12-29), see docs/fx-keywords.md, "Words that came with DQ4". LOSE_FIRST: lost, and the hits are not dealt yet.
-	"LOSE_FIRST", "ALONE", "OPP_IN_RANGE", "OPP_HALF", "OPP_CLAIMED_LAST_TURN", "HIT_WITHIN", "FACE_OFF", "IN_FORM", "KO_BY_SELF"]
+	"LOSE_FIRST", "ALONE", "OPP_IN_RANGE", "OPP_HALF", "OPP_CLAIMED_LAST_TURN", "HIT_WITHIN", "FACE_OFF", "IN_FORM", "KO_BY_SELF",
+	# 2026-12-30: the opponent is ahead by that many points.
+	"OPP_LEADS"]
 ## Card types as a filter word (COST, the TAG condition of a PLAYED line).
 const TYPE_WORDS: Array[String] = ["ACTION", "EQUIPMENT", "EVOLUTION", "ASSIST", "COMBO"]
 ## Conditions known only once the battle is over: the effect waits for it (FxRuntime.on_battle_done).

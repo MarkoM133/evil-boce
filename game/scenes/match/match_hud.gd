@@ -8226,7 +8226,14 @@ func _special_core_name(kind: String) -> String:
 	return "An Arrow Core" if kind == CoreState.ARROW else "A Ladybug Core"
 
 
-func _core_b(core_id: String) -> String:
+## The kinds of core by the names the rules page gives them.
+const CORE_WORDS: Dictionary[String, String] = {"en": "an Energy core", "pwr": "a Power core", "dmg": "a Damage core", "kb": "a Knockback core",
+	"again": "an Again core", "giant": "a Giant core", "wave": "a Wave core", "hand": "a Hand core"}
+
+
+func _core_b(core_id: String, kind: String = "") -> String:
+	if CORE_WORDS.has(kind):
+		return CORE_WORDS[kind]
 	var c: CoreState = state.core(core_id)
 	var card: CardDef = engine.catalog.get_card(c.card_id) if c != null else null
 	return "a core (%s)" % _esc(card.name) if card != null else "a core"
@@ -8346,7 +8353,17 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			var sct2: StageState = state.stage(str(e.get("stage", "")))
 			return dot + "%s is contested: heroes of both sides stand on it, so no energy goes in." % _card_b(sct2.card_id if sct2 != null else "")
 		"core_activated":
-			return dot + "%s picks up %s." % [_hero_b(hero), _core_b(str(e.get("core", "")))]
+			return dot + "%s picks up %s." % [_hero_b(hero), _core_b(str(e.get("core", "")), str(e.get("kind", "")))]
+		"core_spent":
+			# What the shockwave and the hand did is in the line of their own that follows.
+			return "" if ["wave", "hand"].has(str(e.get("kind", ""))) else dot + "%s uses %s." % [_hero_b(hero), _core_b(str(e.get("core", "")), str(e.get("kind", "")))]
+		"bochet_wave":
+			var swept := PackedStringArray()
+			for id: String in JsonUtil.as_strings(e.get("hit", [])):
+				swept.append(_hero_b(id))
+			return dot + "%s uses a Wave core: %s." % [_hero_b(hero), ("it hits " + " and ".join(swept)) if not swept.is_empty() else "it hits no hero"]
+		"bochet_hand":
+			return dot + "%s uses a Hand core: it moves %s." % [_hero_b(hero), _hero_b(str(e.get("target", "")))]
 		"core_deactivated", "core_to_inventory":
 			return dot + "%s puts down %s." % [_hero_b(hero), _core_b(str(e.get("core", "")))]
 		"core_returned", "core_moved", "core_scattered":
@@ -8442,6 +8459,8 @@ func _log_line(e: Dictionary, ctx: Dictionary) -> String:
 			for id: String in JsonUtil.as_strings(e.get("targets", [])):
 				down.append(_hero_b(id))
 			return dot + "%s's hit finds %s already down." % [_hero_b(hero), " and ".join(down)]
+		"fx_missed":
+			return dot + "%s misses: %s can't reach." % [_card_b(str(e.get("card", ""))), _hero_b(hero)]
 		"out_of_reach":
 			var far := PackedStringArray()
 			for id: String in JsonUtil.as_strings(e.get("losers", [])):

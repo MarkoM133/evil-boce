@@ -92,6 +92,8 @@ var _sent: Vector3 = Vector3.ZERO
 ## made it is already solved, so the speed before the hit is the older one.
 var _prev_velocity: Vector3 = Vector3.ZERO
 var _last_velocity: Vector3 = Vector3.ZERO
+## Horizontal speed the ball goes into the coming physics step with (see _hold_speed).
+var _going: float = 0.0
 var _wake_pos: Vector3 = Vector3.ZERO
 ## On a Zipper hex it has already come out of (or could not go through): no going back in until it has left that hex.
 var _zipped: bool = false
@@ -208,6 +210,7 @@ func launch(dir: Vector3, power: float) -> void:
 	_begin(true, p)
 	sleeping = false
 	linear_velocity = flat * tuning.launch_speed(wt) * pow(p, tuning.power_exponent) * pace
+	_going = horizontal_speed()
 
 
 ## Kick (GDD 10, JO1): turns a rolling ball by `deg` degrees (to its left when positive, seen from above), at the
@@ -257,6 +260,7 @@ func throw_away(dir: Vector3, hexes: float) -> void:
 	else:
 		_begin(false, 0.0)
 	linear_velocity = _sent
+	_going = horizontal_speed()
 
 
 func is_grounded() -> bool:
@@ -276,7 +280,24 @@ func resnap() -> void:
 		_start_snap()
 
 
+## A ball that slides onto its hex is moved by hand, so to the physics it is a body of endless mass on the move: one that
+## already lies against it was batted off, up to eleven hexes (Marko 2026-12-30). Touching it makes no ball faster.
+## A new contact is worked out as a hit (_hit_settling).
+func _hold_speed(state: PhysicsDirectBodyState3D) -> void:
+	var v: Vector3 = state.linear_velocity
+	var speed: float = Vector2(v.x, v.z).length()
+	if speed <= _going or motion == Motion.SNAPPING:
+		return
+	for i: int in state.get_contact_count():
+		var other := state.get_contact_collider_object(i) as BallBody
+		if other != null and other.motion == Motion.SNAPPING:
+			var k: float = _going / speed
+			state.linear_velocity = Vector3(v.x * k, v.y, v.z * k)
+			return
+
+
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	_hold_speed(state)
 	_prev_velocity = _last_velocity
 	_last_velocity = state.linear_velocity
 	_grounded = false
@@ -369,6 +390,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_going = horizontal_speed()
 	var pos: Vector3 = global_position
 	var step: Vector3 = pos - _last_pos
 	_last_pos = pos
@@ -527,6 +549,7 @@ func _roll_on(v: Vector3, by: String) -> void:
 	if not _result.collisions.has(by):
 		_result.collisions.append(by)
 	linear_velocity = v
+	_going = horizontal_speed()
 
 
 func _kill_snap() -> void:

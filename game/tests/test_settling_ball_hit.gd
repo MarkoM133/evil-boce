@@ -82,3 +82,29 @@ func test_a_ball_that_hits_a_settling_ball_does_not_leave_faster_than_it_came() 
 	assert_lt(fastest_after, came + 0.05, "it left no faster than it came (%.2f against %.2f)" % [fastest_after, came])
 	assert_eq(a.motion, BallBody.Motion.RESTING, "the ball that was hit comes to rest again")
 	assert_eq(b.motion, BallBody.Motion.RESTING)
+
+
+## Marko 2026-12-30: the ball already lay against the one that settled, so there was no new contact to work out, and it was
+## batted across the table.
+func test_a_ball_that_lies_against_a_settling_ball_is_not_batted_away() -> void:
+	_ground()
+	for speed: float in [0.0, 1.0]:
+		var world := SlideWorld.new(tuning)
+		var a: BallBody = _ball(world, "a", Vector3.ZERO)
+		var b: BallBody = _ball(world, "b", Vector3(0.0, 0.0, a.radius() * 2.0 + 0.01))
+		await wait_physics_frames(5)
+		world.to = Vector3(-0.35, 0.0, 0.5)
+		if speed > 0.0:
+			b._begin(false, 0.0)
+			b.linear_velocity = Vector3(-speed, 0.0, -speed * 0.2)
+			await wait_physics_frames(2)
+		a.resnap()
+		var from: Vector3 = b.global_position
+		var top: float = 0.0
+		for _i: int in 90:
+			await wait_physics_frames(1)
+			top = maxf(top, b.horizontal_speed())
+		assert_lt(top, speed + 0.05, "no faster than it was")
+		assert_lt((b.global_position - from).length(), tuning.hex_spacing(), "and it stays about where it was")
+		a.set_in_play(false)
+		b.set_in_play(false)

@@ -1267,6 +1267,9 @@ func on_battle_done(s: GameState, winners: Array[HeroState], members: Array[Hero
 		else:
 			due.append(d)
 	s.deferred = keep
+	var reached: Dictionary = {}
+	for w: HeroState in winners:
+		reached[w.id] = members.filter(func(o: HeroState) -> bool: return not winners.has(o) and engine.in_range(s, w, o)).map(func(o: HeroState) -> String: return o.id)
 	for d: Dictionary in due:
 		var h: HeroState = s.hero(str(d.get("hero", "")))
 		var e: FxEffect = FxEffect.parse_line(str(d.get("fx", "")))
@@ -1313,8 +1316,25 @@ func on_battle_done(s: GameState, winners: Array[HeroState], members: Array[Hero
 					if from.effects[i].line == str(d.get("fx", "")):
 						at = i
 				s.event("triggered", {"hero": h.id, "player": h.owner, "card": from.id, "index": at, "after": "battle"})
+			# "If you win this Battle, an Enemy in this Battle …": no hit without reach, and no effect either (Marko
+			# 2026-12-30). The reach is that of the card's hero; for a Combo or an Assist, of any winner.
+			var by_loser: bool = not won and _only_on(e, ["ALL_FRIENDLY_IN_BATTLE"]) and str(d.get("fx", "")).contains(" BY_OPP")
+			if won or by_loser:
+				var struck: Array = []
+				for w: HeroState in winners:
+					if w == h or by_loser or (from != null and (from.type == "Combo" or from.type == "Assist") and s.same_team(w, h)):
+						struck.append_array(JsonUtil.as_array(reached[w.id]))
+				ctx["missed"] = members.filter(func(o: HeroState) -> bool: return not winners.has(o) and not struck.has(o.id)).map(func(o: HeroState) -> String: return o.id)
+				if struck.is_empty() and (by_loser or _only_on(e, ["ENEMY", "ALL_ENEMY_IN_BATTLE"])):
+					s.event("fx_missed", {"hero": h.id, "player": h.owner, "card": ctx.get("card", "")})
+					continue
 			e.set_cond("")
 			run(s, ctx, e)
+
+
+## Does every step of the effect go to one of these targets?
+static func _only_on(e: FxEffect, targets: Array) -> bool:
+	return not e.range and not e.actions.is_empty() and e.actions.all(func(a: Dictionary) -> bool: return targets.has(str(a.get("target", ""))))
 
 
 ## Does the effect count now? Its IF condition and BONUS, and, for an effect that an INSTEAD
@@ -1540,6 +1560,14 @@ func cond_holds(s: GameState, ctx: Dictionary, cond: String, args: PackedStringA
 				else:
 					claimed_theirs[holder] = claimed_theirs.get(holder, 0) + 1
 			return claimed_theirs.values().any(func(k: int) -> bool: return k > claimed_mine)
+		"OPP_LEADS":
+			# CLASSIC has no points: there a claimed stage counts what it is worth in a match for points.
+			var worth: Callable = func(team: int) -> int:
+				if s.settings.points():
+					return s.points_of(team)
+				return MatchSettings.POINTS_STAGE * s.stages.filter(func(st: StageState) -> bool: return st.is_claimed() and s.team_of(st.claimed_by) == team).size()
+			var own: int = JsonUtil.as_int(worth.call(s.team_of(player)))
+			return s.players.any(func(p: PlayerState) -> bool: return p.team != s.team_of(player) and JsonUtil.as_int(worth.call(p.team)) - own >= maxi(arg0.to_int(), 1))
 		"QUIET_TURN":
 			return s.battles.is_empty()
 		"WEARS":
@@ -5144,6 +5172,8 @@ func _targets(s: GameState, ctx: Dictionary, e: FxEffect, target: String, answer
 	# WITH {Tag} and HP <n> narrow a group (one hero picked by the player was narrowed as it was offered).
 	if not ["SELF", "EQUIPPED", "ENEMY", "FRIENDLY", "OTHER", "SELF_OR_FRIENDLY", "LAST", "PAID", "CARD_HERO"].has(target):
 		out = out.filter(func(h: HeroState) -> bool: return _narrowed(s, ctx, h))
+	if ["ALL_ENEMY_IN_BATTLE", "ALL_OTHER_IN_BATTLE", "ALL_FRIENDLY_IN_BATTLE"].has(target):
+		out = out.filter(func(h: HeroState) -> bool: return not JsonUtil.as_array(ctx.get("missed", [])).has(h.id))
 	return out
 
 
@@ -5262,7 +5292,7 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 			continue
 		elif e.range and (me == null or not engine.within(me, h, engine.stat(s, me, "rng") + JsonUtil.as_int(ctx.get("longer", 0)))) and not (target == "SELF_OR_FRIENDLY" and h == me):
 			continue
-		if not _narrowed(s, ctx, h):
+		if not _narrowed(s, ctx, h) or JsonUtil.as_array(ctx.get("missed", [])).has(h.id):
 			continue
 		out.append(h.id)
 	# A heal goes to a hero that has lost HP, when there is one (Marko 2026-12-19: Giorno's Core went on a hero at full
