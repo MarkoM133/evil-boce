@@ -72,7 +72,8 @@ func _random_setup(map_size: int, seed_: int) -> Dictionary:
 			return {"stuck": "%s refused: %s" % [id, why], "refused": refused, "relaxed": 0}
 	var relaxed: int = 0
 	for e: Dictionary in s.log:
-		if str(e.get("type", "")) == "setup_gap_relaxed":
+		# What the players place; the game's own core layout has its test (test_spent_cores.gd).
+		if str(e.get("type", "")) == "setup_gap_relaxed" and not e.has("cores"):
 			relaxed += 1
 	return {"stuck": "" if guard < 40 else "never finished", "refused": refused, "relaxed": relaxed}
 

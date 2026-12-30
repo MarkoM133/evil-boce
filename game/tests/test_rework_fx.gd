@@ -359,6 +359,9 @@ func test_a_core_in_range_becomes_a_ladybug_and_comes_back_when_it_is_used() -> 
 	var kind: String = c.kind
 	engine._plant_mine(s, 1, c.id, "glue")
 	assert_eq(_play(s, 0, "TR-004"), "")
+	# Another core of the layout may lie in range too: then the card asks which.
+	if not s.pending.is_empty():
+		assert_eq(engine.apply(s, Move.make(Move.CHOOSE, 0, {"value": c.id})), "")
 	assert_eq(c.special, CoreState.LADYBUG)
 	assert_eq(c.kind, kind, "what it is underneath stays")
 	assert_eq(_events(s, "core_turned").size(), 1)

@@ -151,11 +151,15 @@ func test_the_game_lays_eight_cores_mirrored_across_the_middle_row() -> void:
 			var tag: String = "map %d seed %d" % [map, seed]
 			assert_eq(s.phase, GameState.PHASE_MULLIGAN, tag)
 			assert_eq(s.cores.size(), 8, tag)
-			# The eight always fit at the map's own gaps (the small maps have smaller ones).
+			# The eight fit at the map's own gaps (the small maps have smaller ones); where the stages crowd one side,
+			# half of them on each side takes a hex off the stages' gap.
 			var relaxed: Array = _events(s, "setup_gap_relaxed").filter(func(e: Dictionary) -> bool: return e.has("cores"))
-			assert_eq(relaxed.size(), 0, "%s: gaps" % tag)
 			var gap: int = s.settings.effective_core_gap()
 			var stage_gap: int = 1 if map <= 17 else 2
+			if not relaxed.is_empty():
+				assert_eq(JsonUtil.as_int(relaxed[0]["gap"]), gap, "%s: the cores' own gap stays" % tag)
+				assert_eq(JsonUtil.as_int(relaxed[0]["stage_gap"]), stage_gap - 1, "%s: one hex off the stages' gap" % tag)
+				stage_gap -= 1
 			var free_rows: int = {15: 2, 17: 3}.get(map, 4)
 			var kinds: Dictionary = {}
 			var mid: int = (map - 1) / 2
@@ -183,6 +187,26 @@ func test_the_game_lays_eight_cores_mirrored_across_the_middle_row() -> void:
 							"%s: %s and %s keep the core gap %d" % [tag, c.id, other.id, gap])
 			for kind: String in MatchSettings.CORE_KINDS:
 				assert_eq(JsonUtil.as_int(kinds.get(kind, 0)), 2, "%s: two %s cores" % [tag, kind])
+			for side: int in [-1, 1]:
+				var there: int = s.cores.filter(func(c: CoreState) -> bool: return engine.side_of(s, c.hex) == side).size()
+				assert_true(there == 4 or (there == 2 and _in_middle(s) > 0), "%s: %d of them on side %d" % [tag, there, side])
+			assert_true(_in_middle(s) <= 4, "%s: few in the middle column" % tag)
+
+
+func _in_middle(s: GameState) -> int:
+	return s.cores.filter(func(c: CoreState) -> bool: return engine.side_of(s, c.hex) == 0).size()
+
+
+func test_no_kind_of_core_keeps_to_one_side() -> void:
+	var left: Dictionary = {}
+	for seed: int in range(1, 25):
+		var s: GameState = engine.start_match(_settings(23), _decks(), seed)
+		for c: CoreState in s.cores:
+			if engine.side_of(s, c.hex) < 0:
+				left[c.kind] = JsonUtil.as_int(left.get(c.kind, 0)) + 1
+	for kind: String in MatchSettings.CORE_KINDS:
+		var n: int = JsonUtil.as_int(left.get(kind, 0))
+		assert_true(n > 0 and n < 48, "%s lies left in %d of 48" % [kind, n])
 
 
 func test_the_core_cards_of_the_decks_stay_out() -> void:

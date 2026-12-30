@@ -216,11 +216,13 @@ func _lay_cores(s: GameState) -> void:
 			near.append(a)
 	var kinds: Array[String] = MatchSettings.CORE_KINDS
 	var spots: Array[Vector2i] = []
-	for less: int in range(0, maxi(s.settings.effective_core_gap(), s.settings.core_stage_gap()) + 2):
-		var gap: int = maxi(s.settings.effective_core_gap() - less, -1)
+	# Where the stages leave no room for it, a pair may lie in the middle column; then the stages' gap shrinks, the cores'
+	# own a step behind it.
+	for less: int in range(0, maxi(s.settings.effective_core_gap(), s.settings.core_stage_gap()) + 3):
+		var gap: int = maxi(s.settings.effective_core_gap() - maxi(less - 1, 0), -1)
 		var stage_gap: int = maxi(s.settings.core_stage_gap() - less, -1)
-		for _attempt: int in CORE_LAYOUT_TRIES:
-			spots = core_layout(s, near, kinds.size(), gap, stage_gap)
+		for attempt: int in CORE_LAYOUT_TRIES * 2:
+			spots = core_layout(s, near, kinds.size(), gap, stage_gap, attempt >= CORE_LAYOUT_TRIES)
 			if spots.size() == kinds.size():
 				break
 		if spots.size() == kinds.size():
@@ -247,12 +249,16 @@ const CORE_LAYOUT_TRIES: int = 24
 
 
 ## One random try at `pairs` core spots in the near half (`near`: the hexes allowed there), each with its image
-## across the middle row, at those gaps. As many as it found: fewer than `pairs` when it boxed itself in.
-func core_layout(s: GameState, near: Array[Vector2i], pairs: int, gap: int, stage_gap: int) -> Array[Vector2i]:
+## across the middle row, at those gaps. Half of the pairs lie left of the middle column and half right of it (Marko,
+## 2026-12-30: with the stages on one side every core could land on the other); with `middle` some may lie in it. As many as it found: fewer than
+## `pairs` when it boxed itself in.
+func core_layout(s: GameState, near: Array[Vector2i], pairs: int, gap: int, stage_gap: int, middle: bool = false) -> Array[Vector2i]:
 	var open: Array[Vector2i] = []
 	for a: Vector2i in near:
 		var b: Vector2i = mirror_hex(s, a)
 		if gap >= 0 and Hex.distance(a, b) <= gap:
+			continue
+		if not middle and side_of(s, a) == 0:
 			continue
 		if _laid_core_error(s, a, stage_gap).is_empty() and _laid_core_error(s, b, stage_gap).is_empty():
 			open.append(a)
@@ -261,13 +267,22 @@ func core_layout(s: GameState, near: Array[Vector2i], pairs: int, gap: int, stag
 		var at: Vector2i = open[s.random_int(open.size())]
 		out.append(at)
 		var twin: Vector2i = mirror_hex(s, at)
+		var side: int = side_of(s, at)
+		var full: bool = side != 0 and out.filter(func(a: Vector2i) -> bool: return side_of(s, a) == side).size() * 2 >= pairs
 		open = open.filter(func(a: Vector2i) -> bool:
+			if full and side_of(s, a) == side:
+				return false
 			var b: Vector2i = mirror_hex(s, a)
 			for taken: Vector2i in [at, twin]:
 				if Hex.distance(a, taken) <= maxi(gap, 0) or Hex.distance(b, taken) <= maxi(gap, 0):
 					return false
 			return true)
 	return out
+
+
+## Which side of the middle column `a` is on: -1 left, 1 right, 0 in it.
+func side_of(s: GameState, a: Vector2i) -> int:
+	return signi(Hex.axial_to_offset(a).x * 2 - (s.settings.map_size - 1))
 
 
 ## The hex across the middle row from `a`: same column, row N-1-row.
