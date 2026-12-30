@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { draftReady, withDraft, statusToSave, applyDrafts } from '../js/importer.js';
+import { draftReady, withDraft, statusToSave, applyDrafts, fxWaits } from '../js/importer.js';
 
 // Ready is the draft's own, and Marko's click (Marko 2026-11-29).
 
@@ -38,4 +38,15 @@ test('ready: Publish writes a marked change, and the card stays done in the game
   const card = next.cards.find(c => c.id === 'DQ1-007');
   assert.equal(card.wt, 3);
   assert.equal(card.status, 'done');
+});
+
+test('an fx nobody confirmed keeps the card back, Ready or not', () => {
+  const base = { id: 'TS-001', type: 'Action', fx: 'BATTLE: DRAW ME 1', fxStatus: 'ok' };
+  assert.equal(fxWaits(withDraft(base, { traits: ['General'] })), false);
+  assert.equal(fxWaits(withDraft(base, { fx: 'BATTLE: DRAW ME 2', fxStatus: 'check', status: 'done' })), true);
+  // Its text changed and the published fx waits to be read again.
+  assert.equal(fxWaits(withDraft(base, { text: 'x', fxStatus: 'check' })), true);
+  assert.equal(fxWaits(withDraft(base, { fxStatus: 'check', deleted: true })), false);
+  assert.equal(fxWaits({ type: 'Core', fxStatus: 'check' }), false);
+  assert.equal(fxWaits(undefined), false);
 });

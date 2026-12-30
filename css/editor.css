@@ -508,6 +508,7 @@ button.link.ce-fx-more { font: 500 13px var(--text); color: var(--muted); justif
 /* the tick is there in both: dim on the ghost button (click to tick it), dark on green when ready */
 .ce-ready-mark { font: 800 16px/1 var(--text); font-style: normal; opacity: .55; }
 .ce-ready-toggle.on .ce-ready-mark { opacity: 1; }
+.ce-pub-fx { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .ce-pub-done { color: var(--c-Green); border-color: #2f6b3d; }
 
 /* Crta u lijevoj navigaciji između gledanja (Cards, Decks, Balance) i izrade (Card editor, Tools). */
@@ -607,6 +608,9 @@ button.link.ce-fx-more { font: 500 13px var(--text); color: var(--muted); justif
   .ce-page-actions { flex-wrap: wrap; margin-left: 0; }
   .ce-page-head h1, .ce-publish h1 { font-size: 36px; }
   .ce-change { flex-wrap: wrap; }
+  /* The row's button goes under the text, so the text has the width (Not ready, Confirm fx). */
+  .ce-pub-mini:has(> .ce-pub-done) { grid-template-columns: 84px minmax(0, 1fr); align-items: start; }
+  .ce-pub-mini > .ce-pub-done { grid-column: 2; justify-self: start; }
   .ce-page-tabs { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 }
 /* Art na dodir: povlačenje prstom pomiče art, ne stranicu. Pogledi karte nikad širi od ekrana. */

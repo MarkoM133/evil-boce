@@ -9,7 +9,7 @@ import { TERMS_PATH, emptyTerms, termsOfCard, subtypes, termNames, suggestTerms 
 import { fxProblems } from './fx-grammar.js';
 import { firstTag, traitNames, norm, ruleWord, GENERAL, HEROES, TRAIT, MIXED, INVALID } from './tags.js';
 import { TERRAINS } from './parse.js';
-import { applyDrafts, imageHashOf, draftReady, withDraft, statusToSave } from './importer.js';
+import { applyDrafts, imageHashOf, draftReady, withDraft, statusToSave, fxWaits } from './importer.js';
 import { lockPath, lockState, newLock, pickLock, lockIdOf, isConflictCopy, isLive, LOCK_DIR, HEARTBEAT_MS, SETTLE_MS, IDLE_MS } from './locks.js';
 import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
@@ -4036,6 +4036,26 @@ export function createEditor(env) {
     env.render();
   }
 
+  // Confirm fx on the Publish page (Marko 2026-12-30), without opening the card. `seen` is the draft as the page showed it:
+  // what was saved since then has to be read first.
+  async function confirmFx(id, seen) {
+    await readLocks();
+    if (ed.locks[id] && lockState(ed.locks[id], who()) === 'other') throw new Error(`${ed.locks[id].who} has ${id} open. Try again after they close it.`);
+    const fresh = await readDrafts();
+    const d = fresh.cards?.[id];
+    if (!d || d.updated !== seen) {
+      ed.drafts = fresh;
+      env.render();
+      throw new Error(`${id} changed in the meantime. Read it again, then confirm.`);
+    }
+    fresh.cards[id] = { ...d, fxStatus: 'ok', updated: new Date().toISOString(), who: who() || undefined };
+    await writeJson(DRAFTS_PATH, fresh);
+    ed.drafts = fresh;
+    await logHistory(id, 'fx confirmed').catch(() => {});
+    env.toast(`${id}: fx confirmed. It is in the ${draftReady(d) ? 'Ready' : 'Not ready'} tab.`);
+    env.render();
+  }
+
   function renderPublish() {
     const list = draftList();
     const marko = who() === 'Marko';
@@ -4047,7 +4067,8 @@ export function createEditor(env) {
     // Not ready waits under Not ready (Marko 2026-11-15); a Core has no status. Ready is the draft's own
     // (2026-11-29): a change to a published card is not ready until Marko marks it.
     const notDone = ({ d, base }) => (d.type ?? base?.type) !== 'Core' && !draftReady(d);
-    const ready = list.filter(x => !locked(x.id) && !held(x.id) && !noArt(x) && !notDone(x));
+    const noFx = ({ d, base }) => fxWaits(withDraft(base ?? {}, d));
+    const ready = list.filter(x => !locked(x.id) && !held(x.id) && !noArt(x) && !noFx(x) && !notDone(x));
     const selected = ready.filter(x => !ed.pubOff.has(x.id));
     const why = !canPublish() ? 'Publish runs on a computer with the shared folder open (Chrome or Edge).'
       : !marko ? 'Only Marko publishes (Signed in as Marko).'
@@ -4064,13 +4085,15 @@ export function createEditor(env) {
     // Work in progress (po setu, s "Set is finished"), No art i Being edited su kratki retci na svojim karticama.
     const wipList = list.filter(x => !locked(x.id) && held(x.id));
     const artList = list.filter(x => !locked(x.id) && !held(x.id) && noArt(x));
-    const draftList2 = list.filter(x => !locked(x.id) && !held(x.id) && !noArt(x) && notDone(x));
+    const draftList2 = list.filter(x => !locked(x.id) && !held(x.id) && !noArt(x) && !noFx(x) && notDone(x));
+    // An fx nobody confirmed waits on a tab of its own, whether the card is Ready or not (Marko 2026-12-30).
+    const fxList = list.filter(x => !locked(x.id) && !held(x.id) && !noArt(x) && noFx(x));
     const lockList = list.filter(x => locked(x.id));
-    const tabs = [['ready', 'Ready', ready.length, 't-ok'], ['draft', 'Not ready', draftList2.length, 't-wait'], ['wip', 'Work in progress', wipList.length, 't-wait'], ['art', 'No art', artList.length, 't-wait'], ['lock', 'Being edited', lockList.length, 't-lock']]
+    const tabs = [['ready', 'Ready', ready.length, 't-ok'], ['draft', 'Not ready', draftList2.length, 't-wait'], ['fx', 'Confirm fx', fxList.length, 't-wait'], ['wip', 'Work in progress', wipList.length, 't-wait'], ['art', 'No art', artList.length, 't-wait'], ['lock', 'Being edited', lockList.length, 't-lock']]
       .filter(([k, , n]) => k === 'ready' || n);
     if (!tabs.some(([k]) => k === ed.pubTab)) ed.pubTab = 'ready';
     const cardOfRow = ({ id, d, base }) => ({ ...withDraft(base ?? {}, d), id });
-    const walk = { wip: wipList, art: artList, draft: draftList2, lock: lockList, ready }[ed.pubTab].map(x => x.id);
+    const walk = { wip: wipList, art: artList, draft: draftList2, fx: fxList, lock: lockList, ready }[ed.pubTab].map(x => x.id);
     const mini = (x, note, action = null, extra = []) => {
       const card = cardOfRow(x);
       // The whole row opens the card in the editor (Marko 2026-11-15).
@@ -4122,6 +4145,17 @@ export function createEditor(env) {
         : 'Cards not marked Ready yet. Marko marks a card Ready when it is finished.'),
         group('Changes to published cards', 'These cards are in the game as they were published; the change waits here.', draftList2.filter(x => x.base)),
         group('New cards', 'Not in the game yet.', draftList2.filter(x => !x.base))];
+    } else if (ed.pubTab === 'fx') {
+      const line = (label, text, s = false) => h('div', { class: 'ce-change' }, h('span', { class: 'ce-change-tag' }, label), h(s ? 's' : 'span', { class: 'ce-pub-fx' }, text));
+      body = [h('p', { class: 'muted small' }, 'The game plays a card by its fx. Read the text and the fx: if they say the same, confirm. Until then the card stays out of Publish.'),
+        h('div', { class: 'ce-pub-minis' }, fxList.map(x => {
+          const card = cardOfRow(x);
+          const was = x.base?.fx && x.base.fx !== card.fx ? x.base.fx : null;
+          return mini(x, `${x.d.who || '–'} · ${when(x.d.updated)} · ${draftReady(x.d) ? 'Ready' : 'Not ready'}`,
+            h('button', { class: 'ghost ce-pub-done', type: 'button', disabled: !canWrite(), title: 'The fx does what the text says',
+              onclick: e => { e.stopPropagation(); env.guard(() => confirmFx(x.id, x.d.updated)); }, onkeydown: e => e.stopPropagation() }, '✓ Confirm fx'),
+            [line('TEXT', card.text?.trim() || '–'), was ? line('FX WAS', was, true) : null, line('FX', card.fx || '–')]);
+        }))];
     } else if (ed.pubTab === 'art') {
       body = [h('p', { class: 'muted small' }, 'A card waits until it has art: open it and add the art (or drag a picture onto it). A published card whose art was removed keeps its old picture in the game until then.'),
         h('div', { class: 'ce-pub-minis' }, artList.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`)))];
@@ -4232,7 +4266,8 @@ export function createEditor(env) {
     const wip = await sets.freshWip();
     const drafts = {};
     const isDraft = id => (fresh.cards[id].type ?? db().cards.find(x => x.id === id)?.type) !== 'Core' && !draftReady(fresh.cards[id]);
-    for (const id of ids) if (fresh.cards?.[id] && !ed.locks[id] && !wipSetOf(id, code => wip.has(code)) && !isDraft(id)) drafts[id] = fresh.cards[id];
+    const isUnread = id => fxWaits(withDraft(db().cards.find(x => x.id === id) ?? {}, fresh.cards[id]));
+    for (const id of ids) if (fresh.cards?.[id] && !ed.locks[id] && !wipSetOf(id, code => wip.has(code)) && !isDraft(id) && !isUnread(id)) drafts[id] = fresh.cards[id];
     const list = Object.keys(drafts);
     if (!list.length) throw new Error('Nothing to publish.');
     // A combo, evolution or token must not stay in the game without the card it needs unnoticed.

@@ -442,6 +442,10 @@ export const DRAFT_LOOK_FIELDS = ['fxStatus', 'fxRead', 'art', 'artCrop', 'emble
 // change to a published card does not take the published card's "done": it waits as Not ready until it is marked.
 export const draftReady = d => d?.status === 'done';
 
+// The card's fx waits for a person to confirm it (Marko 2026-12-30): Publish keeps such a card back. A Core has no fx to
+// confirm, and a card that leaves the game needs none.
+export const fxWaits = card => card?.fxStatus === 'check' && card.type !== 'Core' && !card.deleted;
+
 // A card with its draft over it; with no draft, the card as published.
 export const withDraft = (card, d) => (d ? { ...card, ...d, status: draftReady(d) ? 'done' : 'draft' } : card);
 
