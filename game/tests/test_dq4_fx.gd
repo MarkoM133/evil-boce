@@ -123,6 +123,12 @@ const CARDS: Array = [
 	{"id": "TV-104", "name": "Trick Two", "type": "Action", "color": "Red", "cost": 3, "traits": ["General", "Trick"], "fx": "POSTROLL: BUFF SELF PWR 1000 TURN"},
 	{"id": "TV-105", "name": "His Hunt", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: KO_SEARCH EVOLUTION OF {Alpha} BY {Alpha}"},
 	{"id": "TV-106", "name": "Blue Plate", "type": "Equipment", "color": "Blue", "cost": 1, "traits": ["General"]},
+	# What an Ally and an Enemy in Range are, and what counts as lost HP (2026-12-30).
+	{"id": "TV-108", "name": "Trainer", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: BUFF FRIENDLY PWR 5000 WITH {Sword}"},
+	{"id": "TV-112", "name": "Blade Badge", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["General"], "fx": "PASSIVE: GAIN_TAG EQUIPPED {Sword}"},
+	{"id": "TV-109", "name": "Sore Loser", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE RANGE IF LOSE: DAMAGE ENEMY 2"},
+	{"id": "TV-110", "name": "All In", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "BATTLE: SET_HP_LATER SELF 1"},
+	{"id": "TV-111", "name": "Nap Near", "type": "Action", "color": "Red", "cost": 1, "traits": ["General"], "fx": "POSTROLL RANGE: SLEEP FRIENDLY HEAL 2"},
 	{"id": "TV-097", "name": "Bravo Only", "type": "Action", "color": "Red", "cost": 1, "traits": ["Shade"], "fx": "PREROLL: HEAL SELF 1"},
 	{"id": "TV-098", "name": "Dark Sword", "type": "Equipment", "color": "Red", "cost": 1, "traits": ["Shade"], "bonus": {"pwr": 1000}},
 ]
@@ -1439,3 +1445,50 @@ func test_only_the_named_hero_s_ko_searches() -> void:
 		engine.ko_hero(s, s.hero(ECHO), by)
 		engine.fx.fire_triggers(s)
 		assert_eq(_ask(s).has("why") if not s.pending.is_empty() else false, by == ALPHA, by)
+
+
+func test_a_bonus_for_an_ally_is_never_for_the_hero_itself() -> void:
+	var s: GameState = _state()
+	_battle(s, PackedStringArray([BRAVO]))
+	for id: String in [ALPHA, BRAVO]:
+		s.hero(id).equipment = PackedStringArray(["TV-112"])
+	var a: int = engine.stat(s, s.hero(ALPHA), "pwr")
+	var b: int = engine.stat(s, s.hero(BRAVO), "pwr")
+	assert_eq(_play(s, 0, "TV-108", ALPHA), "")
+	assert_true(s.pending.is_empty(), "one Ally with the tag: nothing to ask")
+	assert_eq([engine.stat(s, s.hero(ALPHA), "pwr"), engine.stat(s, s.hero(BRAVO), "pwr")], [a, b + 5000])
+
+
+func test_an_enemy_in_range_is_hit_outside_the_battle_too() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	var far: HeroState = _near(s, "p1:TB-002", ALPHA, 3, 1)
+	var hp: int = far.hp
+	assert_eq(_play(s, 0, "TV-109", ALPHA), "")
+	_stronger(s, ECHO)
+	_hand(s, 0, [])
+	_fight(s, "p1:TB-002")
+	assert_eq(far.hp, hp - 2, "it stood in range and was not in the battle")
+
+
+func test_hp_set_at_the_end_of_the_turn_counts_as_lost() -> void:
+	var s: GameState = _state()
+	_battle(s)
+	var a: HeroState = s.hero(ALPHA)
+	a.lost = 0
+	var hp: int = a.hp
+	assert_eq(_play(s, 0, "TV-110", ALPHA), "")
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq([a.hp, a.lost], [1, hp - 1])
+
+
+func test_a_nap_given_in_range_lasts_out_of_range() -> void:
+	var s: GameState = _state(GameState.PHASE_POSTROLL)
+	var b: HeroState = _near(s, BRAVO, ALPHA, 1, 7)
+	b.hp = 3
+	assert_ne(_play(s, 0, "TV-111", ALPHA), "", "no Ally in range")
+	_near(s, BRAVO, ALPHA, 1, 1)
+	assert_eq(_play(s, 0, "TV-111", ALPHA), "")
+	_near(s, BRAVO, ALPHA, 1, 7)
+	engine._set_phase(s, GameState.PHASE_END)
+	assert_eq(b.hp, 5)

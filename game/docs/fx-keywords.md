@@ -434,7 +434,8 @@ reaches it: the DMG its own card costs, and a ring-out it rolled itself into), a
 through the other balls and the walls and picks up no cores; it stops as any ball does, and on a taken hex or in
 a wall it sits on the nearest free hex; a knockback moves it as usual. "This turn, when your Hero Rolls, their
 ball passes through other balls and Walls and doesn't pick up Cores."). A `RANGE` line with `FRIENDLY` or
-`SELF_OR_FRIENDLY` in the Battle phase reaches any friendly hero in range, in the battle or not.
+`SELF_OR_FRIENDLY` or `ENEMY` in the Battle phase reaches any such hero in range, in the battle or not ("an Ally in Range",
+"an Enemy in Range"); without `RANGE` it is one in the battle.
 
 ## Words that came with the card rework (2026-12-26)
 

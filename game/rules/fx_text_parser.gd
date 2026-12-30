@@ -611,6 +611,9 @@ static func _match(low: String) -> Array[Dictionary]:
 	m = _rx("^a friendly hero with \\{([^}]+)\\} in this battle (?:gets?|gains?) \\+(\\d+) (\\S+)$").search(low)
 	if m != null and STAT_WORDS.has(m.get_string(3)):
 		return [_act("BUFF", "ALL_FRIENDLY_IN_BATTLE", [STAT_WORDS[m.get_string(3)], m.get_string(2), "PICK", "WITH", "{%s}" % m.get_string(1)])]
+	m = _rx("^another friendly hero with \\{([^}]+)\\} in this battle (?:gets?|gains?) \\+(\\d+) (\\S+)$").search(low)
+	if m != null and STAT_WORDS.has(m.get_string(3)):
+		return [_act("BUFF", "FRIENDLY", [STAT_WORDS[m.get_string(3)], m.get_string(2), "WITH", "{%s}" % m.get_string(1)])]
 	m = _rx("^your \\{([^}]+)\\} heroes in this battle (?:gets?|gains?) \\+(\\d+) (\\S+)$").search(low)
 	if m != null and STAT_WORDS.has(m.get_string(3)):
 		return [_act("BUFF", "ALL_FRIENDLY_IN_BATTLE", [STAT_WORDS[m.get_string(3)], m.get_string(2), "WITH", "{%s}" % m.get_string(1)])]
@@ -983,7 +986,8 @@ static func _subject(raw: String) -> String:
 			return "ENEMY"
 		"a friendly hero", "friendly hero", "another friendly hero":
 			return "FRIENDLY"
-		"your hero or another friendly hero", "your hero or a friendly hero":
+		"your hero or another friendly hero", "your hero or a friendly hero", "self or another friendly hero", \
+				"he or another friendly hero", "she or another friendly hero":
 			return "SELF_OR_FRIENDLY"
 		"the hero it was played for":
 			return "CARD_HERO"

@@ -316,6 +316,10 @@ func test_an_ally_reads_as_another_friendly_hero() -> void:
 	_assert_fx(_fx("Action", "Test", "Postroll Phase: An Ally in Range heals 2 HP."), "POSTROLL RANGE: HEAL FRIENDLY 2")
 	_assert_fx(_fx("Action", "Test", "Postroll Phase: Your Hero or an Ally in Range heals 2 HP."),
 		"POSTROLL RANGE: HEAL SELF_OR_FRIENDLY 2")
+	_assert_fx(_fx("Hero", "Alpha", "Battle Phase: If you win this Battle, she or an Ally in Range heals 1 HP."),
+		"BATTLE RANGE IF WIN: HEAL SELF_OR_FRIENDLY 1")
+	_assert_fx(_fx("Action", "Test", "Battle Phase: An Ally with {Brave Hero} in this Battle gets +5000 Power."),
+		"BATTLE: BUFF FRIENDLY PWR 5000 WITH {Brave Hero}")
 
 
 func test_an_enemy_reads_as_an_opponents_hero() -> void:

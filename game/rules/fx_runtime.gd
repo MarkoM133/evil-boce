@@ -5226,9 +5226,10 @@ func _hero_options(s: GameState, ctx: Dictionary, e: FxEffect, target: String, v
 		# A GRUDGE names a hero wherever it is.
 		if not h.is_on_map() and not ((verb == "GRUDGE" or verb == "SHOW_HAND") and not h.is_ko()):
 			continue
-		# "a friendly Hero in Range" on a Battle Phase effect is any friendly hero the range reaches, in the battle
-		# or not (DQ2: a winner that heals a friendly hero in range).
-		var any_in_range: bool = e.range and (target == "FRIENDLY" or target == "SELF_OR_FRIENDLY")
+		# "an Ally in Range" or "an Enemy in Range" on a Battle Phase effect is any such hero the range reaches, in the
+		# battle or not (DQ2: a winner that heals an Ally in range; 2026-12-30 for an Enemy). One of the battle's own is
+		# "in this Battle", with no RANGE.
+		var any_in_range: bool = e.range and ["FRIENDLY", "SELF_OR_FRIENDLY", "ENEMY"].has(target)
 		if not in_battle.is_empty() and not in_battle.has(h.id) and not any_in_range:
 			continue
 		if verb == "REMOVE_EVO" and (engine.top_evolution(h).is_empty() or engine.permanent(engine.top_evolution(h))):
