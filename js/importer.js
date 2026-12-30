@@ -442,6 +442,20 @@ export const DRAFT_LOOK_FIELDS = ['fxStatus', 'fxRead', 'art', 'artCrop', 'emble
 // change to a published card does not take the published card's "done": it waits as Not ready until it is marked.
 export const draftReady = d => d?.status === 'done';
 
+// Marks many drafts Ready at once (Marko 2026-12-30). `shown` is [{ id, updated }] as the page showed them: a draft saved
+// since then, gone or locked stays as it is and comes back in `skipped`.
+export function markAllReady(cards, shown, { at, who, locked = () => false }) {
+  const next = { ...cards };
+  const done = [];
+  const skipped = [];
+  for (const { id, updated } of shown) {
+    if (!next[id] || next[id].updated !== updated || locked(id)) { skipped.push(id); continue; }
+    next[id] = { ...next[id], status: 'done', updated: at, who };
+    done.push(id);
+  }
+  return { cards: next, done, skipped };
+}
+
 // The card's fx waits for a person to confirm it (Marko 2026-12-30): Publish keeps such a card back. A Core has no fx to
 // confirm, and a card that leaves the game needs none.
 export const fxWaits = card => card?.fxStatus === 'check' && card.type !== 'Core' && !card.deleted;

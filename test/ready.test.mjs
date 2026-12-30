@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { draftReady, withDraft, statusToSave, applyDrafts, fxWaits } from '../js/importer.js';
+import { draftReady, withDraft, statusToSave, applyDrafts, fxWaits, markAllReady } from '../js/importer.js';
 
 // Ready is the draft's own, and Marko's click (Marko 2026-11-29).
 
@@ -49,4 +49,14 @@ test('an fx nobody confirmed keeps the card back, Ready or not', () => {
   assert.equal(fxWaits(withDraft(base, { fxStatus: 'check', deleted: true })), false);
   assert.equal(fxWaits({ type: 'Core', fxStatus: 'check' }), false);
   assert.equal(fxWaits(undefined), false);
+});
+
+test('Ready all marks what the page showed and leaves the rest', () => {
+  const cards = { A: { text: 'a', status: 'draft', updated: '1' }, B: { updated: '9' }, C: { updated: '1' }, D: { updated: '1' } };
+  const r = markAllReady(cards, [{ id: 'A', updated: '1' }, { id: 'B', updated: '1' }, { id: 'C', updated: '1' }, { id: 'X', updated: '1' }], { at: '10', who: 'Marko', locked: id => id === 'C' });
+  assert.deepEqual(r.done, ['A']);
+  assert.deepEqual(r.skipped, ['B', 'C', 'X']);
+  assert.deepEqual(r.cards.A, { text: 'a', status: 'done', updated: '10', who: 'Marko' });
+  assert.deepEqual([r.cards.B, r.cards.D], [cards.B, cards.D]);
+  assert.equal(cards.A.status, 'draft');
 });

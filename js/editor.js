@@ -9,7 +9,7 @@ import { TERMS_PATH, emptyTerms, termsOfCard, subtypes, termNames, suggestTerms 
 import { fxProblems } from './fx-grammar.js';
 import { firstTag, traitNames, norm, ruleWord, GENERAL, HEROES, TRAIT, MIXED, INVALID } from './tags.js';
 import { TERRAINS } from './parse.js';
-import { applyDrafts, imageHashOf, draftReady, withDraft, statusToSave, fxWaits } from './importer.js';
+import { applyDrafts, imageHashOf, draftReady, withDraft, statusToSave, fxWaits, markAllReady } from './importer.js';
 import { lockPath, lockState, newLock, pickLock, lockIdOf, isConflictCopy, isLive, LOCK_DIR, HEARTBEAT_MS, SETTLE_MS, IDLE_MS } from './locks.js';
 import { createSetsView } from './editor-sets.js';
 import { createGuideView, readGuide, avoidWarnings, suggest } from './editor-guide.js';
@@ -1547,10 +1547,13 @@ export function createEditor(env) {
     env.render();
   }
 
-  async function logHistory(id, what) {
+  // One card or many (then the file is written once).
+  async function logHistory(ids, what) {
     const fresh = await readJson(HISTORY_PATH, { cards: {} });
-    (fresh.cards[id] ??= []).push({ who: who() || '', at: new Date().toISOString(), what });
-    if (fresh.cards[id].length > 50) fresh.cards[id] = fresh.cards[id].slice(-50);
+    for (const id of [ids].flat()) {
+      (fresh.cards[id] ??= []).push({ who: who() || '', at: new Date().toISOString(), what });
+      if (fresh.cards[id].length > 50) fresh.cards[id] = fresh.cards[id].slice(-50);
+    }
     await writeJson(HISTORY_PATH, fresh);
     ed.history = fresh;
   }
@@ -4036,6 +4039,23 @@ export function createEditor(env) {
     env.render();
   }
 
+  // Every card of a group on the Not ready tab at once (Marko 2026-12-30).
+  async function markGroupReady(shown) {
+    if (!isMarko()) throw new Error('Only Marko marks a card Ready (Signed in as Marko).');
+    if (!confirm(`Mark ${shown.length} ${shown.length === 1 ? 'card' : 'cards'} Ready? They move to the Ready tab; nothing is published yet.`)) return;
+    await readLocks();
+    const fresh = await readDrafts();
+    const r = markAllReady(fresh.cards ?? {}, shown, { at: new Date().toISOString(), who: who() || undefined, locked: id => !!ed.locks[id] });
+    if (r.done.length) {
+      fresh.cards = r.cards;
+      await writeJson(DRAFTS_PATH, fresh);
+      await logHistory(r.done, 'marked ready').catch(() => {});
+    }
+    ed.drafts = fresh;
+    env.toast(`${r.done.length} ${r.done.length === 1 ? 'card is' : 'cards are'} Ready.${r.skipped.length ? ` Left as they were (open or changed in the meantime): ${r.skipped.join(', ')}.` : ''}`);
+    env.render();
+  }
+
   // Confirm fx on the Publish page (Marko 2026-12-30), without opening the card. `seen` is the draft as the page showed it:
   // what was saved since then has to be read first.
   async function confirmFx(id, seen) {
@@ -4137,7 +4157,10 @@ export function createEditor(env) {
         title: marko ? 'Mark it Ready: it moves to the Ready tab' : 'Only Marko marks a card Ready (Signed in as Marko)',
         onclick: e => { e.stopPropagation(); env.guard(() => markDone(x.id)); } }, '✓ Ready');
       const group = (title, line, xs) => xs.length ? h('section', { class: 'ce-pub-set' },
-        h('div', { class: 'ce-pub-set-head' }, h('h3', {}, title, h('small', {}, ` ${xs.length} ${xs.length === 1 ? 'card' : 'cards'}`))),
+        h('div', { class: 'ce-pub-set-head' }, h('h3', {}, title, h('small', {}, ` ${xs.length} ${xs.length === 1 ? 'card' : 'cards'}`)),
+          xs.length > 1 ? h('button', { class: 'ghost ce-pub-done', type: 'button', disabled: !canWrite() || !marko,
+            title: marko ? 'Mark all of these Ready' : 'Only Marko marks a card Ready (Signed in as Marko)',
+            onclick: () => env.guard(() => markGroupReady(xs.map(x => ({ id: x.id, updated: x.d.updated })))) }, `✓ Ready all ${xs.length}`) : null),
         h('p', { class: 'muted small' }, line),
         // What changed, as on the Ready tab (Marko 2026-12-11).
         h('div', { class: 'ce-pub-minis' }, xs.map(x => mini(x, `${x.d.who || '–'} · ${when(x.d.updated)}`, doneButton(x), x.base ? changeChips(x.d, x.base) : [])))) : null;
