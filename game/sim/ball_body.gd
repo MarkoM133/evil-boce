@@ -94,6 +94,9 @@ var _prev_velocity: Vector3 = Vector3.ZERO
 var _last_velocity: Vector3 = Vector3.ZERO
 ## Horizontal speed the ball goes into the coming physics step with (see _hold_speed).
 var _going: float = 0.0
+## The physics frame it came to lie on its hex in, and how long after that its slide may still press on a neighbour.
+var _settled_at: int = -1000
+const SETTLED_FRAMES: int = 6
 var _wake_pos: Vector3 = Vector3.ZERO
 ## On a Zipper hex it has already come out of (or could not go through): no going back in until it has left that hex.
 var _zipped: bool = false
@@ -282,18 +285,29 @@ func resnap() -> void:
 
 ## A ball that slides onto its hex is moved by hand, so to the physics it is a body of endless mass on the move: one that
 ## already lies against it was batted off, up to eleven hexes (Marko 2026-12-30). Touching it makes no ball faster.
-## A new contact is worked out as a hit (_hit_settling).
+## A new contact is worked out as a hit (_hit_settling). What the slide pressed together comes apart in the first steps
+## after it, so they count too, for both.
 func _hold_speed(state: PhysicsDirectBodyState3D) -> void:
 	var v: Vector3 = state.linear_velocity
 	var speed: float = Vector2(v.x, v.z).length()
 	if speed <= _going or motion == Motion.SNAPPING:
 		return
+	var pressed: bool = false
 	for i: int in state.get_contact_count():
 		var other := state.get_contact_collider_object(i) as BallBody
-		if other != null and other.motion == Motion.SNAPPING:
-			var k: float = _going / speed
-			state.linear_velocity = Vector3(v.x * k, v.y, v.z * k)
+		if other == null:
+			continue
+		# A third ball really hits it: that is a hit like any other.
+		if other.motion == Motion.MOVING:
 			return
+		pressed = pressed or other.settling() or (settling() and other.motion == Motion.RESTING)
+	if pressed:
+		var k: float = _going / speed
+		state.linear_velocity = Vector3(v.x * k, v.y, v.z * k)
+
+
+func settling() -> bool:
+	return motion == Motion.SNAPPING or (motion == Motion.RESTING and Engine.get_physics_frames() - _settled_at <= SETTLED_FRAMES)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
@@ -505,6 +519,7 @@ func _on_snapped() -> void:
 	freeze = false
 	linear_velocity = Vector3.ZERO
 	motion = Motion.RESTING
+	_settled_at = Engine.get_physics_frames()
 	var pos: Vector3 = global_position
 	_last_pos = pos
 	cell = world.hex_at(pos)
