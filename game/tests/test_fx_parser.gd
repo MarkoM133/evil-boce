@@ -295,3 +295,22 @@ func test_a_stat_stands_right_after_its_number() -> void:
 		assert_ne(was.fx, "", "the older order is read: %s" % p[2])
 		assert_eq(now.fx, was.fx, "text: %s" % p[3])
 		assert_eq(now.unparsed.size(), 0, "unparsed: %s" % ", ".join(now.unparsed))
+
+
+func test_an_ally_reads_as_another_friendly_hero() -> void:
+	# Each sentence as the cards said it before and with "Ally" (2026-12-30): the same effect.
+	for pair: PackedStringArray in [
+		["Postroll Phase: Another friendly Hero in Range heals 2 HP.", "Postroll Phase: An Ally in Range heals 2 HP."],
+		["Postroll Phase: Swap your Hero with another friendly Hero in Range that is in an Opponent's Hero's Range.",
+			"Postroll Phase: Swap your Hero with an Ally in Range that is in an Opponent's Hero's Range."],
+		["Postroll Phase: All other friendly Heroes in Range get +1000 Power this turn.",
+			"Postroll Phase: All Allies in Range get +1000 Power this turn."],
+		["Your Hero gets +1000 Power for each other friendly Hero who has 5 or less HP.",
+			"Your Hero gets +1000 Power for each Ally who has 5 or less HP."],
+		["Battle Phase: A friendly Hero with {Brave Hero} in this Battle gets +5000 Power.",
+			"Battle Phase: One of your Heroes with {Brave Hero} in this Battle gets +5000 Power."],
+	] as Array[PackedStringArray]:
+		var was: CardDef = _fx("Action", "Test", pair[0])
+		assert_false(was.fx.is_empty(), "the old words are read: %s" % pair[0])
+		_assert_fx(_fx("Action", "Test", pair[1]), was.fx)
+	_assert_fx(_fx("Action", "Test", "Postroll Phase: An Ally in Range heals 2 HP."), "POSTROLL RANGE: HEAL FRIENDLY 2")

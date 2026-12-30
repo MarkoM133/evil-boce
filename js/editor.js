@@ -3048,7 +3048,7 @@ export function createEditor(env) {
       sync();
     } }, '+ Tag bonus') : null;
     const seg = h('div', { class: 'ce-phase-seg', role: 'group', 'aria-label': 'Phase of the effect the cursor is in' }, passiveBtn, phaseBtns);
-    // Range nije prekidač (pravilo B, 2026-11-05): piše se u tekstu uz metu, "a friendly Hero in [RNG]".
+    // Range nije prekidač (pravilo B, 2026-11-05): piše se u tekstu uz metu, "an Ally in [RNG]".
     const mods = once || revealed ? h('div', { class: 'ce-mods' }, revealed, once) : null;
     // Rule terms (Marko 2026-11-21): the gold words of Card editor › Words › Terms, at the cursor; the last entry opens that page.
     const termList = termNames(ed.terms?.terms);
@@ -3061,7 +3061,7 @@ export function createEditor(env) {
     // Check text (Marko 2026-11-06): desno u istom redu; odgovor ide ispod.
     // Savjet za pisanje kao ⓘ (Marko 2026-11-06): hover pokaže, dodir otvori ispod reda.
     const hintText = stage ? 'Type [ for a stat icon, or the start of a phrase from the Text guide: a list opens under the text.'
-        : 'Each effect is its own line; the phase and Once per turn set the effect the cursor is in (+ Effect starts a new one). Range goes in the text next to its target: "a friendly Hero in [RNG]". Type [ for a stat icon or the start of a phrase for suggestions.';
+        : 'Each effect is its own line; the phase and Once per turn set the effect the cursor is in (+ Effect starts a new one). Range goes in the text next to its target: "an Ally in [RNG]". Type [ for a stat icon or the start of a phrase for suggestions.';
     const hint = h('details', { class: 'ce-hint-i' }, h('summary', { title: hintText, 'aria-label': 'How to write the effect text' }, 'ⓘ'), h('p', { class: 'muted small' }, hintText));
     const adds = h('div', { class: 'ce-adds' }, addEffect, bonusBtn, tagBonusBtn, hint);
     const tools = h('div', { class: 'ce-effect-tools' }, seg, mods);

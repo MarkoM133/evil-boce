@@ -52,7 +52,7 @@ static func words(c: CoreState) -> PackedStringArray:
 	if c.is_meal():
 		var gives: String = {CoreState.MEAT: "Heals %d HP" % RulesEngine.MEAL_HEAL, CoreState.CURRY: "+%d Power this turn" % RulesEngine.MEAL_POWER,
 			CoreState.DESSERT: "Its player draws 1 card"}.get(c.special, "")
-		return PackedStringArray(["MEAL", SPECIAL_NAMES[c.special], gives + ".\nEaten at once. Its cook serves a friendly Hero in Range."])
+		return PackedStringArray(["MEAL", SPECIAL_NAMES[c.special], gives + ".\nEaten at once. Its cook serves an Ally in Range."])
 	if not c.special.is_empty():
 		var does: String = "Heals the Hero that takes it %d HP." % RulesEngine.LADYBUG_HEAL if c.special == CoreState.LADYBUG else "Ends every body swap."
 		return PackedStringArray(["SPECIAL CORE", SPECIAL_NAMES.get(c.special, ""), does + "\nUsed at once, then gone."])

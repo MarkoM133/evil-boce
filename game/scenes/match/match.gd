@@ -7621,7 +7621,7 @@ func _demo_companion_card() -> String:
 	var rec: Dictionary = JsonUtil.as_dict(JsonUtil.as_dict(drafts.get("cards", {})).get(id, {})).duplicate()
 	if rec.is_empty():
 		rec = {"name": "Coco Jumbo", "type": "Assist", "color": "None", "cost": 4, "subtype": "Companion", "traits": ["General"],
-			"text": "When you play this card, place Coco Jumbo next to your Hero.\nPostroll Phase: A friendly Hero within 1 space may pay 1 Energy to hide inside.\nEnd Phase: It moves up to 2 spaces in a random direction."}
+			"text": "When you play this card, place Coco Jumbo next to your Hero.\nPostroll Phase: One of your Heroes within 1 space may pay 1 Energy to hide inside.\nEnd Phase: It moves up to 2 spaces in a random direction."}
 	rec["id"] = id
 	rec["traits"] = ["General"]
 	rec["text"] = str(rec.get("text", "")).replace("[EN]", " Energy")

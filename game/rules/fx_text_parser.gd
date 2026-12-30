@@ -50,7 +50,7 @@ static func parse(card: CardDef) -> Dictionary:
 		if _rx("(?i)^(?:[+-]\\d+ " + STAT_WORD + "(?:,? and |, )?)+$").search(l.strip_edges()) != null:
 			l = l.strip_edges() + "."
 		kept.append(l)
-	text = "\n".join(kept)
+	text = _spell_out_allies("\n".join(kept))
 	if text.strip_edges().is_empty():
 		return {"fx": "", "unparsed": unparsed}
 	_token_names = PackedStringArray()
@@ -189,6 +189,23 @@ const BONUS_HEAD: String = "^((?:Cyan|Yellow|Purple|Red|Blue|Green)(?:\\s*/\\s*(
 ## "{Flazzard} Bonus: …" (Marko 2026-11-21): a bonus for the hero called that, or carrying that tag.
 const TAG_BONUS_HEAD: String = "^\\{([^}]+)\\}\\s+Bonus:\\s*(.*)$"
 const STAT_WORD: String = "(?:power|pwr|\\[pwr\\]|dmg|damage|\\[dmg\\]|kb|knockback|\\[kb\\]|range|rng|\\[rng\\]|hp|\\[hp\\])"
+
+
+## "Ally" (Marko 2026-12-30) is another Hero of yours, never the Hero itself: read as the longer words the cards used
+## before ("another friendly Hero"), so the sentences below read both. "One of your Heroes" may be the Hero itself.
+const ALLY_WORDS: Dictionary[String, String] = {
+	"\\ban ally\\b": "another friendly Hero",
+	"\\ballies\\b": "other friendly Heroes",
+	"\\bally\\b": "other friendly Hero",
+	"\\byours or not\\b": "friendly or not",
+	"\\bone of your heroes (?=with \\{[^}]+\\} in this battle\\b|within \\d)": "a friendly Hero ",
+}
+
+
+static func _spell_out_allies(text: String) -> String:
+	for w: String in ALLY_WORDS:
+		text = _rx("(?i)" + w).sub(text, ALLY_WORDS[w], true)
+	return text
 
 
 static func _is_bonus(sentence: String) -> bool:
