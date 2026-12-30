@@ -6,9 +6,9 @@ const WORD = { HP: 'HP', DMG: 'DMG', PWR: 'Power', RNG: 'Range', KB: 'Knockback'
 const TOKEN = { HP: 'HP', DMG: 'DMG', Power: 'PWR', Range: 'RNG', Knockback: 'KB', Energy: 'EN' };
 // "Knockback" is a stat like the others: a token in the editor and an icon on the card wherever it stands
 // (Marko 2026-12-05: be consistent), except where it is the verb. As the verb its target follows
-// ("Knockback an Opponent's Hero", "Knockback each Hero"). The card (render.js) uses the same rule, so the
+// ("Knockback an Enemy", "Knockback each Hero"). The card (render.js) uses the same rule, so the
 // database holds the word in both cases.
-export const KB_VERB_NEXT = "an?|each|all|every|another|the|them|it|one|both|any|your|that|those|Opponent's";
+export const KB_VERB_NEXT = "an?|each|all|every|another|the|them|it|one|both|any|your|that|those|Opponent's|Enemies|Allies";
 const KB_STAT_RE = new RegExp(`\\bKnockback\\b(?!\\s+(?:${KB_VERB_NEXT})\\b)`, 'g');
 const KB_VERB_AHEAD = new RegExp(`^\\s+(?:${KB_VERB_NEXT})\\b`);
 export const PHASES = ['Start', 'Preroll', 'Roll', 'Postroll', 'Battle', 'End'];

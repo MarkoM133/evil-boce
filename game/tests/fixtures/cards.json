@@ -1643,6 +1643,18 @@
       "bonus": {
         "pwr": 9000
       }
+    },
+    {
+      "id": "TG-026",
+      "name": "Good Medicine",
+      "type": "Action",
+      "color": "Red",
+      "cost": 2,
+      "traits": [
+        "General"
+      ],
+      "text": "Postroll Phase: Your Hero or an Ally in Range heals 2 HP.",
+      "fx": "POSTROLL RANGE: HEAL SELF_OR_FRIENDLY 2"
     }
   ]
 }

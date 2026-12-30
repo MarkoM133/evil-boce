@@ -65,6 +65,8 @@ test('card text: a stat token with no number before it survives Save and opening
   assert.equal(toWords('Their [KB] is doubled.'), 'Their Knockback is doubled.');
   assert.equal(toWords('+1[KB] and more [KB]'), '+1 Knockback and more Knockback');
   assert.equal(toTokens('Knockback each Hero 2 spaces.'), 'Knockback each Hero 2 spaces.');
+  assert.equal(toTokens('Knockback an Enemy in Range 3 spaces.'), 'Knockback an Enemy in [RNG] 3 spaces.');
+  assert.equal(toTokens('Knockback Enemies in Range 3 spaces.'), 'Knockback Enemies in [RNG] 3 spaces.');
   // A token that is already joined to its number is not wrapped again.
   assert.equal(toTokens('2 DMG and no DMG'), '2[DMG] and no [DMG]');
 });

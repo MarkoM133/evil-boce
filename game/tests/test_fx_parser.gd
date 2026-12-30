@@ -314,3 +314,20 @@ func test_an_ally_reads_as_another_friendly_hero() -> void:
 		assert_false(was.fx.is_empty(), "the old words are read: %s" % pair[0])
 		_assert_fx(_fx("Action", "Test", pair[1]), was.fx)
 	_assert_fx(_fx("Action", "Test", "Postroll Phase: An Ally in Range heals 2 HP."), "POSTROLL RANGE: HEAL FRIENDLY 2")
+	_assert_fx(_fx("Action", "Test", "Postroll Phase: Your Hero or an Ally in Range heals 2 HP."),
+		"POSTROLL RANGE: HEAL SELF_OR_FRIENDLY 2")
+
+
+func test_an_enemy_reads_as_an_opponents_hero() -> void:
+	for pair: PackedStringArray in [
+		["Postroll Phase: An Opponent's Hero in Range takes 2 DMG.", "Postroll Phase: An Enemy in Range takes 2 DMG."],
+		["Postroll Phase: Opponent's Heroes in Range can't claim a Stage this turn.",
+			"Postroll Phase: Enemies in Range can't claim a Stage this turn."],
+		["Battle Phase: Your Hero gets +4000 Power for each Opponent's Hero in this Battle.",
+			"Battle Phase: Your Hero gets +4000 Power for each Enemy in this Battle."],
+		["Battle Phase: If you win this Battle, remove the top Evolution from the Opponent's Hero in this Battle.",
+			"Battle Phase: If you win this Battle, remove the top Evolution from an Enemy in this Battle."],
+	] as Array[PackedStringArray]:
+		var was: CardDef = _fx("Action", "Test", pair[0])
+		assert_false(was.fx.is_empty(), "the old words are read: %s" % pair[0])
+		_assert_fx(_fx("Action", "Test", pair[1]), was.fx)

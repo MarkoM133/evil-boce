@@ -132,7 +132,7 @@ async function textSystemPrompt(root, drive) {
     "leave that part as it is and ask under \"questions\". Keep the author's line breaks (they lay out the card; the game",
     'ignores them) unless the sentence around one changes. Keep {Trait} braces. The guide shows stats as icon tokens',
     '([PWR] [DMG] [HP] [RNG] [KB] [EN]); the card text you get and return uses the words instead: Power, DMG, HP, Range,',
-    "Knockback, Energy (\"+2000 Power\", \"takes 3 DMG\", \"an Opponent's Hero in Range\", \"cost 1 Energy less\").",
+    "Knockback, Energy (\"+2000 Power\", \"takes 3 DMG\", \"an Enemy in Range\", \"cost 1 Energy less\").",
     'The guide is written in Croatian; the card text is English. A text that already follows the guide gets verdict "ok".',
     '',
     "A card may come with \"intent\": the author's own words (often Croatian, often loose) about what the card should do,",

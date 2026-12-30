@@ -193,7 +193,10 @@ const STAT_WORD: String = "(?:power|pwr|\\[pwr\\]|dmg|damage|\\[dmg\\]|kb|knockb
 
 ## "Ally" (Marko 2026-12-30) is another Hero of yours, never the Hero itself: read as the longer words the cards used
 ## before ("another friendly Hero"), so the sentences below read both. "One of your Heroes" may be the Hero itself.
+## An Enemy is an Opponent's Hero.
 const ALLY_WORDS: Dictionary[String, String] = {
+	"\\benemies\\b": "Opponent's Heroes",
+	"\\benemy\\b": "Opponent's Hero",
 	"\\ban ally\\b": "another friendly Hero",
 	"\\ballies\\b": "other friendly Heroes",
 	"\\bally\\b": "other friendly Hero",
@@ -950,7 +953,7 @@ static func _match(low: String) -> Array[Dictionary]:
 	m = _rx("^(?:you )?draw (\\d+|a) cards?$").search(low)
 	if m != null:
 		return [_act("DRAW", "ME", [m.get_string(1) if m.get_string(1).is_valid_int() else "1"])]
-	if _rx("^remove (?:an|the top) evolution from (?:your|the) opponent's hero(?: in this battle)?$").search(low) != null:
+	if _rx("^remove (?:an|the top) evolution from (?:your|the|an) opponent's hero(?: in this battle)?$").search(low) != null:
 		return [_act("REMOVE_EVO", "ENEMY", [])]
 	# "After your Hero's roll, you may roll them again" (Gomu Gomu no Rocket; "may" was read above)
 	if _rx("^after (?:your hero's|self's|the activated hero's|their) roll,? (?:you )?roll (?:them|him|her|it|again|self|the activated hero) ?(?:again)?$").search(low) != null:
@@ -980,6 +983,8 @@ static func _subject(raw: String) -> String:
 			return "ENEMY"
 		"a friendly hero", "friendly hero", "another friendly hero":
 			return "FRIENDLY"
+		"your hero or another friendly hero", "your hero or a friendly hero":
+			return "SELF_OR_FRIENDLY"
 		"the hero it was played for":
 			return "CARD_HERO"
 		"all friendly heroes", "all friendly characters", "friendly heroes", "your heroes", "each of your heroes", "all of your heroes":
