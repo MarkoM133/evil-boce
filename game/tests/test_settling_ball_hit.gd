@@ -24,27 +24,18 @@ func before_all() -> void:
 	tuning = PhysicsTuning.load_default()
 
 
+## The game's own map: a flat box makes a handful of contacts, its triangles make dozens (Marko 2026-12-30: the tests on a
+## box passed while the table still batted balls away).
 func _ground() -> void:
-	var ground := StaticBody3D.new()
-	ground.collision_layer = BallBody.LAYER_GROUND
-	var gmat := PhysicsMaterial.new()
-	gmat.friction = 0.0
-	gmat.bounce = 1.0
-	gmat.absorbent = true
-	ground.physics_material_override = gmat
-	var gshape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(800, 1, 800)
-	gshape.shape = box
-	gshape.position = Vector3(0, -0.5, 0)
-	ground.add_child(gshape)
-	add_child_autofree(ground)
+	var arena := Arena.new()
+	add_child_autofree(arena)
+	arena.build(HexMap.new(23), tuning)
 
 
-func _ball(world: BallWorld, id: String, at: Vector3) -> BallBody:
+func _ball(world: BallWorld, id: String, at: Vector3, wt: int = 2) -> BallBody:
 	var ball := BallBody.new()
 	add_child_autofree(ball)
-	ball.setup(id, 2, world)
+	ball.setup(id, wt, world)
 	ball.place(at)
 	return ball
 
@@ -108,3 +99,41 @@ func test_a_ball_that_lies_against_a_settling_ball_is_not_batted_away() -> void:
 		assert_lt((b.global_position - from).length(), tuning.hex_spacing(), "and it stays about where it was")
 		a.set_in_play(false)
 		b.set_in_play(false)
+
+
+## A world whose ball "a" always goes home to the middle, in mud, as a hero that stands on a stage does.
+class HomeWorld extends BallWorld:
+	func snap_point(ball: BallBody) -> Vector3:
+		return Vector3(0.0, ball.global_position.y, 0.0) if ball.ball_id == "a" else ball.global_position
+
+	func friction_factor_at(pos: Vector3) -> float:
+		return tuning.mud_factor if Vector2(pos.x, pos.z).length() < 2.6 else 1.0
+
+
+## Marko 2026-12-30: a ball stopped against a big open one it had pushed, and was batted across the map as that one slid
+## back onto its hex.
+func test_a_big_ball_sliding_home_does_not_bat_away_the_one_that_pushed_it() -> void:
+	_ground()
+	for power: float in [0.25, 0.3, 0.35]:
+		for aside: float in [0.0, -0.4, -0.8]:
+			var world := HomeWorld.new(tuning)
+			var a: BallBody = _ball(world, "a", Vector3.ZERO, 4)
+			a.planted = true
+			var from := Vector3(0.43, 0.0, 0.9) * 4.5
+			var b: BallBody = _ball(world, "b", from)
+			await wait_physics_frames(3)
+			b.launch((Vector3(aside, 0.0, 0.0) - from).normalized(), power)
+			var slowest: float = INF
+			var gained: float = 0.0
+			for i: int in 400:
+				await wait_physics_frames(1)
+				var v: float = b.horizontal_speed()
+				slowest = minf(slowest, v)
+				gained = maxf(gained, v - slowest)
+				if i > 60 and a.motion == BallBody.Motion.RESTING and b.motion == BallBody.Motion.RESTING:
+					break
+			var tag: String = "power %.2f, %.1f aside" % [power, aside]
+			assert_almost_eq(a.global_position.x, 0.0, 0.01, "%s: the big one is home" % tag)
+			assert_lt(gained, 0.3, "%s: it never speeds up again" % tag)
+			a.set_in_play(false)
+			b.set_in_play(false)

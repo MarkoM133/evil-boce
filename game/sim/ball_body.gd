@@ -97,6 +97,9 @@ var _going: float = 0.0
 ## The physics frame it came to lie on its hex in, and how long after that its slide may still press on a neighbour.
 var _settled_at: int = -1000
 const SETTLED_FRAMES: int = 6
+## The map is made of triangles and a ball touches many of them at once: a big one makes up to 85 contacts with the
+## ground alone (measured 2026-12-30). At 8 there was no room left for the ball it touched, so nothing held it.
+const MAX_CONTACTS: int = 128
 var _wake_pos: Vector3 = Vector3.ZERO
 ## On a Zipper hex it has already come out of (or could not go through): no going back in until it has left that hex.
 var _zipped: bool = false
@@ -115,7 +118,7 @@ func setup(id: String, wt_: int, world_: BallWorld) -> void:
 	axis_lock_angular_z = true
 	continuous_cd = true
 	contact_monitor = true
-	max_contacts_reported = 8
+	max_contacts_reported = MAX_CONTACTS
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
