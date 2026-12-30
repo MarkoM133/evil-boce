@@ -3396,9 +3396,12 @@ func _finish_battle(s: GameState, index: int) -> void:
 			for l: HeroState in losers:
 				if l.is_on_map() and kb_from.has(l.id):
 					fx.ask_knockback_dir(s, aimer, l, index)
-			for d: Dictionary in s.pending:
-				if str(JsonUtil.as_dict(d.get("resume", {})).get("fx", "")).contains("KB_DIR"):
-					return
+		# So do they for whom a card's DMG goes to ("If you lose this Battle, an Enemy in Range takes 2 DMG"): it lands
+		# before its hero flies, however many it may choose from (2026-12-30).
+		for d: Dictionary in s.pending:
+			var asks: String = str(JsonUtil.as_dict(d.get("resume", {})).get("fx", ""))
+			if asks.contains("KB_DIR") or asks.contains("DAMAGE ENEMY"):
+				return
 	b["resolved"] = true
 	# "If he loses a Battle … he is KO'd": a loser kept at 0 HP by its form. Not in the battle the form was played
 	# in, and not while it cannot be KO'd this turn (By Your Side comes first, Marko 2026-11-30).

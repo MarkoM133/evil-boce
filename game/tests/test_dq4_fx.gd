@@ -1471,6 +1471,28 @@ func test_an_enemy_in_range_is_hit_outside_the_battle_too() -> void:
 	assert_eq(far.hp, hp - 2, "it stood in range and was not in the battle")
 
 
+func test_the_loser_s_card_hits_before_the_loser_flies() -> void:
+	for two: bool in [false, true]:
+		var s: GameState = _state()
+		_battle(s)
+		if two:
+			_near(s, "p1:TB-002", ALPHA, 2, 1)
+		assert_eq(_play(s, 0, "TV-109", ALPHA), "")
+		_stronger(s, ECHO)
+		_hand(s, 0, [])
+		s.settings.knockback = "grid"
+		_until_hit(s)
+		var from: Vector2i = s.hero(ALPHA).hex
+		assert_eq(engine.apply(s, Move.make(Move.DAMAGE_TO, 0, {"target": ALPHA, "cards": []})), "")
+		if two:
+			assert_eq(s.hero(ALPHA).hex, from, "asked whom it hits before it flies")
+			s = GameState.from_dict(JsonUtil.as_dict(JSON.parse_string(JSON.stringify(s.to_dict()))))
+			assert_eq(_choose(s, 0, "p1:TB-002"), "")
+		assert_ne(s.hero(ALPHA).hex, from, "and then it flies")
+		var order: Array = s.log.filter(func(e: Dictionary) -> bool: return ["damage", "knockback"].has(str(e.get("type", "")))).map(func(e: Dictionary) -> String: return str(e["type"]))
+		assert_eq(order, ["damage", "damage", "knockback"])
+
+
 func test_hp_set_at_the_end_of_the_turn_counts_as_lost() -> void:
 	var s: GameState = _state()
 	_battle(s)
